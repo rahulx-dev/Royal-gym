@@ -407,6 +407,8 @@ interface GymContextType {
   updateSettings: (newSettings: Partial<GymSettings>) => void;
   syncData: () => Promise<void>;
   resetAllData: () => void;
+  exportFullBackup: () => void;
+  importFullBackup: (file: File) => Promise<{ success: boolean; message: string }>;
   getWhatsAppReminderUrl: (member: Member) => string;
   getWhatsAppReceiptUrl: (receipt: PaymentReceipt) => string;
   stats: {
@@ -892,6 +894,58 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   };
 
+  // Export Full JSON Backup
+  const exportFullBackup = () => {
+    const backupData = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      gymName: settings.gymName,
+      members,
+      payments,
+      settings,
+      receiptSerial: localStorage.getItem('royal_gym_receipt_serial') || '1006',
+    };
+    const jsonStr = JSON.stringify(backupData, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `royal_gym_full_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  // Import Full JSON Backup
+  const importFullBackup = (file: File): Promise<{ success: boolean; message: string }> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const content = e.target?.result as string;
+          const parsed = JSON.parse(content);
+          if (!parsed.members || !Array.isArray(parsed.members)) {
+            resolve({ success: false, message: 'Invalid backup: Members data missing' });
+            return;
+          }
+          if (parsed.members) setMembers(parsed.members);
+          if (parsed.payments && Array.isArray(parsed.payments)) setPayments(parsed.payments);
+          if (parsed.settings && typeof parsed.settings === 'object') setSettings(parsed.settings);
+          if (parsed.receiptSerial) localStorage.setItem('royal_gym_receipt_serial', parsed.receiptSerial);
+          resolve({
+            success: true,
+            message: `Restored ${parsed.members.length} members and ${parsed.payments?.length || 0} payments!`,
+          });
+        } catch {
+          resolve({ success: false, message: 'Failed to read backup file.' });
+        }
+      };
+      reader.onerror = () => resolve({ success: false, message: 'Could not read file.' });
+      reader.readAsText(file);
+    });
+  };
+
   return (
     <GymContext.Provider
       value={{
@@ -914,6 +968,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateSettings,
         syncData,
         resetAllData,
+        exportFullBackup,
+        importFullBackup,
         getWhatsAppReminderUrl,
         getWhatsAppReceiptUrl,
         stats,

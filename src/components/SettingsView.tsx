@@ -34,6 +34,8 @@ export const SettingsView: React.FC = () => {
     updateSettings,
     syncData,
     resetAllData,
+    exportFullBackup,
+    importFullBackup,
     logout,
   } = useGym();
 
@@ -41,6 +43,8 @@ export const SettingsView: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncToast, setSyncToast] = useState(false);
   const [exportNotice, setExportNotice] = useState(false);
+  const [restoreFeedback, setRestoreFeedback] = useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Form states for modals
   const [gymName, setGymName] = useState(settings.gymName);
@@ -61,7 +65,7 @@ export const SettingsView: React.FC = () => {
       .slice(0, 2)
       .map((w) => w[0])
       .join('')
-      .toUpperCase() || 'KF';
+      .toUpperCase() || 'RG';
 
   // Toggle Absent Month Policy
   const handleToggleAbsentPolicy = () => {
@@ -134,6 +138,32 @@ export const SettingsView: React.FC = () => {
 
     setExportNotice(true);
     setTimeout(() => setExportNotice(false), 3000);
+  };
+
+  // Full JSON Backup Download
+  const handleDownloadBackup = () => {
+    playTaptic('success');
+    exportFullBackup();
+    setSyncToast(true);
+    setTimeout(() => setSyncToast(false), 3000);
+  };
+
+  // Full JSON Backup Restore from File
+  const handleFileRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    playTaptic('medium');
+    const result = await importFullBackup(file);
+    if (result.success) {
+      playTaptic('success');
+      setRestoreFeedback(result.message);
+    } else {
+      playTaptic('light');
+      alert(result.message);
+    }
+    setTimeout(() => setRestoreFeedback(null), 4000);
+    if (e.target) e.target.value = '';
   };
 
   // Save Modal Handlers
@@ -477,6 +507,58 @@ export const SettingsView: React.FC = () => {
                   <CheckIcon size={13} strokeWidth={3} />
                 )}
               </div>
+            </div>
+          </div>
+
+          {/* Row: Download Full JSON Backup */}
+          <div
+            onClick={handleDownloadBackup}
+            className="flex items-center px-4 py-3.5 cursor-pointer active:bg-gray-50 transition-colors tap-bounce"
+          >
+            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shrink-0 text-white shadow-xs">
+              <CloudIcon size={18} strokeWidth={2.2} />
+            </div>
+            <div className="ml-3.5 flex-1 flex items-center justify-between min-w-0">
+              <div>
+                <div className="text-[15px] font-semibold text-[#1C1C1E] leading-tight">
+                  Download Full JSON Backup
+                </div>
+                <div className="text-[13px] text-[#6E6E73] font-normal leading-tight mt-0.5">
+                  Save all members &amp; payment receipts to file
+                </div>
+              </div>
+              <ChevronRightIcon size={16} strokeWidth={2.4} className="text-[#8E8E93]" />
+            </div>
+          </div>
+
+          {/* Row: Restore Backup from File */}
+          <div
+            onClick={() => {
+              playTaptic('light');
+              fileInputRef.current?.click();
+            }}
+            className="flex items-center px-4 py-3.5 cursor-pointer active:bg-gray-50 transition-colors tap-bounce"
+          >
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileRestore}
+              accept=".json"
+              className="hidden"
+            />
+            <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center shrink-0 text-white shadow-xs">
+              <CheckIcon size={18} strokeWidth={2.4} />
+            </div>
+            <div className="ml-3.5 flex-1 flex items-center justify-between min-w-0">
+              <div>
+                <div className="text-[15px] font-semibold text-[#1C1C1E] leading-tight">
+                  Restore Data from File
+                </div>
+                <div className="text-[13px] text-[#1F7A38] font-normal leading-tight mt-0.5">
+                  {restoreFeedback || 'Import JSON backup to this device'}
+                </div>
+              </div>
+              <ChevronRightIcon size={16} strokeWidth={2.4} className="text-[#8E8E93]" />
             </div>
           </div>
 
