@@ -101,7 +101,7 @@ export const LoginView: React.FC = () => {
         <button
           onClick={handleDirectEnter}
           type="button"
-          className="w-full h-13 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white rounded-2xl text-[16px] font-semibold shadow-xs transition-all flex items-center justify-center tap-bounce cursor-pointer mb-3"
+          className="w-full h-13 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-[16px] font-semibold shadow-xs flex items-center justify-center btn-primary-interactive cursor-pointer mb-3"
         >
           <span>Enter Gym Management</span>
         </button>

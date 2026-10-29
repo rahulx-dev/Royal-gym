@@ -244,7 +244,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
 
           <button
             type="submit"
-            className="w-full h-12 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-xs tap-bounce cursor-pointer flex items-center justify-center space-x-2"
+            className="w-full h-12 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-xs btn-primary-interactive cursor-pointer flex items-center justify-center space-x-2"
           >
             <CheckIcon size={18} strokeWidth={2.4} />
             <span>Save Member Admission</span>

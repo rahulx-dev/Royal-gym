@@ -223,7 +223,7 @@ export const RecordSheet: React.FC<RecordSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => handleQuickAmount(currentMember.dueAmount)}
-                      className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold tap-bounce-sm transition-all"
+                      className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold btn-secondary-interactive"
                     >
                       Full Due (₹{currentMember.dueAmount})
                     </button>
@@ -231,21 +231,21 @@ export const RecordSheet: React.FC<RecordSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => handleQuickAmount(500)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium tap-bounce-sm transition-all"
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium btn-secondary-interactive"
                   >
                     ₹500
                   </button>
                   <button
                     type="button"
                     onClick={() => handleQuickAmount(1000)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium tap-bounce-sm transition-all"
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium btn-secondary-interactive"
                   >
                     ₹1,000
                   </button>
                   <button
                     type="button"
                     onClick={() => handleQuickAmount(1500)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium tap-bounce-sm transition-all"
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium btn-secondary-interactive"
                   >
                     ₹1,500
                   </button>
@@ -312,7 +312,7 @@ export const RecordSheet: React.FC<RecordSheetProps> = ({
               <div className="pt-1">
                 <button
                   type="submit"
-                  className="w-full h-12 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white font-semibold text-sm shadow-xs tap-bounce cursor-pointer flex items-center justify-center space-x-2 transition-transform"
+                  className="w-full h-12 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-xs btn-primary-interactive cursor-pointer flex items-center justify-center space-x-2"
                 >
                   <CheckIcon size={18} strokeWidth={2.4} />
                   <span>Confirm &amp; Issue Receipt</span>

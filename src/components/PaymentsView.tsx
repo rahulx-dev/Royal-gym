@@ -64,7 +64,7 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
             onOpenRecord();
           }}
           aria-label="Add Payment"
-          className="w-9 h-9 rounded-full bg-blue-600 shadow-xs flex items-center justify-center text-white active:scale-95 transition-transform tap-bounce cursor-pointer"
+          className="w-9 h-9 rounded-full bg-blue-600 shadow-xs flex items-center justify-center text-white btn-primary-interactive cursor-pointer"
           type="button"
         >
           <PlusIcon size={18} strokeWidth={2.2} />
@@ -197,10 +197,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('ALL');
             }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium shadow-xs transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium shadow-xs transition-all cursor-pointer tap-bounce-sm ${
               filterMode === 'ALL'
                 ? 'bg-blue-600 text-white'
-                : 'bg-white text-slate-600 border border-slate-200/80'
+                : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
             }`}
             type="button"
           >
@@ -212,10 +212,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('UPI');
             }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer tap-bounce-sm ${
               filterMode === 'UPI'
                 ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 border border-slate-200/80'
+                : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
             }`}
             type="button"
           >
@@ -227,10 +227,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('CASH');
             }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer tap-bounce-sm ${
               filterMode === 'CASH'
                 ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 border border-slate-200/80'
+                : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
             }`}
             type="button"
           >
@@ -242,10 +242,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('PARTIAL');
             }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer tap-bounce-sm ${
               filterMode === 'PARTIAL'
                 ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 border border-slate-200/80'
+                : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'
             }`}
             type="button"
           >

@@ -69,7 +69,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             onOpenAdd();
           }}
           aria-label="Add New Member"
-          className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-xs tap-bounce-sm cursor-pointer"
+          className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-xs btn-primary-interactive cursor-pointer"
           type="button"
         >
           <PlusIcon size={18} strokeWidth={2.2} />
