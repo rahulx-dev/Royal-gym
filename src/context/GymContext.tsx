@@ -32,7 +32,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Partial',
         details: '04 Aug • Due ₹200 • Cash Desk',
         amount: 300,
-        receiptNumber: 'KF-2024-0892',
+        receiptNumber: 'RG-2024-0892',
       },
       {
         id: 'H-202',
@@ -41,7 +41,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '06 Jul • UPI (GPay)',
         amount: 500,
-        receiptNumber: 'KF-2024-0751',
+        receiptNumber: 'RG-2024-0751',
       },
       {
         id: 'H-203',
@@ -50,7 +50,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '05 Jun • UPI (PhonePe)',
         amount: 500,
-        receiptNumber: 'KF-2024-0610',
+        receiptNumber: 'RG-2024-0610',
       },
       {
         id: 'H-204',
@@ -67,7 +67,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '12 Jan • Admission ₹800 + Fee ₹500',
         amount: 1300,
-        receiptNumber: 'KF-2024-0102',
+        receiptNumber: 'RG-2024-0102',
       },
     ],
   },
@@ -93,7 +93,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '15 Sep • UPI (GPay)',
         amount: 500,
-        receiptNumber: 'KF-2024-0988',
+        receiptNumber: 'RG-2024-0988',
       },
       {
         id: 'H-102',
@@ -102,7 +102,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '15 Aug • Admission ₹800 + Fee ₹500',
         amount: 1300,
-        receiptNumber: 'KF-2024-0820',
+        receiptNumber: 'RG-2024-0820',
       },
     ],
   },
@@ -128,7 +128,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '01 Oct • UPI (PhonePe)',
         amount: 500,
-        receiptNumber: 'KF-2024-1002',
+        receiptNumber: 'RG-2024-1002',
       },
       {
         id: 'H-302',
@@ -137,7 +137,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '01 Sep • UPI (GPay)',
         amount: 500,
-        receiptNumber: 'KF-2024-0899',
+        receiptNumber: 'RG-2024-0899',
       },
     ],
   },
@@ -163,7 +163,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '10 Sep • Cash Desk',
         amount: 500,
-        receiptNumber: 'KF-2024-0945',
+        receiptNumber: 'RG-2024-0945',
       },
     ],
   },
@@ -189,7 +189,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '05 Oct • UPI (GPay)',
         amount: 1400,
-        receiptNumber: 'KF-2024-1014',
+        receiptNumber: 'RG-2024-1014',
       },
     ],
   },
@@ -215,7 +215,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '18 Sep • Cash Desk',
         amount: 500,
-        receiptNumber: 'KF-2024-0960',
+        receiptNumber: 'RG-2024-0960',
       },
     ],
   },
@@ -241,7 +241,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '02 Oct • Cash Desk',
         amount: 500,
-        receiptNumber: 'KF-2024-1005',
+        receiptNumber: 'RG-2024-1005',
       },
     ],
   },
@@ -267,7 +267,7 @@ const INITIAL_MEMBERS: Member[] = [
         status: 'Cleared',
         details: '12 Oct • UPI (PhonePe)',
         amount: 500,
-        receiptNumber: 'KF-2024-1022',
+        receiptNumber: 'RG-2024-1022',
       },
     ],
   },
@@ -276,7 +276,7 @@ const INITIAL_MEMBERS: Member[] = [
 const INITIAL_PAYMENTS: PaymentTransaction[] = [
   {
     id: 'PAY-1001',
-    receiptNumber: 'KF-2026-1001',
+    receiptNumber: 'RG-2026-1001',
     memberId: 'M-101',
     memberName: 'Rajesh Sharma',
     memberPhone: '+91 98260 12345',
@@ -292,7 +292,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
   },
   {
     id: 'PAY-1002',
-    receiptNumber: 'KF-2026-1002',
+    receiptNumber: 'RG-2026-1002',
     memberId: 'M-102',
     memberName: 'Vikram Verma',
     memberPhone: '+91 94250 67119',
@@ -308,7 +308,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
   },
   {
     id: 'PAY-1003',
-    receiptNumber: 'KF-2026-1003',
+    receiptNumber: 'RG-2026-1003',
     memberId: 'M-103',
     memberName: 'Rahul Deshmukh',
     memberPhone: '+91 98260 34567',
@@ -324,7 +324,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
   },
   {
     id: 'PAY-1004',
-    receiptNumber: 'KF-2026-1004',
+    receiptNumber: 'RG-2026-1004',
     memberId: 'M-105',
     memberName: 'Sneha Kulkarni',
     memberPhone: '+91 98260 56789',
@@ -340,7 +340,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
   },
   {
     id: 'PAY-1005',
-    receiptNumber: 'KF-2026-1005',
+    receiptNumber: 'RG-2026-1005',
     memberId: 'M-107',
     memberName: 'Harpreet Singh',
     memberPhone: '+91 98260 78901',
@@ -357,9 +357,9 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
 ];
 
 const DEFAULT_SETTINGS: GymSettings = {
-  gymName: 'Kumar Fitness Gym',
-  location: 'Indore Center • Active Owner',
-  ownerName: 'Vicky Rajput',
+  gymName: 'Royal Gym',
+  location: 'Chandankiyari, Bokaro, Jharkhand',
+  ownerName: 'Rahul (Owner)',
   phone: '+91 98260 12345',
   monthlyFee: 500,
   quarterlyFee: 1400,
@@ -380,6 +380,9 @@ interface GymContextType {
   settings: GymSettings;
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
+  isAuthenticated: boolean;
+  login: () => void;
+  logout: () => void;
   recordPayment: (
     memberId: string,
     amount: number,
@@ -442,11 +445,41 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [settings, setSettings] = useState<GymSettings>(() => {
     try {
       const saved = localStorage.getItem('royal_gym_settings_v3');
-      return saved ? JSON.parse(saved) : DEFAULT_SETTINGS;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.gymName === 'Kumar Fitness Gym') {
+          parsed.gymName = 'Royal Gym';
+          parsed.location = 'Chandankiyari, Bokaro, Jharkhand';
+        }
+        return parsed;
+      }
+      return DEFAULT_SETTINGS;
     } catch {
       return DEFAULT_SETTINGS;
     }
   });
+
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('royal_gym_auth') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const login = () => {
+    setIsAuthenticated(true);
+    try {
+      localStorage.setItem('royal_gym_auth', 'true');
+    } catch {}
+  };
+
+  const logout = () => {
+    setIsAuthenticated(false);
+    try {
+      localStorage.removeItem('royal_gym_auth');
+    } catch {}
+  };
 
   const [activeTab, setActiveTab] = useState<TabType>('overview');
 
@@ -480,7 +513,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .map((w) => w[0])
         .join('')
         .toUpperCase()
-        .slice(0, 2) || 'KF';
+        .slice(0, 2) || 'RG';
 
     let currentSerial = 1006;
     try {
@@ -854,6 +887,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settings,
         activeTab,
         setActiveTab,
+        isAuthenticated,
+        login,
+        logout,
         recordPayment,
         markMemberPaid,
         waiveMemberDue,

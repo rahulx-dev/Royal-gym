@@ -8,11 +8,12 @@ import { BottomTabBar } from './components/BottomTabBar';
 import { RecordSheet } from './components/RecordSheet';
 import { AddMemberSheet } from './components/AddMemberSheet';
 import { MemberInspectionView } from './components/MemberInspectionView';
+import { LoginView } from './components/LoginView';
 import { UndoIcon } from './components/Icons';
 import { playTaptic } from './utils/haptics';
 
 const AppContent: React.FC = () => {
-  const { activeTab, hasDeletedMemberToUndo, undoDeleteMember } = useGym();
+  const { activeTab, hasDeletedMemberToUndo, undoDeleteMember, isAuthenticated } = useGym();
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [recordMemberId, setRecordMemberId] = useState<string | undefined>();
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -22,6 +23,17 @@ const AppContent: React.FC = () => {
     setRecordMemberId(memberId);
     setIsRecordOpen(true);
   };
+
+  // If user is not authenticated, show Welcome / Login Screen
+  if (!isAuthenticated) {
+    return (
+      <div className="w-full min-h-screen bg-[#F0F2F5] flex justify-center items-center sm:py-4 md:py-6">
+        <main className="w-full sm:max-w-xl md:max-w-2xl h-[100dvh] sm:h-[94vh] sm:max-h-[920px] bg-[#F2F2F7] relative sm:rounded-[36px] shadow-sm sm:shadow-2xl sm:border sm:border-black/[0.05] overflow-y-auto no-scrollbar flex flex-col select-none">
+          <LoginView />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-h-screen bg-[#F0F2F5] flex justify-center items-center sm:py-4 md:py-6">

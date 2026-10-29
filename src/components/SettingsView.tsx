@@ -15,6 +15,7 @@ import {
   ChevronRightIcon,
   CheckIcon,
   WhatsAppIcon,
+  LogOutIcon,
 } from './Icons';
 
 type ModalType =
@@ -33,6 +34,7 @@ export const SettingsView: React.FC = () => {
     updateSettings,
     syncData,
     resetAllData,
+    logout,
   } = useGym();
 
   const [activeModal, setActiveModal] = useState<ModalType>(null);
@@ -512,6 +514,25 @@ export const SettingsView: React.FC = () => {
                 Reset Demo Records
               </span>
               <span className="text-xs text-[#6E6E73] font-medium">Reset</span>
+            </div>
+          </div>
+
+          {/* Lock App / Sign Out */}
+          <div
+            onClick={() => {
+              playTaptic('light');
+              logout();
+            }}
+            className="flex items-center px-4 py-3.5 cursor-pointer active:bg-gray-50 transition-colors tap-bounce"
+          >
+            <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 border border-slate-200">
+              <LogOutIcon size={18} strokeWidth={2} />
+            </div>
+            <div className="ml-3.5 flex-1 flex items-center justify-between min-w-0">
+              <span className="text-[15px] font-semibold text-slate-800">
+                Lock App / Sign Out
+              </span>
+              <span className="text-xs text-slate-400 font-medium">Lock</span>
             </div>
           </div>
         </div>

@@ -27,6 +27,7 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
 }) => {
   const {
     members,
+    settings,
     waiveMemberDue,
     updateMember,
     deleteMember,
@@ -338,7 +339,7 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
                         date: record.date,
                         time: '10:00 AM',
                         remainingDue: record.status === 'Partial' ? 200 : 0,
-                        gymName: 'Kumar Fitness Gym',
+                        gymName: settings.gymName || 'Royal Gym',
                       });
                     }
                   }}
