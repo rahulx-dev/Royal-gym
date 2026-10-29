@@ -40,28 +40,34 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs select-none">
-      <div className="w-full max-w-[420px] bg-white rounded-t-[32px] overflow-hidden flex flex-col max-h-[90vh] shadow-2xl ios-sheet-enter">
-        {/* Grab Handle */}
-        <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5 mb-1" />
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs select-none p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[85vh] shadow-2xl ios-sheet-enter"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Grab Handle (Mobile only) */}
+        <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5 mb-1 sm:hidden" />
 
         {/* Header */}
-        <div className="px-5 py-3 flex items-center justify-between border-b border-[#E5E5EA]">
+        <div className="px-5 py-3 flex items-center justify-between border-b border-slate-100">
           <button
             onClick={() => {
               playTaptic('light');
               onClose();
             }}
             type="button"
-            className="text-[15px] font-semibold text-[#6E6E73] min-h-[44px] flex items-center"
+            className="text-sm font-medium text-slate-500 min-h-[44px] flex items-center cursor-pointer"
           >
             Cancel
           </button>
-          <h3 className="text-[17px] font-bold text-[#1C1C1E]">Add Member</h3>
+          <h3 className="text-base font-semibold text-slate-900">Add Member</h3>
           <button
             onClick={handleSubmit}
             type="button"
-            className="text-[15px] font-bold text-[#007AFF] min-h-[44px] flex items-center"
+            className="text-sm font-semibold text-blue-600 min-h-[44px] flex items-center cursor-pointer"
           >
             Done
           </button>
@@ -70,7 +76,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto no-scrollbar">
           <div>
-            <label className="text-xs font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
               Full Name *
             </label>
             <input
@@ -78,25 +84,27 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="w-full px-4 py-3 rounded-2xl bg-[#F2F2F7] border border-[#E5E5EA] text-[15px] font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500"
+              placeholder="e.g. Rahul Sharma"
             />
           </div>
 
           <div>
-            <label className="text-xs font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
               Contact Number *
             </label>
             <input
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-4 py-3 rounded-2xl bg-[#F2F2F7] border border-[#E5E5EA] text-[15px] font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500"
+              placeholder="e.g. 98260 12345"
             />
           </div>
 
           {/* Membership Plan Selection */}
           <div>
-            <label className="text-xs font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
               Membership Plan
             </label>
             <div className="grid grid-cols-2 gap-2.5">
@@ -107,10 +115,10 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                   setPlan('Monthly Plan');
                   setPlanFee(settings.monthlyFee || 500);
                 }}
-                className={`py-3 rounded-2xl font-semibold text-sm border transition-all tap-bounce cursor-pointer ${
+                className={`py-2.5 rounded-2xl font-medium text-xs sm:text-sm border transition-all tap-bounce cursor-pointer ${
                   plan === 'Monthly Plan'
-                    ? 'bg-[#007AFF] text-white border-[#007AFF] shadow-xs'
-                    : 'bg-[#F2F2F7] text-[#1C1C1E] border-[#E5E5EA]'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200/80'
                 }`}
               >
                 Monthly ({formatRupees(settings.monthlyFee || 500)})
@@ -123,10 +131,10 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                   setPlan('Quarterly Plan');
                   setPlanFee(settings.quarterlyFee || 1400);
                 }}
-                className={`py-3 rounded-2xl font-semibold text-sm border transition-all tap-bounce cursor-pointer ${
+                className={`py-2.5 rounded-2xl font-medium text-xs sm:text-sm border transition-all tap-bounce cursor-pointer ${
                   plan === 'Quarterly Plan'
-                    ? 'bg-[#007AFF] text-white border-[#007AFF] shadow-xs'
-                    : 'bg-[#F2F2F7] text-[#1C1C1E] border-[#E5E5EA]'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200/80'
                 }`}
               >
                 Quarterly ({formatRupees(settings.quarterlyFee || 1400)})
@@ -136,7 +144,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
                 Plan Fee (₹)
               </label>
               <input
@@ -145,12 +153,12 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                 required
                 value={planFee}
                 onChange={(e) => setPlanFee(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] border border-[#E5E5EA] text-sm font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500"
               />
             </div>
 
             <div>
-              <label className="text-xs font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
                 Admission Fee (₹)
               </label>
               <input
@@ -159,19 +167,19 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                 required
                 value={admissionFee}
                 onChange={(e) => setAdmissionFee(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] border border-[#E5E5EA] text-sm font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500"
               />
             </div>
           </div>
 
           {/* Paying Today Switch */}
-          <div className="bg-[#F2F2F7] rounded-2xl p-3.5 border border-[#E5E5EA] space-y-3">
+          <div className="bg-slate-50/80 rounded-2xl p-3 border border-slate-100 space-y-2.5">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-[15px] font-semibold text-[#1C1C1E] block">
+                <span className="text-sm font-medium text-slate-800 block">
                   Paying Today ({formatRupees(planFee)})
                 </span>
-                <span className="text-xs text-[#6E6E73]">
+                <span className="text-xs text-slate-400 font-normal">
                   {isPaidNow ? 'Issues payment receipt now' : 'Marks fee as pending due'}
                 </span>
               </div>
@@ -183,20 +191,20 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                   setIsPaidNow(!isPaidNow);
                 }}
                 aria-label="Toggle Payment Today"
-                className={`w-[48px] h-[28px] rounded-full transition-colors relative p-0.5 shrink-0 ${
-                  isPaidNow ? 'bg-[#34C759]' : 'bg-[#E5E5EA]'
+                className={`w-[44px] h-[26px] rounded-full transition-colors relative p-0.5 shrink-0 ${
+                  isPaidNow ? 'bg-emerald-500' : 'bg-slate-200'
                 }`}
               >
                 <div
-                  className={`w-[24px] h-[24px] rounded-full bg-white shadow-md transition-transform ${
-                    isPaidNow ? 'translate-x-[20px]' : 'translate-x-0'
+                  className={`w-[22px] h-[22px] rounded-full bg-white shadow-sm transition-transform ${
+                    isPaidNow ? 'translate-x-[18px]' : 'translate-x-0'
                   }`}
                 />
               </button>
             </div>
 
             {isPaidNow && (
-              <div className="pt-2 border-t border-[#E5E5EA]">
+              <div className="pt-2 border-t border-slate-200/60">
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -204,10 +212,10 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                       playTaptic('light');
                       setPaymentMode('UPI');
                     }}
-                    className={`py-2 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition-colors cursor-pointer ${
+                    className={`py-1.5 rounded-xl text-xs font-medium flex items-center justify-center space-x-1 transition-colors cursor-pointer ${
                       paymentMode === 'UPI'
-                        ? 'bg-[#007AFF] text-white shadow-xs'
-                        : 'bg-white text-[#1C1C1E] border border-[#E5E5EA]'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-white text-slate-700 border border-slate-200/80'
                     }`}
                   >
                     <UpiIcon size={14} strokeWidth={2} />
@@ -220,10 +228,10 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                       playTaptic('light');
                       setPaymentMode('CASH');
                     }}
-                    className={`py-2 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition-colors cursor-pointer ${
+                    className={`py-1.5 rounded-xl text-xs font-medium flex items-center justify-center space-x-1 transition-colors cursor-pointer ${
                       paymentMode === 'CASH'
-                        ? 'bg-[#007AFF] text-white shadow-xs'
-                        : 'bg-white text-[#1C1C1E] border border-[#E5E5EA]'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-white text-slate-700 border border-slate-200/80'
                     }`}
                   >
                     <CashIcon size={14} strokeWidth={2} />
@@ -236,9 +244,9 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
 
           <button
             type="submit"
-            className="w-full h-14 rounded-2xl bg-[#007AFF] hover:bg-[#0062CC] text-white font-semibold text-[16px] shadow-xs tap-bounce cursor-pointer flex items-center justify-center space-x-2"
+            className="w-full h-12 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-xs tap-bounce cursor-pointer flex items-center justify-center space-x-2"
           >
-            <CheckIcon size={20} strokeWidth={2.6} />
+            <CheckIcon size={18} strokeWidth={2.4} />
             <span>Save Member Admission</span>
           </button>
         </form>
