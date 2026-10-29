@@ -36,6 +36,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [reminderMember, setReminderMember] = useState<Member | null>(null);
 
   const pendingMembers = members.filter((m) => m.dueAmount > 0);
+  const currentMonthName = new Date().toLocaleDateString('en-US', { month: 'long' }).toUpperCase();
 
   const handleQuickMarkPaid = (e: React.MouseEvent, memberId: string) => {
     e.stopPropagation();
@@ -49,6 +50,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     setReminderMember(member);
   };
 
+  // Circular progress ring calculation
+  const radius = 18;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (stats.settlementRatio / 100) * circumference;
+
   return (
     <div className="w-full flex flex-col pt-3 pb-8 select-none">
       {/* Screen Top Header */}
@@ -60,8 +66,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </h1>
             {/* Location Pill */}
             <div className="flex items-center space-x-1.5 bg-slate-100/90 px-2.5 py-1 rounded-full text-xs font-medium text-slate-600">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>{settings.location.split('•')[0].trim() || 'Indore'}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{settings.location.split('•')[0].split(',')[0].trim() || 'Royal Gym'}</span>
             </div>
           </div>
 
@@ -72,7 +78,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               setActiveTab('settings');
             }}
             aria-label="Gym Settings"
-            className="w-10 h-10 rounded-full bg-blue-50/70 hover:bg-blue-100/70 flex items-center justify-center text-blue-600 tap-bounce cursor-pointer transition-colors"
+            className="w-10 h-10 rounded-full bg-blue-50/70 hover:bg-blue-100/70 active:scale-95 flex items-center justify-center text-blue-600 tap-bounce cursor-pointer transition-all"
             type="button"
           >
             <SettingsIcon size={19} strokeWidth={1.9} />
@@ -82,15 +88,44 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* Main Content Space */}
       <div className="px-5 sm:px-7 space-y-4 sm:space-y-5 pt-1">
-        {/* Clean, Airy Overview Metrics Card */}
-        <section className="bg-white rounded-3xl p-5 sm:p-6 card-shadow border border-slate-100">
-          {/* Card Top: Month & Settlement % Pill */}
-          <div className="flex justify-between items-center mb-3">
+        {/* Apple Fitness Style Overview Card */}
+        <section className="bg-white rounded-3xl p-5 sm:p-6 card-shadow border border-slate-100/90 relative overflow-hidden transition-all">
+          {/* Top Subtle Gloss Accent */}
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-400 opacity-90" />
+
+          {/* Card Top: Month & Settlement % Pill + Mini Ring */}
+          <div className="flex justify-between items-center mb-3.5 pt-1">
             <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-              OCTOBER OVERVIEW
+              {currentMonthName} OVERVIEW
             </span>
-            <div className="flex items-center space-x-1 bg-blue-50 text-blue-600 px-2.5 py-0.5 rounded-full text-xs font-semibold">
-              <span>{stats.settlementRatio}% Settled</span>
+
+            {/* Apple Activity Style Mini Ring + Pill */}
+            <div className="flex items-center space-x-2 bg-blue-50/80 px-2.5 py-1 rounded-full border border-blue-100/60">
+              <svg width="20" height="20" className="rotate-[-90deg]">
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="7"
+                  stroke="#E2E8F0"
+                  strokeWidth="2.2"
+                  fill="none"
+                />
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="7"
+                  stroke="#007AFF"
+                  strokeWidth="2.2"
+                  fill="none"
+                  strokeDasharray="44"
+                  strokeDashoffset={44 - (stats.settlementRatio / 100) * 44}
+                  strokeLinecap="round"
+                  className="transition-all duration-500 ease-out"
+                />
+              </svg>
+              <span className="text-xs font-semibold text-blue-600">
+                {stats.settlementRatio}% Settled
+              </span>
             </div>
           </div>
 
@@ -103,7 +138,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 {formatRupees(stats.totalCollected)}
               </div>
               <div className="flex items-center space-x-1 text-emerald-600 text-xs font-medium mt-1">
-                <span>+12% vs last month</span>
+                <span className="text-[10px] font-bold">▲</span>
+                <span>Active Month Collection</span>
               </div>
             </div>
 
@@ -114,17 +150,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 {formatRupees(stats.totalPending)}
               </div>
               <div className="flex items-center justify-end space-x-1 text-rose-500 text-xs font-medium mt-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block" />
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block animate-pulse" />
                 <span>{stats.pendingCount} pending</span>
               </div>
             </div>
           </div>
 
-          {/* Clean Blue Progress Bar */}
-          <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-5 mb-3 flex">
+          {/* Clean Gradient Progress Bar with Glow Accent */}
+          <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden mt-5 mb-3 flex relative p-0.5">
             <div
-              className="bg-blue-600 h-full rounded-full transition-all duration-300"
-              style={{ width: `${stats.settlementRatio}%` }}
+              className="bg-gradient-to-r from-blue-600 to-indigo-600 h-full rounded-full transition-all duration-500 shadow-xs"
+              style={{
+                width: `${Math.max(stats.settlementRatio, 4)}%`,
+                transitionTimingFunction: 'cubic-bezier(0.23, 1, 0.32, 1)',
+              }}
             />
           </div>
 
@@ -157,7 +196,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               playTaptic('medium');
               onOpenRecord();
             }}
-            className="flex items-center justify-center space-x-2 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] transition-all text-white font-semibold py-3 px-4 rounded-2xl shadow-xs text-[15px] tap-bounce cursor-pointer"
+            className="flex items-center justify-center space-x-2 bg-blue-600 hover:bg-blue-700 active:scale-[0.97] transition-transform text-white font-semibold py-3 px-4 rounded-2xl shadow-xs text-[15px] tap-bounce cursor-pointer"
             type="button"
           >
             <CashIcon size={18} strokeWidth={2} />
@@ -169,7 +208,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               playTaptic('medium');
               onOpenAdd();
             }}
-            className="flex items-center justify-center space-x-2 border border-blue-600/30 text-blue-600 bg-white hover:bg-blue-50/50 active:scale-[0.98] transition-all font-semibold py-3 px-4 rounded-2xl shadow-xs text-[15px] tap-bounce cursor-pointer"
+            className="flex items-center justify-center space-x-2 border border-blue-600/30 text-blue-600 bg-white hover:bg-blue-50/50 active:scale-[0.97] transition-transform font-semibold py-3 px-4 rounded-2xl shadow-xs text-[15px] tap-bounce cursor-pointer"
             type="button"
           >
             <PlusIcon size={18} strokeWidth={2} />
@@ -201,60 +240,70 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </button>
           </div>
 
-          {/* Pending Members List */}
+          {/* Pending Members List with Stagger Entrance */}
           <div className="space-y-2.5">
-            {pendingMembers.slice(0, 5).map((member) => (
-              <div
-                key={member.id}
-                onClick={() => onOpenMemberDetail(member.id)}
-                className="bg-white rounded-2xl p-3.5 sm:p-4 flex items-center justify-between card-shadow border border-slate-100/90 tap-bounce cursor-pointer transition-all hover:border-slate-200"
-              >
-                {/* Left: Avatar + Full Name + Status */}
-                <div className="flex items-center space-x-3.5 min-w-0 pr-2">
-                  <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-semibold text-sm shrink-0">
-                    {member.initials}
+            {pendingMembers.length === 0 ? (
+              <div className="bg-white rounded-2xl p-6 text-center card-shadow border border-slate-100">
+                <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center mb-2">
+                  <CheckIcon size={20} strokeWidth={2.4} />
+                </div>
+                <h4 className="text-sm font-semibold text-slate-800">All Fees Cleared</h4>
+                <p className="text-xs text-slate-400 mt-0.5">No pending payments for this cycle</p>
+              </div>
+            ) : (
+              pendingMembers.slice(0, 5).map((member, idx) => (
+                <div
+                  key={member.id}
+                  onClick={() => onOpenMemberDetail(member.id)}
+                  className={`bg-white rounded-2xl p-3.5 sm:p-4 flex items-center justify-between card-shadow border border-slate-100/90 tap-bounce cursor-pointer transition-all hover:border-slate-200 stagger-${Math.min(idx + 1, 5)}`}
+                >
+                  {/* Left: Avatar + Full Name + Status */}
+                  <div className="flex items-center space-x-3.5 min-w-0 pr-2">
+                    <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-semibold text-sm shrink-0">
+                      {member.initials}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-slate-800 text-[15px] leading-snug">
+                        {member.fullName}
+                      </h3>
+                      <div className="flex items-center space-x-1 text-rose-500 text-xs font-normal mt-0.5">
+                        <ClockIcon size={11} strokeWidth={1.8} className="text-rose-500" />
+                        <span>{member.dueStatusText}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="font-semibold text-slate-800 text-[15px] leading-snug">
-                      {member.fullName}
-                    </h3>
-                    <div className="flex items-center space-x-1 text-rose-500 text-xs font-normal mt-0.5">
-                      <ClockIcon size={11} strokeWidth={1.8} className="text-rose-500" />
-                      <span>{member.dueStatusText}</span>
+
+                  {/* Right: Amount & Quick Actions */}
+                  <div className="flex items-center space-x-2.5 shrink-0">
+                    <span className="text-[15px] sm:text-[16px] font-semibold text-slate-900">
+                      {formatRupees(member.dueAmount)}
+                    </span>
+
+                    <div className="flex items-center space-x-1.5">
+                      {/* WhatsApp Reminder Sheet Button */}
+                      <button
+                        type="button"
+                        onClick={(e) => handleOpenReminder(e, member)}
+                        aria-label={`Send WhatsApp reminder to ${member.fullName}`}
+                        className="w-8 h-8 rounded-full bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center text-emerald-600 tap-bounce-sm cursor-pointer transition-colors"
+                      >
+                        <WhatsAppIcon size={16} color="#059669" />
+                      </button>
+
+                      {/* Quick Mark Paid Checkmark Button */}
+                      <button
+                        onClick={(e) => handleQuickMarkPaid(e, member.id)}
+                        aria-label={`Mark ${member.fullName} paid`}
+                        className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-700 flex items-center justify-center text-white tap-bounce-sm cursor-pointer shadow-xs transition-colors"
+                        type="button"
+                      >
+                        <CheckIcon size={15} strokeWidth={2.4} />
+                      </button>
                     </div>
                   </div>
                 </div>
-
-                {/* Right: Amount & Quick Actions */}
-                <div className="flex items-center space-x-2.5 shrink-0">
-                  <span className="text-[15px] sm:text-[16px] font-semibold text-slate-900">
-                    {formatRupees(member.dueAmount)}
-                  </span>
-
-                  <div className="flex items-center space-x-1.5">
-                    {/* WhatsApp Reminder Sheet Button */}
-                    <button
-                      type="button"
-                      onClick={(e) => handleOpenReminder(e, member)}
-                      aria-label={`Send WhatsApp reminder to ${member.fullName}`}
-                      className="w-8 h-8 rounded-full bg-emerald-50 hover:bg-emerald-100 flex items-center justify-center text-emerald-600 tap-bounce cursor-pointer transition-colors"
-                    >
-                      <WhatsAppIcon size={16} color="#059669" />
-                    </button>
-
-                    {/* Quick Mark Paid Checkmark Button */}
-                    <button
-                      onClick={(e) => handleQuickMarkPaid(e, member.id)}
-                      aria-label={`Mark ${member.fullName} paid`}
-                      className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-700 flex items-center justify-center text-white tap-bounce cursor-pointer shadow-xs transition-colors"
-                      type="button"
-                    >
-                      <CheckIcon size={15} strokeWidth={2.4} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </section>
       </div>
