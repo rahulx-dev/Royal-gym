@@ -41,6 +41,12 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
     return { all: members.length, pending, paid };
   }, [members]);
 
+  const filterTabs = [
+    { key: 'ALL' as const, label: `All (${counts.all})` },
+    { key: 'PENDING' as const, label: `Pending (${counts.pending})` },
+    { key: 'PAID' as const, label: `Paid (${counts.paid})` },
+  ];
+
   return (
     <div className="w-full flex flex-col px-5 sm:px-7 pt-3 pb-8 select-none">
       {/* Top Navigation Bar */}
@@ -51,7 +57,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             setActiveTab('overview');
           }}
           aria-label="Back to Gym Overview"
-          className="text-sm sm:text-[15px] font-medium text-blue-600 hover:opacity-80 transition-opacity tap-bounce cursor-pointer"
+          className="text-sm sm:text-[15px] font-medium text-blue-600 hover:opacity-80 transition-opacity tap-bounce-sm cursor-pointer"
           type="button"
         >
           Overview
@@ -63,7 +69,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             onOpenAdd();
           }}
           aria-label="Add New Member"
-          className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-xs active:scale-95 transition-transform tap-bounce cursor-pointer"
+          className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-xs tap-bounce-sm cursor-pointer"
           type="button"
         >
           <PlusIcon size={18} strokeWidth={2.2} />
@@ -80,7 +86,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
         </span>
       </section>
 
-      {/* Search Input (Airy & Lightweight) */}
+      {/* Search Input */}
       <section className="mb-3.5">
         <div className="relative w-full flex items-center">
           <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -95,133 +101,109 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
           />
           {searchQuery && (
             <button
-              onClick={() => setSearchQuery('')}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+              onClick={() => {
+                playTaptic('light');
+                setSearchQuery('');
+              }}
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 tap-bounce-sm cursor-pointer"
               type="button"
+              aria-label="Clear search"
             >
-              <CloseIcon size={15} strokeWidth={2} />
+              <CloseIcon size={14} strokeWidth={2.2} />
             </button>
           )}
         </div>
       </section>
 
-      {/* Segmented Filter Status Tabs */}
-      <nav aria-label="Member Status Filter" className="flex gap-2 mb-4">
-        {/* Tab: All */}
-        <button
-          onClick={() => {
-            playTaptic('light');
-            setActiveFilter('ALL');
-          }}
-          className={`flex-1 py-1.5 px-2 rounded-xl font-medium text-xs sm:text-sm flex items-center justify-center transition-all cursor-pointer ${
-            activeFilter === 'ALL'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-          }`}
-          type="button"
-        >
-          <span>All</span>
-          <span className="ml-1 opacity-80 font-normal">({counts.all})</span>
-        </button>
+      {/* iOS Segmented Control (Smooth Sliding Pill Tabs) */}
+      <section className="mb-4">
+        <div className="relative grid grid-cols-3 bg-slate-100/90 p-1 rounded-xl">
+          {filterTabs.map((tab) => {
+            const isSelected = activeFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                onClick={() => {
+                  playTaptic('light');
+                  setActiveFilter(tab.key);
+                }}
+                className={`relative py-1.5 text-xs sm:text-[13px] font-medium rounded-lg transition-all duration-200 z-10 tap-bounce-sm cursor-pointer ${
+                  isSelected
+                    ? 'text-slate-900 font-semibold bg-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+                type="button"
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-        {/* Tab: Pending */}
-        <button
-          onClick={() => {
-            playTaptic('light');
-            setActiveFilter('PENDING');
-          }}
-          className={`flex-1 py-1.5 px-2 rounded-xl font-medium text-xs sm:text-sm flex items-center justify-center space-x-1.5 border transition-all cursor-pointer ${
-            activeFilter === 'PENDING'
-              ? 'bg-rose-500 text-white border-rose-500 shadow-xs'
-              : 'bg-rose-50 text-rose-600 border-rose-100 hover:bg-rose-100/70'
-          }`}
-          type="button"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'PENDING' ? 'bg-white' : 'bg-rose-500'}`} />
-          <span>Pending</span>
-          <span className="ml-0.5 opacity-80 font-normal">({counts.pending})</span>
-        </button>
-
-        {/* Tab: Paid */}
-        <button
-          onClick={() => {
-            playTaptic('light');
-            setActiveFilter('PAID');
-          }}
-          className={`flex-1 py-1.5 px-2 rounded-xl font-medium text-xs sm:text-sm flex items-center justify-center space-x-1.5 border transition-all cursor-pointer ${
-            activeFilter === 'PAID'
-              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-              : 'bg-emerald-50 text-emerald-600 border-emerald-100 hover:bg-emerald-100/70'
-          }`}
-          type="button"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'PAID' ? 'bg-white' : 'bg-emerald-500'}`} />
-          <span>Paid</span>
-          <span className="ml-0.5 opacity-80 font-normal">({counts.paid})</span>
-        </button>
-      </nav>
-
-      {/* Members List (Airy White Card with Inset Dividers) */}
-      <main className="bg-white rounded-3xl card-shadow border border-slate-100 overflow-hidden flex flex-col divide-y divide-slate-100">
+      {/* Member List */}
+      <section className="space-y-2">
         {filteredMembers.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-sm font-normal">
-            No members found matching &quot;{searchQuery}&quot;
+          <div className="bg-white rounded-2xl p-8 text-center card-shadow border border-slate-100">
+            <p className="text-sm font-medium text-slate-500">No members match your filter</p>
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="mt-2 text-xs text-blue-600 font-semibold hover:underline"
+              >
+                Clear Search
+              </button>
+            )}
           </div>
         ) : (
-          filteredMembers.map((member) => (
-            <div
-              key={member.id}
-              onClick={() => {
-                playTaptic('light');
-                onOpenMemberDetail(member.id);
-              }}
-              className="flex items-center justify-between px-4 sm:px-5 py-3.5 hover:bg-slate-50/60 active:bg-slate-100/60 cursor-pointer transition-colors tap-bounce"
-              role="button"
-              tabIndex={0}
-            >
-              {/* Left Column: Avatar + Full Name + Phone */}
-              <div className="flex items-center space-x-3.5 min-w-0 pr-2">
-                <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 font-semibold text-sm flex items-center justify-center shrink-0">
-                  {member.initials}
+          filteredMembers.map((member, idx) => {
+            const hasDue = member.dueAmount > 0;
+            return (
+              <div
+                key={member.id}
+                onClick={() => {
+                  playTaptic('light');
+                  onOpenMemberDetail(member.id);
+                }}
+                className={`bg-white rounded-2xl p-3.5 sm:p-4 flex items-center justify-between card-shadow border border-slate-100/90 tap-bounce cursor-pointer transition-all hover:border-slate-200 ${
+                  idx < 6 ? `stagger-${Math.min(idx + 1, 5)}` : ''
+                }`}
+              >
+                {/* Left: Avatar + Full Name + Plan */}
+                <div className="flex items-center space-x-3.5 min-w-0 pr-2">
+                  <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-semibold text-sm shrink-0">
+                    {member.initials}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-slate-800 text-[15px] leading-snug">
+                      {member.fullName}
+                    </h3>
+                    <div className="flex items-center space-x-2 text-xs text-slate-400 mt-0.5">
+                      <span>{member.plan}</span>
+                      <span>•</span>
+                      <span>Joined {member.joinedDate}</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <span className="text-[15px] font-semibold text-slate-800 tracking-tight block leading-snug">
-                    {member.fullName}
-                  </span>
-                  <span className="text-xs text-slate-400 font-normal block mt-0.5">
-                    {member.phone}
-                  </span>
-                </div>
-              </div>
 
-              {/* Right Column: Status Pill + Amount + Chevron Right */}
-              <div className="flex items-center space-x-2.5 shrink-0">
-                {member.dueAmount > 0 ? (
-                  <>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-600 border border-rose-100">
-                      Pending
+                {/* Right: Due Status Pill & Chevron */}
+                <div className="flex items-center space-x-2 shrink-0">
+                  {hasDue ? (
+                    <span className="bg-rose-50 text-rose-600 text-xs font-semibold px-2.5 py-1 rounded-full border border-rose-100/80">
+                      {formatRupees(member.dueAmount)} Due
                     </span>
-                    <span className="font-semibold text-[15px] text-slate-900 text-right min-w-[54px]">
-                      {formatRupees(member.dueAmount)}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-600 border border-emerald-100">
+                  ) : (
+                    <span className="bg-emerald-50 text-emerald-600 text-xs font-semibold px-2.5 py-1 rounded-full border border-emerald-100/80">
                       Paid
                     </span>
-                    <span className="font-semibold text-[15px] text-slate-900 text-right min-w-[54px]">
-                      {formatRupees(0)}
-                    </span>
-                  </>
-                )}
-
-                <ChevronRightIcon size={14} strokeWidth={2} className="text-slate-300" />
+                  )}
+                  <ChevronRightIcon size={16} strokeWidth={2} className="text-slate-300" />
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
-      </main>
+      </section>
     </div>
   );
 };
