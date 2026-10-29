@@ -41,7 +41,7 @@
    EMIL KOWALSKI + APPLE HIG MOTION STANDARDS (Sub-300ms)
    ======================================================== */
 
-/* Tactile Press Down (Buttons & Cards) */
+/* Tactile Press Down (General Buttons & Cards) */
 .tap-bounce {
   transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out);
   will-change: transform;
@@ -61,6 +61,120 @@
 .tap-bounce-sm:active {
   transform: scale3d(0.93, 0.93, 1);
   opacity: 0.85;
+}
+
+/* Primary Interactive Button (Lift on hover, spring on click) */
+.btn-primary-interactive {
+  transition: transform 140ms var(--ease-out), box-shadow 140ms var(--ease-out), background-color 140ms var(--ease-out);
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary-interactive:hover {
+    transform: translateY(-1.5px) scale(1.01);
+    box-shadow: 0 6px 18px -2px rgba(0, 122, 255, 0.28);
+  }
+}
+
+.btn-primary-interactive:active {
+  transform: scale3d(0.96, 0.96, 1) translateY(0);
+  box-shadow: 0 2px 6px -1px rgba(0, 122, 255, 0.2);
+}
+
+/* Secondary Interactive Button (White/Bordered) */
+.btn-secondary-interactive {
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-secondary-interactive:hover {
+    transform: translateY(-1.5px) scale(1.01);
+    background-color: rgba(239, 246, 255, 0.8);
+  }
+}
+
+.btn-secondary-interactive:active {
+  transform: scale3d(0.96, 0.96, 1) translateY(0);
+}
+
+/* Icon Button Interactive (Quick round buttons) */
+.btn-icon-interactive {
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-icon-interactive:hover {
+    transform: scale(1.08);
+  }
+}
+
+.btn-icon-interactive:active {
+  transform: scale3d(0.90, 0.90, 1);
+}
+
+/* Done Pop Pill for Quick Mark Paid */
+.done-pop-pill {
+  animation: donePopSpring 320ms var(--ease-spring) forwards;
+  will-change: transform;
+}
+
+@keyframes donePopSpring {
+  0% {
+    transform: scale3d(0.6, 0.6, 1);
+    opacity: 0.5;
+  }
+  60% {
+    transform: scale3d(1.18, 1.18, 1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale3d(1, 1, 1);
+    opacity: 1;
+  }
+}
+
+/* Check Rotate Pop */
+.check-pop-rotate {
+  animation: checkRotate 300ms var(--ease-spring) forwards;
+}
+
+@keyframes checkRotate {
+  0% {
+    transform: scale(0.4) rotate(-35deg);
+  }
+  70% {
+    transform: scale(1.2) rotate(8deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+/* Dynamic Island Style Done Toast */
+.done-toast-enter {
+  animation: toastDrop 260ms var(--ease-drawer) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes toastDrop {
+  from {
+    transform: translate3d(-50%, -24px, 0) scale(0.94);
+    opacity: 0;
+  }
+  to {
+    transform: translate3d(-50%, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+/* Row Fade & Slide Out when marked paid */
+.row-paid-fade {
+  transition: opacity 400ms var(--ease-out), transform 400ms var(--ease-out);
+  opacity: 0;
+  transform: translate3d(16px, 0, 0);
+  pointer-events: none;
 }
 
 /* iOS Sheet Slide Up (260ms Ionic curve) */
