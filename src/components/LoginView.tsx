@@ -3,23 +3,41 @@ import { useGym } from '../context/GymContext';
 import { playTaptic } from '../utils/haptics';
 import { RoyalLogo } from './RoyalLogo';
 import { GoogleIcon, ShieldIcon, CheckIcon } from './Icons';
+import { isSupabaseConfigured, signInWithGoogle } from '../lib/supabase';
 
 export const LoginView: React.FC = () => {
   const { settings, login } = useGym();
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [googleConnected, setGoogleConnected] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  const handleGoogleConnect = () => {
+  const handleGoogleConnect = async () => {
     playTaptic('medium');
     setIsConnectingGoogle(true);
-    setTimeout(() => {
-      setIsConnectingGoogle(false);
-      setGoogleConnected(true);
-      playTaptic('success');
+    setAuthError(null);
+
+    if (isSupabaseConfigured()) {
+      try {
+        const { error } = await signInWithGoogle();
+        if (error) {
+          setAuthError(error.message);
+          setIsConnectingGoogle(false);
+        }
+      } catch (err: any) {
+        setAuthError(err.message || 'Failed to initialize Google Sign In');
+        setIsConnectingGoogle(false);
+      }
+    } else {
+      // Graceful offline demo fallback
       setTimeout(() => {
-        login();
-      }, 700);
-    }, 1200);
+        setIsConnectingGoogle(false);
+        setGoogleConnected(true);
+        playTaptic('success');
+        setTimeout(() => {
+          login();
+        }, 700);
+      }, 1100);
+    }
   };
 
   const handleDirectEnter = () => {
@@ -91,6 +109,13 @@ export const LoginView: React.FC = () => {
                 </>
               )}
             </button>
+
+            {authError && (
+              <p className="text-xs text-rose-500 font-medium text-center">
+                {authError}
+              </p>
+            )}
+
             <p className="text-xs text-slate-400 text-center">
               Optional — takes 10 seconds, only once.
             </p>

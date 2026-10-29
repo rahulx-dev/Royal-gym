@@ -8,6 +8,13 @@ import {
   PaymentReceipt,
 } from '../types';
 import { formatDate, formatTime, cleanPhoneNumber, getWhatsAppPhone, formatRupees } from '../utils/format';
+import {
+  supabase,
+  isSupabaseConfigured,
+  syncDataToCloud,
+  fetchCloudData,
+  signOutSupabase,
+} from '../lib/supabase';
 
 const INITIAL_MEMBERS: Member[] = [
   {
@@ -482,6 +489,72 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  const [currentUser, setCurrentUser] = useState<any>(null);
+
+  // Supabase Auth and Cloud Sync Initialization
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !supabase) return;
+
+    // Check existing Supabase session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        setCurrentUser(session.user);
+        setIsAuthenticated(true);
+        try {
+          localStorage.setItem('royal_gym_auth', 'true');
+        } catch {}
+
+        // Fetch cloud data if available
+        fetchCloudData(session.user.id).then((cloudData) => {
+          if (cloudData?.members && cloudData.members.length > 0) {
+            setMembers(cloudData.members);
+          }
+          if (cloudData?.payments && cloudData.payments.length > 0) {
+            setPayments(cloudData.payments);
+          }
+          if (cloudData?.settings) {
+            setSettings((prev) => ({ ...prev, ...cloudData.settings }));
+          }
+        });
+      }
+    });
+
+    // Listen to real-time auth changes (e.g. after Google OAuth redirect)
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (session?.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+        setCurrentUser(session.user);
+        setIsAuthenticated(true);
+        try {
+          localStorage.setItem('royal_gym_auth', 'true');
+        } catch {}
+
+        // Auto-fetch cloud data
+        const cloudData = await fetchCloudData(session.user.id);
+        if (cloudData?.members && cloudData.members.length > 0) {
+          setMembers(cloudData.members);
+        }
+        if (cloudData?.payments && cloudData.payments.length > 0) {
+          setPayments(cloudData.payments);
+        }
+        if (cloudData?.settings) {
+          setSettings((prev) => ({ ...prev, ...cloudData.settings }));
+        }
+      } else if (event === 'SIGNED_OUT') {
+        setCurrentUser(null);
+        setIsAuthenticated(false);
+        try {
+          localStorage.removeItem('royal_gym_auth');
+        } catch {}
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
   const login = () => {
     setIsAuthenticated(true);
     try {
@@ -494,6 +567,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       localStorage.removeItem('royal_gym_auth');
     } catch {}
+    if (isSupabaseConfigured()) {
+      signOutSupabase().catch(() => {});
+    }
   };
 
   const [activeTab, setActiveTab] = useState<TabType>('overview');
@@ -853,14 +929,23 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSettings((prev) => ({ ...prev, ...newSettings }));
   };
 
-  // Action: Sync data
+  // Action: Sync data (Local + Supabase Cloud)
   const syncData = async () => {
-    await new Promise((r) => setTimeout(r, 400));
     const nowTime = formatTime(new Date());
-    setSettings((prev) => ({
-      ...prev,
-      lastSynced: `Synced at ${nowTime}`,
-    }));
+
+    if (currentUser?.id && isSupabaseConfigured()) {
+      await syncDataToCloud(currentUser.id, members, payments, settings);
+      setSettings((prev) => ({
+        ...prev,
+        lastSynced: `Synced to Cloud at ${nowTime}`,
+      }));
+    } else {
+      await new Promise((r) => setTimeout(r, 400));
+      setSettings((prev) => ({
+        ...prev,
+        lastSynced: `Synced at ${nowTime}`,
+      }));
+    }
   };
 
   // Action: Reset all data
