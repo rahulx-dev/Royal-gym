@@ -287,7 +287,7 @@ export const RecordSheet: React.FC<RecordSheetProps> = ({
                     }`}
                   >
                     <UpiIcon size={16} strokeWidth={2} />
-                    <span>UPI Digital</span>
+                    <span>UPI</span>
                   </button>
 
                   <button

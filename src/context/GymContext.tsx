@@ -39,7 +39,7 @@ const INITIAL_MEMBERS: Member[] = [
         monthYear: 'July 2024',
         date: '06 Jul',
         status: 'Cleared',
-        details: '06 Jul • UPI (GPay)',
+        details: '06 Jul • UPI',
         amount: 500,
         receiptNumber: 'RG-2024-0751',
       },
@@ -48,7 +48,7 @@ const INITIAL_MEMBERS: Member[] = [
         monthYear: 'June 2024',
         date: '05 Jun',
         status: 'Cleared',
-        details: '05 Jun • UPI (PhonePe)',
+        details: '05 Jun • UPI',
         amount: 500,
         receiptNumber: 'RG-2024-0610',
       },
@@ -91,7 +91,7 @@ const INITIAL_MEMBERS: Member[] = [
         monthYear: 'September 2024',
         date: '15 Sep',
         status: 'Cleared',
-        details: '15 Sep • UPI (GPay)',
+        details: '15 Sep • UPI',
         amount: 500,
         receiptNumber: 'RG-2024-0988',
       },
@@ -126,7 +126,7 @@ const INITIAL_MEMBERS: Member[] = [
         monthYear: 'October 2024',
         date: '01 Oct',
         status: 'Cleared',
-        details: '01 Oct • UPI (PhonePe)',
+        details: '01 Oct • UPI',
         amount: 500,
         receiptNumber: 'RG-2024-1002',
       },
@@ -135,7 +135,7 @@ const INITIAL_MEMBERS: Member[] = [
         monthYear: 'September 2024',
         date: '01 Sep',
         status: 'Cleared',
-        details: '01 Sep • UPI (GPay)',
+        details: '01 Sep • UPI',
         amount: 500,
         receiptNumber: 'RG-2024-0899',
       },
@@ -187,7 +187,7 @@ const INITIAL_MEMBERS: Member[] = [
         monthYear: 'October 2024',
         date: '05 Oct',
         status: 'Cleared',
-        details: '05 Oct • UPI (GPay)',
+        details: '05 Oct • UPI',
         amount: 1400,
         receiptNumber: 'RG-2024-1014',
       },
@@ -265,7 +265,7 @@ const INITIAL_MEMBERS: Member[] = [
         monthYear: 'October 2024',
         date: '12 Oct',
         status: 'Cleared',
-        details: '12 Oct • UPI (PhonePe)',
+        details: '12 Oct • UPI',
         amount: 500,
         receiptNumber: 'RG-2024-1022',
       },
@@ -283,7 +283,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     memberInitials: 'RS',
     amount: 500,
     mode: 'UPI',
-    subMode: 'UPI (GPay)',
+    subMode: 'UPI',
     dateGroup: 'TODAY',
     dateStr: '29 Oct 2026',
     time: '10:45 AM',
@@ -315,7 +315,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     memberInitials: 'RD',
     amount: 500,
     mode: 'UPI',
-    subMode: 'UPI (PhonePe)',
+    subMode: 'UPI',
     dateGroup: 'YESTERDAY',
     dateStr: '28 Oct 2026',
     time: '05:15 PM',
@@ -331,7 +331,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     memberInitials: 'SK',
     amount: 1400,
     mode: 'UPI',
-    subMode: 'UPI (GPay)',
+    subMode: 'UPI',
     dateGroup: 'YESTERDAY',
     dateStr: '28 Oct 2026',
     time: '11:20 AM',
@@ -427,7 +427,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [members, setMembers] = useState<Member[]>(() => {
     try {
       const saved = localStorage.getItem('royal_gym_members_v3');
-      return saved ? JSON.parse(saved) : INITIAL_MEMBERS;
+      const list = saved ? JSON.parse(saved) : INITIAL_MEMBERS;
+      return list.map((m: Member) => ({
+        ...m,
+        history: (m.history || []).map((h) => ({
+          ...h,
+          details: (h.details || '').replace(/UPI \([^)]+\)/g, 'UPI'),
+        })),
+      }));
     } catch {
       return INITIAL_MEMBERS;
     }
@@ -436,7 +443,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [payments, setPayments] = useState<PaymentTransaction[]>(() => {
     try {
       const saved = localStorage.getItem('royal_gym_payments_v3');
-      return saved ? JSON.parse(saved) : INITIAL_PAYMENTS;
+      const list = saved ? JSON.parse(saved) : INITIAL_PAYMENTS;
+      return list.map((p: PaymentTransaction) => {
+        if (p.mode === 'UPI' && p.subMode && p.subMode.includes('UPI')) {
+          return { ...p, subMode: 'UPI' };
+        }
+        return p;
+      });
     } catch {
       return INITIAL_PAYMENTS;
     }
@@ -617,7 +630,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       memberInitials: member.initials,
       amount,
       mode,
-      subMode: mode === 'UPI' ? 'UPI (GPay)' : 'Cash Desk',
+      subMode: mode === 'UPI' ? 'UPI' : 'Cash Desk',
       dateGroup: 'TODAY',
       dateStr,
       time: timeStr,
@@ -755,7 +768,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         memberInitials: initials,
         amount: data.planFee,
         mode: data.paymentMode,
-        subMode: data.paymentMode === 'UPI' ? 'UPI (GPay)' : 'Cash Desk',
+        subMode: data.paymentMode === 'UPI' ? 'UPI' : 'Cash Desk',
         dateGroup: 'TODAY',
         dateStr,
         time: timeStr,
