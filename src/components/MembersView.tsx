@@ -42,7 +42,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
   }, [members]);
 
   return (
-    <div className="w-full flex flex-col px-5 pt-3 select-none">
+    <div className="w-full flex flex-col px-5 sm:px-7 pt-3 pb-8 select-none">
       {/* Top Navigation Bar */}
       <header className="flex items-center justify-between pt-1 pb-1">
         <button
@@ -51,7 +51,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             setActiveTab('overview');
           }}
           aria-label="Back to Gym Overview"
-          className="text-[17px] font-bold text-[#007AFF] hover:opacity-80 transition-opacity tap-bounce cursor-pointer"
+          className="text-sm sm:text-[15px] font-medium text-blue-600 hover:opacity-80 transition-opacity tap-bounce cursor-pointer"
           type="button"
         >
           Overview
@@ -63,43 +63,43 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             onOpenAdd();
           }}
           aria-label="Add New Member"
-          className="w-10 h-10 rounded-full bg-[#007AFF] flex items-center justify-center text-white shadow-xs active:scale-95 transition-transform tap-bounce cursor-pointer"
+          className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-xs active:scale-95 transition-transform tap-bounce cursor-pointer"
           type="button"
         >
-          <PlusIcon size={20} strokeWidth={2.6} />
+          <PlusIcon size={18} strokeWidth={2.2} />
         </button>
       </header>
 
       {/* Header Title Section */}
       <section className="flex items-baseline justify-between mt-1 mb-3">
-        <h1 className="text-[34px] font-black tracking-[-0.035em] text-[#1C1C1E]">
+        <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-slate-900">
           Members
         </h1>
-        <span className="text-[15px] font-bold text-[#6E6E73]">
+        <span className="text-xs sm:text-sm font-medium text-slate-400">
           {members.length} Total
         </span>
       </section>
 
-      {/* Search Input (Searches both Name and Phone digits) */}
+      {/* Search Input (Airy & Lightweight) */}
       <section className="mb-3.5">
         <div className="relative w-full flex items-center">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8E8E93]">
-            <SearchIcon size={18} strokeWidth={2.4} />
+          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+            <SearchIcon size={16} strokeWidth={2} />
           </div>
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#E5E5EA]/80 text-[#1C1C1E] placeholder-[#8E8E93] text-[16px] rounded-xl pl-10 pr-9 py-2.5 border-0 focus:ring-2 focus:ring-[#007AFF] focus:bg-white outline-none transition-all font-medium"
+            className="w-full bg-slate-100/90 text-slate-800 placeholder-slate-400 text-sm rounded-xl pl-9 pr-8 py-2.5 border-0 focus:ring-1.5 focus:ring-blue-500 focus:bg-white outline-none transition-all font-normal"
             placeholder="Search by name or phone"
             type="search"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#8E8E93] hover:text-[#1C1C1E] cursor-pointer"
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
               type="button"
             >
-              <CloseIcon size={16} strokeWidth={2.4} />
+              <CloseIcon size={15} strokeWidth={2} />
             </button>
           )}
         </div>
@@ -113,15 +113,15 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             playTaptic('light');
             setActiveFilter('ALL');
           }}
-          className={`flex-1 py-2 px-2 rounded-xl font-bold text-[14px] flex items-center justify-center transition-all cursor-pointer ${
+          className={`flex-1 py-1.5 px-2 rounded-xl font-medium text-xs sm:text-sm flex items-center justify-center transition-all cursor-pointer ${
             activeFilter === 'ALL'
-              ? 'bg-[#007AFF] text-white shadow-xs'
-              : 'bg-[#E5E5EA]/80 text-[#6E6E73] hover:bg-[#E5E5EA]'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
           }`}
           type="button"
         >
           <span>All</span>
-          <span className="ml-1.5 opacity-90">{counts.all}</span>
+          <span className="ml-1 opacity-80 font-normal">({counts.all})</span>
         </button>
 
         {/* Tab: Pending */}
@@ -130,16 +130,16 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             playTaptic('light');
             setActiveFilter('PENDING');
           }}
-          className={`flex-1 py-2 px-2 rounded-xl font-bold text-[14px] flex items-center justify-center space-x-1.5 border transition-all cursor-pointer ${
+          className={`flex-1 py-1.5 px-2 rounded-xl font-medium text-xs sm:text-sm flex items-center justify-center space-x-1.5 border transition-all cursor-pointer ${
             activeFilter === 'PENDING'
-              ? 'bg-[#FF3B30] text-white border-[#FF3B30] shadow-xs'
-              : 'bg-[#FFECEB] text-[#B3261E] border-[#FFD5D2]/60 hover:bg-[#FFD5D2]'
+              ? 'bg-rose-500 text-white border-rose-500 shadow-xs'
+              : 'bg-rose-50 text-rose-600 border-rose-100 hover:bg-rose-100/70'
           }`}
           type="button"
         >
-          <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'PENDING' ? 'bg-white' : 'bg-[#FF3B30]'}`} />
+          <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'PENDING' ? 'bg-white' : 'bg-rose-500'}`} />
           <span>Pending</span>
-          <span className="ml-1 opacity-90">{counts.pending}</span>
+          <span className="ml-0.5 opacity-80 font-normal">({counts.pending})</span>
         </button>
 
         {/* Tab: Paid */}
@@ -148,23 +148,23 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             playTaptic('light');
             setActiveFilter('PAID');
           }}
-          className={`flex-1 py-2 px-2 rounded-xl font-bold text-[14px] flex items-center justify-center space-x-1.5 border transition-all cursor-pointer ${
+          className={`flex-1 py-1.5 px-2 rounded-xl font-medium text-xs sm:text-sm flex items-center justify-center space-x-1.5 border transition-all cursor-pointer ${
             activeFilter === 'PAID'
-              ? 'bg-[#34C759] text-white border-[#34C759] shadow-xs'
-              : 'bg-[#EAF5ED] text-[#1F7A38] border-[#CEEAD6]/60 hover:bg-[#CEEAD6]'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+              : 'bg-emerald-50 text-emerald-600 border-emerald-100 hover:bg-emerald-100/70'
           }`}
           type="button"
         >
-          <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'PAID' ? 'bg-white' : 'bg-[#34C759]'}`} />
+          <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'PAID' ? 'bg-white' : 'bg-emerald-500'}`} />
           <span>Paid</span>
-          <span className="ml-1 opacity-90">{counts.paid}</span>
+          <span className="ml-0.5 opacity-80 font-normal">({counts.paid})</span>
         </button>
       </nav>
 
-      {/* Members List */}
-      <main className="bg-white rounded-[24px] shadow-xs border border-black/[0.04] overflow-hidden flex flex-col divide-y divide-[#E5E5EA]">
+      {/* Members List (Airy White Card with Inset Dividers) */}
+      <main className="bg-white rounded-3xl card-shadow border border-slate-100 overflow-hidden flex flex-col divide-y divide-slate-100">
         {filteredMembers.length === 0 ? (
-          <div className="p-8 text-center text-[#6E6E73] text-[15px] font-medium">
+          <div className="p-8 text-center text-slate-400 text-sm font-normal">
             No members found matching &quot;{searchQuery}&quot;
           </div>
         ) : (
@@ -175,20 +175,20 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
                 playTaptic('light');
                 onOpenMemberDetail(member.id);
               }}
-              className="flex items-center justify-between px-4 py-3.5 hover:bg-gray-50 active:bg-gray-100 cursor-pointer transition-colors tap-bounce"
+              className="flex items-center justify-between px-4 sm:px-5 py-3.5 hover:bg-slate-50/60 active:bg-slate-100/60 cursor-pointer transition-colors tap-bounce"
               role="button"
               tabIndex={0}
             >
               {/* Left Column: Avatar + Full Name + Phone */}
               <div className="flex items-center space-x-3.5 min-w-0 pr-2">
-                <div className="w-11 h-11 rounded-full bg-[#E8F2FF] text-[#007AFF] font-black text-[15px] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 font-semibold text-sm flex items-center justify-center shrink-0">
                   {member.initials}
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[16px] font-extrabold text-[#1C1C1E] tracking-tight block leading-snug">
+                  <span className="text-[15px] font-semibold text-slate-800 tracking-tight block leading-snug">
                     {member.fullName}
                   </span>
-                  <span className="text-xs text-[#6E6E73] font-semibold block mt-0.5">
+                  <span className="text-xs text-slate-400 font-normal block mt-0.5">
                     {member.phone}
                   </span>
                 </div>
@@ -198,25 +198,25 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
               <div className="flex items-center space-x-2.5 shrink-0">
                 {member.dueAmount > 0 ? (
                   <>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-black bg-[#FFECEB] text-[#B3261E]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-600 border border-rose-100">
                       Pending
                     </span>
-                    <span className="font-black text-[17px] text-[#1C1C1E] text-right min-w-[56px]">
+                    <span className="font-semibold text-[15px] text-slate-900 text-right min-w-[54px]">
                       {formatRupees(member.dueAmount)}
                     </span>
                   </>
                 ) : (
                   <>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-black bg-[#EAF5ED] text-[#1F7A38]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-600 border border-emerald-100">
                       Paid
                     </span>
-                    <span className="font-black text-[17px] text-[#1C1C1E] text-right min-w-[56px]">
+                    <span className="font-semibold text-[15px] text-slate-900 text-right min-w-[54px]">
                       {formatRupees(0)}
                     </span>
                   </>
                 )}
 
-                <ChevronRightIcon size={16} strokeWidth={2.6} className="text-[#8E8E93]" />
+                <ChevronRightIcon size={14} strokeWidth={2} className="text-slate-300" />
               </div>
             </div>
           ))
