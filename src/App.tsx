@@ -24,12 +24,12 @@ const AppContent: React.FC = () => {
   };
 
   return (
-    <div className="w-full min-h-screen bg-[#E5E5EA] flex justify-center items-center">
-      {/* Mobile Device Viewport Container (max-w-[420px]) */}
-      <main className="w-full max-w-[420px] h-[100dvh] bg-[#F2F2F7] relative shadow-2xl overflow-hidden flex flex-col select-none">
+    <div className="w-full min-h-screen bg-[#F0F2F5] flex justify-center items-center sm:py-4 md:py-6">
+      {/* Responsive Viewport Container: Fluid on Mobile, Ergonomic on Tablet */}
+      <main className="w-full sm:max-w-xl md:max-w-2xl h-[100dvh] sm:h-[94vh] sm:max-h-[920px] bg-[#F8F9FA] relative sm:rounded-[36px] shadow-sm sm:shadow-2xl sm:border sm:border-black/[0.05] overflow-hidden flex flex-col select-none">
         {/* PUSHED SCREEN: Member Inspection (replaces bottom tabs when active) */}
         {selectedMemberDetailId ? (
-          <div className="w-full h-full flex flex-col bg-[#F2F2F7] z-30 overflow-y-auto no-scrollbar">
+          <div className="w-full h-full flex flex-col bg-[#F8F9FA] z-30 overflow-y-auto no-scrollbar">
             <MemberInspectionView
               memberId={selectedMemberDetailId}
               onBack={() => setSelectedMemberDetailId(null)}
@@ -41,7 +41,7 @@ const AppContent: React.FC = () => {
             {/* INDEPENDENT TAB SCREENS: Each screen keeps its own scroll position */}
             {/* Tab 1: Home / Overview */}
             <div
-              className={`w-full h-full pb-[64px] overflow-y-auto no-scrollbar ${
+              className={`w-full h-full pb-[76px] overflow-y-auto no-scrollbar ${
                 activeTab === 'overview' ? 'block' : 'hidden'
               }`}
             >
@@ -54,7 +54,7 @@ const AppContent: React.FC = () => {
 
             {/* Tab 2: Members */}
             <div
-              className={`w-full h-full pb-[64px] overflow-y-auto no-scrollbar ${
+              className={`w-full h-full pb-[76px] overflow-y-auto no-scrollbar ${
                 activeTab === 'members' ? 'block' : 'hidden'
               }`}
             >
@@ -66,7 +66,7 @@ const AppContent: React.FC = () => {
 
             {/* Tab 3: Payments */}
             <div
-              className={`w-full h-full pb-[64px] overflow-y-auto no-scrollbar ${
+              className={`w-full h-full pb-[76px] overflow-y-auto no-scrollbar ${
                 activeTab === 'payments' ? 'block' : 'hidden'
               }`}
             >
@@ -78,14 +78,14 @@ const AppContent: React.FC = () => {
 
             {/* Tab 4: Settings */}
             <div
-              className={`w-full h-full pb-[64px] overflow-y-auto no-scrollbar ${
+              className={`w-full h-full pb-[76px] overflow-y-auto no-scrollbar ${
                 activeTab === 'settings' ? 'block' : 'hidden'
               }`}
             >
               <SettingsView />
             </div>
 
-            {/* Bottom Tab Bar (Fixed, never scrolls) */}
+            {/* Bottom Tab Bar (Fixed, never scrolls, responsive across mobile & tablet) */}
             <BottomTabBar />
           </>
         )}
@@ -94,7 +94,7 @@ const AppContent: React.FC = () => {
         {hasDeletedMemberToUndo && (
           <aside
             aria-live="polite"
-            className="fixed bottom-[74px] left-1/2 -translate-x-1/2 z-50 bg-[#1C1C1E] text-white px-4 py-2.5 rounded-full shadow-2xl flex items-center space-x-3 text-xs font-semibold animate-in fade-in zoom-in duration-150 border border-white/10"
+            className="fixed sm:absolute bottom-[84px] left-1/2 -translate-x-1/2 z-50 bg-[#1C1C1E]/95 backdrop-blur-md text-white px-4 py-2.5 rounded-full shadow-xl flex items-center space-x-3 text-xs font-medium border border-white/10"
           >
             <span>Member removed</span>
             <button
@@ -103,9 +103,9 @@ const AppContent: React.FC = () => {
                 undoDeleteMember();
               }}
               type="button"
-              className="text-[#007AFF] font-bold flex items-center space-x-1 pl-2 border-l border-white/20 hover:underline tap-bounce"
+              className="text-[#007AFF] font-semibold flex items-center space-x-1 pl-2 border-l border-white/20 hover:underline tap-bounce"
             >
-              <UndoIcon size={13} strokeWidth={2.5} />
+              <UndoIcon size={13} strokeWidth={2.4} />
               <span>Undo</span>
             </button>
           </aside>
