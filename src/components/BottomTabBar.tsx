@@ -32,17 +32,19 @@ export const BottomTabBar: React.FC = () => {
                 }
               }}
               aria-label={label}
-              className="flex flex-col items-center justify-center h-full min-h-[44px] tap-bounce cursor-pointer select-none"
+              className="flex flex-col items-center justify-center h-full min-h-[44px] tap-bounce-sm cursor-pointer select-none"
               type="button"
             >
-              <Icon
-                size={21}
-                strokeWidth={isActive ? 2.2 : 1.8}
-                color={isActive ? '#007AFF' : '#94A3B8'}
-                className="transition-colors"
-              />
+              <div className={isActive ? 'tab-active-bounce' : ''}>
+                <Icon
+                  size={21}
+                  strokeWidth={isActive ? 2.3 : 1.8}
+                  color={isActive ? '#007AFF' : '#94A3B8'}
+                  className="transition-colors duration-150"
+                />
+              </div>
               <span
-                className="text-[11px] mt-1 tracking-tight transition-colors"
+                className="text-[11px] mt-1 tracking-tight transition-colors duration-150"
                 style={{
                   color: isActive ? '#007AFF' : '#94A3B8',
                   fontWeight: isActive ? 600 : 400,
