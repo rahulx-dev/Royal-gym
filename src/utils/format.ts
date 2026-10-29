@@ -35,9 +35,10 @@ export function formatTime(d: Date = new Date()): string {
 }
 
 /**
- * Clean phone number helper
+ * Clean phone number helper (digits only)
  */
 export function cleanPhoneNumber(phone: string): string {
+  if (!phone) return '';
   return phone.replace(/[^0-9]/g, '');
 }
 
@@ -48,4 +49,46 @@ export function getWhatsAppPhone(phone: string): string {
   const digits = cleanPhoneNumber(phone);
   if (digits.length === 10) return `91${digits}`;
   return digits;
+}
+
+/**
+ * Validate Indian Phone Number:
+ * - Phone is OPTIONAL (empty = valid).
+ * - If provided, must be exactly 10 digits and start with 6, 7, 8, or 9.
+ */
+export function validateIndianPhone(phone: string): {
+  isValid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const trimmed = (phone || '').trim();
+  if (!trimmed) {
+    return { isValid: true, normalized: '' };
+  }
+
+  // Strip non-digits and leading +91 or 0
+  let digits = cleanPhoneNumber(trimmed);
+  if (digits.startsWith('91') && digits.length === 12) {
+    digits = digits.slice(2);
+  } else if (digits.startsWith('0') && digits.length === 11) {
+    digits = digits.slice(1);
+  }
+
+  if (digits.length !== 10) {
+    return {
+      isValid: false,
+      normalized: digits,
+      error: 'Phone number must be exactly 10 digits (or leave blank).',
+    };
+  }
+
+  if (!/^[6-9]/.test(digits)) {
+    return {
+      isValid: false,
+      normalized: digits,
+      error: 'Phone number must start with 6, 7, 8, or 9.',
+    };
+  }
+
+  return { isValid: true, normalized: digits };
 }

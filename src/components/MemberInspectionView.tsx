@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useGym } from '../context/GymContext';
 import { playTaptic } from '../utils/haptics';
-import { formatRupees, cleanPhoneNumber } from '../utils/format';
+import { formatRupees, cleanPhoneNumber, validateIndianPhone } from '../utils/format';
 import { PaymentReceipt } from '../types';
 import {
   ChevronLeftIcon,
@@ -41,6 +41,7 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
 
   const [editName, setEditName] = useState(member?.fullName || '');
   const [editPhone, setEditPhone] = useState(member?.phone || '');
+  const [editPhoneError, setEditPhoneError] = useState<string | null>(null);
   const [editPlanFee, setEditPlanFee] = useState(member?.planFee || 500);
   const [editDueAmount, setEditDueAmount] = useState(member?.dueAmount || 0);
 
@@ -63,14 +64,24 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editName.trim()) return;
+
+    // Validate phone number: Optional, but if entered must be 10 digits starting with 6,7,8,9
+    const phoneCheck = validateIndianPhone(editPhone);
+    if (!phoneCheck.isValid) {
+      setEditPhoneError(phoneCheck.error || 'Must be a 10-digit number starting with 6, 7, 8, or 9.');
+      playTaptic('light');
+      return;
+    }
+
     playTaptic('success');
     updateMember(member.id, {
       fullName: editName.trim(),
-      phone: editPhone.trim(),
+      phone: phoneCheck.normalized,
       planFee: Number(editPlanFee),
       dueAmount: Number(editDueAmount),
       status: Number(editDueAmount) === 0 ? 'PAID' : 'PENDING',
     });
+    setEditPhoneError(null);
     setIsEditing(false);
   };
 
@@ -139,7 +150,11 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
 
           {/* Phone Number */}
           <p className="text-[14px] text-slate-500 mt-1 font-normal">
-            {member.phone.startsWith('+91') ? member.phone : `+91 ${member.phone}`}
+            {member.phone
+              ? member.phone.startsWith('+91')
+                ? member.phone
+                : `+91 ${member.phone}`
+              : 'No phone number'}
           </p>
 
           {/* Due Status Pill */}
@@ -161,16 +176,29 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
         {/* Quick Action 4 Buttons Row: Call, WhatsApp, Message, Edit */}
         <section className="flex items-center justify-around w-full max-w-sm mx-auto mb-6">
           {/* Call */}
-          <a
-            onClick={() => playTaptic('light')}
-            className="flex flex-col items-center group tap-bounce"
-            href={`tel:${cleanPhone}`}
-          >
-            <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
-              <PhoneIcon size={18} strokeWidth={1.8} />
-            </div>
-            <span className="text-[11px] text-slate-500 font-medium mt-1.5">Call</span>
-          </a>
+          {cleanPhone ? (
+            <a
+              onClick={() => playTaptic('light')}
+              className="flex flex-col items-center group btn-icon-interactive cursor-pointer"
+              href={`tel:${cleanPhone}`}
+            >
+              <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
+                <PhoneIcon size={18} strokeWidth={1.8} />
+              </div>
+              <span className="text-[11px] text-slate-500 font-medium mt-1.5">Call</span>
+            </a>
+          ) : (
+            <button
+              onClick={() => alert('No phone number recorded for this member.')}
+              type="button"
+              className="flex flex-col items-center group opacity-40 cursor-not-allowed"
+            >
+              <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-400 border border-slate-100">
+                <PhoneIcon size={18} strokeWidth={1.8} />
+              </div>
+              <span className="text-[11px] text-slate-400 font-medium mt-1.5">No Call</span>
+            </button>
+          )}
 
           {/* WhatsApp Reminder (Opens in-app sheet) */}
           <button
@@ -179,7 +207,7 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
               setShowReminderSheet(true);
             }}
             type="button"
-            className="flex flex-col items-center group tap-bounce cursor-pointer"
+            className="flex flex-col items-center group btn-icon-interactive cursor-pointer"
           >
             <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-emerald-600 border border-slate-100">
               <WhatsAppIcon size={20} color="#059669" />
@@ -188,16 +216,29 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
           </button>
 
           {/* Message */}
-          <a
-            onClick={() => playTaptic('light')}
-            className="flex flex-col items-center group tap-bounce"
-            href={`sms:${cleanPhone}`}
-          >
-            <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
-              <MessageIcon size={18} strokeWidth={1.8} />
-            </div>
-            <span className="text-[11px] text-slate-500 font-medium mt-1.5">Message</span>
-          </a>
+          {cleanPhone ? (
+            <a
+              onClick={() => playTaptic('light')}
+              className="flex flex-col items-center group btn-icon-interactive cursor-pointer"
+              href={`sms:${cleanPhone}`}
+            >
+              <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
+                <MessageIcon size={18} strokeWidth={1.8} />
+              </div>
+              <span className="text-[11px] text-slate-500 font-medium mt-1.5">Message</span>
+            </a>
+          ) : (
+            <button
+              onClick={() => alert('No phone number recorded for this member.')}
+              type="button"
+              className="flex flex-col items-center group opacity-40 cursor-not-allowed"
+            >
+              <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-400 border border-slate-100">
+                <MessageIcon size={18} strokeWidth={1.8} />
+              </div>
+              <span className="text-[11px] text-slate-400 font-medium mt-1.5">No SMS</span>
+            </button>
+          )}
 
           {/* Edit */}
           <button
@@ -205,11 +246,12 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
               playTaptic('light');
               setEditName(member.fullName);
               setEditPhone(member.phone);
+              setEditPhoneError(null);
               setEditPlanFee(member.planFee);
               setEditDueAmount(member.dueAmount);
               setIsEditing(true);
             }}
-            className="flex flex-col items-center group tap-bounce cursor-pointer"
+            className="flex flex-col items-center group btn-icon-interactive cursor-pointer"
             type="button"
           >
             <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
@@ -449,16 +491,31 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">
-                  Phone Number
-                </label>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Phone Number (Optional)
+                  </label>
+                  <span className="text-[11px] text-slate-400">Optional</span>
+                </div>
                 <input
                   type="tel"
-                  required
                   value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500 focus:bg-white"
+                  onChange={(e) => {
+                    setEditPhone(e.target.value);
+                    if (editPhoneError) setEditPhoneError(null);
+                  }}
+                  className={`w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:bg-white ${
+                    editPhoneError ? 'ring-1.5 ring-rose-500 bg-rose-50/30' : 'focus:ring-blue-500'
+                  }`}
+                  placeholder="e.g. 98260 12345 (10 digits starting with 6-9)"
                 />
+                {editPhoneError ? (
+                  <p className="text-xs text-rose-500 font-medium mt-1">{editPhoneError}</p>
+                ) : (
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Leave blank if no phone, or 10 digits starting with 6, 7, 8, or 9.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

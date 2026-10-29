@@ -90,7 +90,7 @@ export const WhatsAppReminderSheet: React.FC<WhatsAppReminderSheetProps> = ({
                 {member.fullName}
               </h3>
               <p className="text-xs text-slate-400 font-normal mt-0.5">
-                {member.phone}
+                {member.phone ? member.phone : 'No phone number'}
               </p>
             </div>
             <div className="text-right shrink-0">
@@ -134,14 +134,20 @@ export const WhatsAppReminderSheet: React.FC<WhatsAppReminderSheetProps> = ({
 
           {/* Action Buttons */}
           <div className="pt-1 space-y-2">
-            <button
-              type="button"
-              onClick={handleSend}
-              className="w-full h-12 rounded-2xl bg-[#25D366] hover:bg-[#20BD5A] text-white font-semibold text-sm flex items-center justify-center space-x-2 shadow-xs tap-bounce cursor-pointer"
-            >
-              <WhatsAppIcon size={19} color="#FFFFFF" />
-              <span>Open in WhatsApp</span>
-            </button>
+            {phone ? (
+              <button
+                type="button"
+                onClick={handleSend}
+                className="w-full h-12 rounded-2xl bg-[#25D366] hover:bg-[#20BD5A] text-white font-semibold text-sm flex items-center justify-center space-x-2 shadow-xs btn-primary-interactive cursor-pointer"
+              >
+                <WhatsAppIcon size={19} color="#FFFFFF" />
+                <span>Open in WhatsApp</span>
+              </button>
+            ) : (
+              <div className="w-full p-3 rounded-2xl bg-amber-50 border border-amber-200/80 text-center text-xs font-medium text-amber-800">
+                No phone number recorded for this member. Copy the text above to share manually.
+              </div>
+            )}
 
             <button
               type="button"

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useGym } from '../context/GymContext';
 import { playTaptic } from '../utils/haptics';
-import { formatRupees } from '../utils/format';
+import { formatRupees, validateIndianPhone } from '../utils/format';
 import { UpiIcon, CashIcon, CheckIcon } from './Icons';
 
 interface AddMemberSheetProps {
@@ -13,6 +13,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
   const { addMember, settings } = useGym();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [plan, setPlan] = useState<'Monthly Plan' | 'Quarterly Plan'>('Monthly Plan');
   const [planFee, setPlanFee] = useState<number>(settings.monthlyFee || 500);
   const [admissionFee, setAdmissionFee] = useState<number>(settings.admissionFee || 800);
@@ -21,14 +22,27 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
 
   if (!isOpen) return null;
 
+  const handlePhoneChange = (val: string) => {
+    setPhone(val);
+    if (phoneError) setPhoneError(null);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !phone.trim()) return;
+    if (!fullName.trim()) return;
+
+    // Validate phone number (Optional: can be blank, but if entered must be 10 digits starting with 6,7,8,9)
+    const phoneCheck = validateIndianPhone(phone);
+    if (!phoneCheck.isValid) {
+      setPhoneError(phoneCheck.error || 'Must be a 10-digit number starting with 6, 7, 8, or 9.');
+      playTaptic('light');
+      return;
+    }
 
     playTaptic('success');
     addMember({
       fullName: fullName.trim(),
-      phone: phone.trim(),
+      phone: phoneCheck.normalized,
       plan,
       planFee,
       admissionFee,
@@ -59,7 +73,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
               onClose();
             }}
             type="button"
-            className="text-sm font-medium text-slate-500 min-h-[44px] flex items-center cursor-pointer"
+            className="text-sm font-medium text-slate-500 min-h-[44px] flex items-center tap-bounce-sm cursor-pointer"
           >
             Cancel
           </button>
@@ -67,7 +81,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
           <button
             onClick={handleSubmit}
             type="button"
-            className="text-sm font-semibold text-blue-600 min-h-[44px] flex items-center cursor-pointer"
+            className="text-sm font-semibold text-blue-600 min-h-[44px] flex items-center tap-bounce-sm cursor-pointer"
           >
             Done
           </button>
@@ -90,16 +104,28 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
-              Contact Number *
-            </label>
+            <div className="flex justify-between items-center mb-1">
+              <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                Contact Number (Optional)
+              </label>
+              <span className="text-[11px] text-slate-400">Optional</span>
+            </div>
             <input
               type="tel"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500"
-              placeholder="e.g. 98260 12345"
+              onChange={(e) => handlePhoneChange(e.target.value)}
+              className={`w-full px-3.5 py-2.5 rounded-2xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 ${
+                phoneError ? 'ring-1.5 ring-rose-500 bg-rose-50/30' : 'focus:ring-blue-500'
+              }`}
+              placeholder="e.g. 98260 12345 (10 digits starting with 6-9)"
             />
+            {phoneError ? (
+              <p className="text-xs text-rose-500 font-medium mt-1">{phoneError}</p>
+            ) : (
+              <p className="text-[11px] text-slate-400 mt-1">
+                Leave blank if no phone, or 10 digits starting with 6, 7, 8, or 9.
+              </p>
+            )}
           </div>
 
           {/* Membership Plan Selection */}
@@ -219,7 +245,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
                     }`}
                   >
                     <UpiIcon size={14} strokeWidth={2} />
-                    <span>UPI Digital</span>
+                    <span>UPI</span>
                   </button>
 
                   <button
