@@ -51,10 +51,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
   };
 
   return (
-    <div className="w-full flex flex-col px-5 pt-3 select-none">
+    <div className="w-full flex flex-col px-5 sm:px-7 pt-3 pb-8 select-none">
       {/* Header Section */}
       <header className="flex items-center justify-between pt-1 pb-2">
-        <h1 className="text-[34px] font-black tracking-[-0.035em] text-[#1C1C1E]">
+        <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-slate-900">
           Payments
         </h1>
 
@@ -64,10 +64,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
             onOpenRecord();
           }}
           aria-label="Add Payment"
-          className="w-10 h-10 rounded-full bg-[#007AFF] shadow-xs flex items-center justify-center text-white active:scale-95 transition-transform tap-bounce cursor-pointer"
+          className="w-9 h-9 rounded-full bg-blue-600 shadow-xs flex items-center justify-center text-white active:scale-95 transition-transform tap-bounce cursor-pointer"
           type="button"
         >
-          <PlusIcon size={20} strokeWidth={2.6} />
+          <PlusIcon size={18} strokeWidth={2.2} />
         </button>
       </header>
 
@@ -75,22 +75,22 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
       <div className="space-y-4 pt-1">
         {/* Month Navigation Selector */}
         <section aria-label="Month Navigation" className="flex justify-center">
-          <div className="inline-flex items-center bg-white px-4 py-1.5 rounded-full border border-[#E5E5EA] shadow-xs space-x-3 text-sm font-bold text-[#1C1C1E]">
+          <div className="inline-flex items-center bg-white px-3.5 py-1.5 rounded-full border border-slate-200/80 shadow-xs space-x-2.5 text-xs sm:text-sm font-medium text-slate-700">
             <button
               onClick={() => {
                 playTaptic('light');
                 setMonthIndex((prev) => Math.min(months.length - 1, prev + 1));
               }}
               aria-label="Previous Month"
-              className="p-1 text-[#6E6E73] hover:text-[#007AFF] transition-colors cursor-pointer"
+              className="p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
               type="button"
             >
-              <ChevronLeftIcon size={16} strokeWidth={2.6} />
+              <ChevronLeftIcon size={15} strokeWidth={2} />
             </button>
 
-            <div className="flex items-center space-x-2">
-              <CalendarIcon size={15} strokeWidth={2.2} className="text-[#007AFF]" />
-              <span className="text-[14px] font-bold">{currentMonthName}</span>
+            <div className="flex items-center space-x-1.5">
+              <CalendarIcon size={14} strokeWidth={2} className="text-blue-600" />
+              <span className="font-semibold text-slate-800">{currentMonthName}</span>
             </div>
 
             <button
@@ -99,27 +99,27 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                 setMonthIndex((prev) => Math.max(0, prev - 1));
               }}
               aria-label="Next Month"
-              className="p-1 text-[#6E6E73] hover:text-[#007AFF] transition-colors cursor-pointer"
+              className="p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
               type="button"
             >
-              <ChevronRightIcon size={16} strokeWidth={2.6} />
+              <ChevronRightIcon size={15} strokeWidth={2} />
             </button>
           </div>
         </section>
 
-        {/* Financial Summary Card */}
-        <section className="bg-white rounded-[26px] p-5 shadow-xs border border-black/[0.04] space-y-4">
+        {/* Financial Summary Card (Airy Light Card) */}
+        <section className="bg-white rounded-3xl p-5 sm:p-6 card-shadow border border-slate-100 space-y-4">
           <div className="flex justify-between items-start">
             {/* Total Collected */}
             <div>
-              <span className="text-[11px] font-extrabold tracking-wider text-[#6E6E73] uppercase block">
+              <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase block">
                 TOTAL COLLECTED
               </span>
               <div className="flex items-baseline space-x-2 mt-0.5">
-                <span className="text-[30px] font-black text-[#1C1C1E] tracking-tight">
+                <span className="text-[26px] sm:text-[30px] font-bold text-slate-900 tracking-tight">
                   {formatRupees(stats.totalCollected)}
                 </span>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-[#EAF5ED] text-[#1F7A38]">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-600">
                   +12%
                 </span>
               </div>
@@ -127,11 +127,11 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
             {/* Outstanding */}
             <div className="text-right">
-              <span className="text-[11px] font-extrabold tracking-wider text-[#6E6E73] uppercase block">
+              <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase block">
                 OUTSTANDING
               </span>
               <div className="mt-0.5">
-                <span className="text-[24px] font-black text-[#B3261E] tracking-tight block">
+                <span className="text-[22px] sm:text-[24px] font-bold text-rose-600 tracking-tight block">
                   {formatRupees(stats.totalPending)}
                 </span>
               </div>
@@ -140,17 +140,17 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
           {/* Settlement Ratio & Progress Bar */}
           <div className="space-y-1.5 pt-1">
-            <div className="flex justify-between text-xs font-bold text-[#6E6E73]">
+            <div className="flex justify-between text-xs font-medium text-slate-400">
               <span>Settlement Ratio</span>
-              <span className="font-black text-[#1C1C1E]">{stats.settlementRatio}%</span>
+              <span className="font-semibold text-slate-700">{stats.settlementRatio}%</span>
             </div>
-            <div className="w-full h-2.5 rounded-full bg-[#E5E5EA] overflow-hidden flex">
+            <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden flex">
               <div
-                className="bg-[#34C759] h-full rounded-l-full transition-all duration-300"
+                className="bg-emerald-500 h-full rounded-l-full transition-all duration-300"
                 style={{ width: `${stats.settlementRatio}%` }}
               />
               <div
-                className="bg-[#FF3B30] h-full rounded-r-full transition-all duration-300"
+                className="bg-rose-400 h-full rounded-r-full transition-all duration-300"
                 style={{ width: `${Math.max(0, 100 - stats.settlementRatio)}%` }}
               />
             </div>
@@ -159,30 +159,30 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
           {/* UPI / Cash Sub-Cards Row */}
           <div className="grid grid-cols-2 gap-3 pt-1">
             {/* UPI Digital Card */}
-            <div className="flex items-center space-x-3 p-3 rounded-2xl bg-[#F2F2F7] border border-[#E5E5EA]">
-              <div className="w-9 h-9 rounded-xl bg-white text-[#007AFF] flex items-center justify-center shrink-0 shadow-xs border border-blue-100">
-                <UpiIcon size={18} strokeWidth={2} />
+            <div className="flex items-center space-x-3 p-3 rounded-2xl bg-slate-50/80 border border-slate-100">
+              <div className="w-8 h-8 rounded-xl bg-white text-blue-600 flex items-center justify-center shrink-0 shadow-xs border border-blue-100">
+                <UpiIcon size={16} strokeWidth={2} />
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wider text-[#007AFF]">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-600">
                   UPI DIGITAL
                 </p>
-                <p className="text-[16px] font-black text-[#1C1C1E]">
+                <p className="text-sm sm:text-[15px] font-semibold text-slate-800">
                   {formatRupees(stats.upiTotal)}
                 </p>
               </div>
             </div>
 
             {/* Cash Desk Card */}
-            <div className="flex items-center space-x-3 p-3 rounded-2xl bg-[#F2F2F7] border border-[#E5E5EA]">
-              <div className="w-9 h-9 rounded-xl bg-white text-[#1F7A38] flex items-center justify-center shrink-0 shadow-xs border border-green-100">
-                <CashIcon size={18} strokeWidth={2} />
+            <div className="flex items-center space-x-3 p-3 rounded-2xl bg-slate-50/80 border border-slate-100">
+              <div className="w-8 h-8 rounded-xl bg-white text-emerald-600 flex items-center justify-center shrink-0 shadow-xs border border-emerald-100">
+                <CashIcon size={16} strokeWidth={2} />
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wider text-[#1F7A38]">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600">
                   CASH DESK
                 </p>
-                <p className="text-[16px] font-black text-[#1C1C1E]">
+                <p className="text-sm sm:text-[15px] font-semibold text-slate-800">
                   {formatRupees(stats.cashTotal)}
                 </p>
               </div>
@@ -197,10 +197,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('ALL');
             }}
-            className={`px-4 py-1.5 rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium shadow-xs transition-colors cursor-pointer ${
               filterMode === 'ALL'
-                ? 'bg-[#007AFF] text-white'
-                : 'bg-white text-[#6E6E73] border border-[#E5E5EA]'
+                ? 'bg-blue-600 text-white'
+                : 'bg-white text-slate-600 border border-slate-200/80'
             }`}
             type="button"
           >
@@ -212,10 +212,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('UPI');
             }}
-            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
               filterMode === 'UPI'
-                ? 'bg-[#007AFF] text-white shadow-xs'
-                : 'bg-white text-[#6E6E73] border border-[#E5E5EA]'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white text-slate-600 border border-slate-200/80'
             }`}
             type="button"
           >
@@ -227,10 +227,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('CASH');
             }}
-            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
               filterMode === 'CASH'
-                ? 'bg-[#007AFF] text-white shadow-xs'
-                : 'bg-white text-[#6E6E73] border border-[#E5E5EA]'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white text-slate-600 border border-slate-200/80'
             }`}
             type="button"
           >
@@ -242,10 +242,10 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
               playTaptic('light');
               setFilterMode('PARTIAL');
             }}
-            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
               filterMode === 'PARTIAL'
-                ? 'bg-[#007AFF] text-white shadow-xs'
-                : 'bg-white text-[#6E6E73] border border-[#E5E5EA]'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white text-slate-600 border border-slate-200/80'
             }`}
             type="button"
           >
@@ -253,18 +253,18 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
           </button>
         </section>
 
-        {/* Today Group (Tappable rows that open Receipt Sheet) */}
+        {/* Today Group */}
         {todayList.length > 0 && (
           <section className="space-y-2">
-            <h2 className="text-[12px] font-black text-[#6E6E73] uppercase tracking-wider px-1">
+            <h2 className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-1">
               TODAY
             </h2>
-            <div className="bg-white rounded-[24px] shadow-xs border border-black/[0.04] overflow-hidden divide-y divide-[#E5E5EA]">
+            <div className="bg-white rounded-3xl card-shadow border border-slate-100 overflow-hidden divide-y divide-slate-100">
               {todayList.map((tx) => (
                 <div
                   key={tx.id}
                   onClick={() => handleRowClick(tx)}
-                  className="flex items-center justify-between p-3.5 hover:bg-gray-50 active:bg-gray-100 cursor-pointer transition-colors tap-bounce"
+                  className="flex items-center justify-between p-3.5 sm:p-4 hover:bg-slate-50/60 active:bg-slate-100/60 cursor-pointer transition-colors tap-bounce"
                   role="button"
                   tabIndex={0}
                 >
@@ -276,18 +276,18 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                         playTaptic('light');
                         onOpenMemberDetail(tx.memberId);
                       }}
-                      className="w-10 h-10 rounded-full bg-[#E8F2FF] text-[#007AFF] font-black text-sm flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
-                      title="View Member"
+                      className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 font-semibold text-sm flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
+                      title="View Member Profile"
                     >
                       {tx.memberInitials}
                     </button>
                     <div className="min-w-0">
-                      <p className="text-[15px] font-extrabold text-[#1C1C1E] leading-snug">
+                      <p className="text-[15px] font-semibold text-slate-800 leading-snug">
                         {tx.memberName}
                       </p>
-                      <p className="text-xs text-[#6E6E73] font-medium mt-0.5">
+                      <p className="text-xs text-slate-400 font-normal mt-0.5">
                         {tx.subMode} • {tx.time} •{' '}
-                        <span className="font-mono font-bold text-[#007AFF]">
+                        <span className="font-mono text-blue-600 font-medium">
                           {tx.receiptNumber}
                         </span>
                       </p>
@@ -296,20 +296,20 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
                   <div className="flex items-center space-x-2 shrink-0">
                     <div className="text-right">
-                      <span className="text-[17px] font-black text-[#1C1C1E] block">
+                      <span className="text-[15px] sm:text-[16px] font-semibold text-slate-900 block">
                         {formatRupees(tx.amount)}
                       </span>
                       {tx.status === 'PARTIAL' ? (
-                        <span className="text-[11px] font-extrabold text-[#B3261E]">
+                        <span className="text-[11px] font-medium text-rose-600">
                           Due {formatRupees(tx.remainingBalance)}
                         </span>
                       ) : (
-                        <span className="text-[11px] font-extrabold text-[#1F7A38]">
+                        <span className="text-[11px] font-medium text-emerald-600">
                           Cleared
                         </span>
                       )}
                     </div>
-                    <RowChevron size={15} strokeWidth={2.4} className="text-[#8E8E93]" />
+                    <RowChevron size={14} strokeWidth={2} className="text-slate-300" />
                   </div>
                 </div>
               ))}
@@ -320,15 +320,15 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
         {/* Yesterday / Earlier Group */}
         {yesterdayList.length > 0 && (
           <section className="space-y-2">
-            <h2 className="text-[12px] font-black text-[#6E6E73] uppercase tracking-wider px-1">
+            <h2 className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-1">
               YESTERDAY
             </h2>
-            <div className="bg-white rounded-[24px] shadow-xs border border-black/[0.04] overflow-hidden divide-y divide-[#E5E5EA]">
+            <div className="bg-white rounded-3xl card-shadow border border-slate-100 overflow-hidden divide-y divide-slate-100">
               {yesterdayList.map((tx) => (
                 <div
                   key={tx.id}
                   onClick={() => handleRowClick(tx)}
-                  className="flex items-center justify-between p-3.5 hover:bg-gray-50 active:bg-gray-100 cursor-pointer transition-colors tap-bounce"
+                  className="flex items-center justify-between p-3.5 sm:p-4 hover:bg-slate-50/60 active:bg-slate-100/60 cursor-pointer transition-colors tap-bounce"
                   role="button"
                   tabIndex={0}
                 >
@@ -340,18 +340,18 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
                         playTaptic('light');
                         onOpenMemberDetail(tx.memberId);
                       }}
-                      className="w-10 h-10 rounded-full bg-[#E8F2FF] text-[#007AFF] font-black text-sm flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
-                      title="View Member"
+                      className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 font-semibold text-sm flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
+                      title="View Member Profile"
                     >
                       {tx.memberInitials}
                     </button>
                     <div className="min-w-0">
-                      <p className="text-[15px] font-extrabold text-[#1C1C1E] leading-snug">
+                      <p className="text-[15px] font-semibold text-slate-800 leading-snug">
                         {tx.memberName}
                       </p>
-                      <p className="text-xs text-[#6E6E73] font-medium mt-0.5">
+                      <p className="text-xs text-slate-400 font-normal mt-0.5">
                         {tx.subMode} • {tx.time} •{' '}
-                        <span className="font-mono font-bold text-[#007AFF]">
+                        <span className="font-mono text-blue-600 font-medium">
                           {tx.receiptNumber}
                         </span>
                       </p>
@@ -360,20 +360,20 @@ export const PaymentsView: React.FC<PaymentsViewProps> = ({
 
                   <div className="flex items-center space-x-2 shrink-0">
                     <div className="text-right">
-                      <span className="text-[17px] font-black text-[#1C1C1E] block">
+                      <span className="text-[15px] sm:text-[16px] font-semibold text-slate-900 block">
                         {formatRupees(tx.amount)}
                       </span>
                       {tx.status === 'PARTIAL' ? (
-                        <span className="text-[11px] font-extrabold text-[#B3261E]">
+                        <span className="text-[11px] font-medium text-rose-600">
                           Due {formatRupees(tx.remainingBalance)}
                         </span>
                       ) : (
-                        <span className="text-[11px] font-extrabold text-[#1F7A38]">
+                        <span className="text-[11px] font-medium text-emerald-600">
                           Cleared
                         </span>
                       )}
                     </div>
-                    <RowChevron size={15} strokeWidth={2.4} className="text-[#8E8E93]" />
+                    <RowChevron size={14} strokeWidth={2} className="text-slate-300" />
                   </div>
                 </div>
               ))}

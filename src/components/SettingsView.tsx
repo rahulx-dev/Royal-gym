@@ -194,12 +194,12 @@ export const SettingsView: React.FC = () => {
 
   return (
     <main
-      className="w-full min-h-screen px-5 pt-3 pb-24 flex flex-col font-sans select-none"
+      className="w-full min-h-screen px-5 sm:px-7 pt-3 pb-24 flex flex-col font-sans select-none"
       data-purpose="settings-screen"
     >
       {/* Page Header */}
-      <header className="pt-2 pb-6 text-center" data-purpose="page-header">
-        <h1 className="text-[34px] font-black tracking-[-0.035em] text-[#1C1C1E]">
+      <header className="pt-2 pb-5 text-center" data-purpose="page-header">
+        <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-slate-900">
           Settings
         </h1>
       </header>
@@ -527,9 +527,9 @@ export const SettingsView: React.FC = () => {
 
       {/* MODAL 1: Edit Profile Sheet */}
       {activeModal === 'profile' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-[420px] bg-white rounded-t-[32px] p-5 shadow-2xl ios-sheet-enter">
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3" />
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl ios-sheet-enter">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA]">
               <button
                 type="button"
@@ -614,9 +614,9 @@ export const SettingsView: React.FC = () => {
 
       {/* MODAL 2: Membership Plans Sheet */}
       {activeModal === 'plans' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-[420px] bg-white rounded-t-[32px] p-5 shadow-2xl ios-sheet-enter">
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3" />
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl ios-sheet-enter">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA]">
               <button
                 type="button"
@@ -677,9 +677,9 @@ export const SettingsView: React.FC = () => {
 
       {/* MODAL 3: Admission Fee Sheet */}
       {activeModal === 'admission' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-[420px] bg-white rounded-t-[32px] p-5 shadow-2xl ios-sheet-enter">
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3" />
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl ios-sheet-enter">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA]">
               <button
                 type="button"
@@ -726,9 +726,9 @@ export const SettingsView: React.FC = () => {
 
       {/* MODAL 4: Due Date Policy Sheet */}
       {activeModal === 'dueDate' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-[420px] bg-white rounded-t-[32px] p-5 shadow-2xl ios-sheet-enter">
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3" />
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl ios-sheet-enter">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA]">
               <button
                 type="button"
@@ -772,9 +772,9 @@ export const SettingsView: React.FC = () => {
 
       {/* MODAL 5: WhatsApp Template Sheet */}
       {activeModal === 'whatsapp' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-[420px] bg-white rounded-t-[32px] p-5 shadow-2xl ios-sheet-enter">
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3" />
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl ios-sheet-enter">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA]">
               <button
                 type="button"
@@ -835,9 +835,9 @@ export const SettingsView: React.FC = () => {
 
       {/* MODAL 6: Daily Summary Time Sheet */}
       {activeModal === 'summaryTime' && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-[420px] bg-white rounded-t-[32px] p-5 shadow-2xl ios-sheet-enter">
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3" />
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl ios-sheet-enter">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA]">
               <button
                 type="button"

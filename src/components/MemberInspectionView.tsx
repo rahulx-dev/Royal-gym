@@ -46,10 +46,10 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
   if (!member) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center select-none">
-        <p className="text-[#6E6E73] font-bold mb-4">Member not found</p>
+        <p className="text-slate-500 font-medium mb-4">Member not found</p>
         <button
           onClick={onBack}
-          className="px-5 py-2.5 rounded-xl bg-[#007AFF] text-white font-bold cursor-pointer tap-bounce"
+          className="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-medium cursor-pointer tap-bounce"
         >
           Back to Members
         </button>
@@ -97,60 +97,60 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
   const historyList = member.history || [];
 
   return (
-    <div className="w-full min-h-screen bg-[#F2F2F7] text-[#1C1C1E] flex flex-col relative select-none">
+    <div className="w-full min-h-screen bg-[#F8F9FA] text-slate-800 flex flex-col relative select-none">
       {/* Fixed iOS Top Navigation Header */}
-      <header className="sticky top-0 w-full z-40 bg-[#F2F2F7]/90 backdrop-blur-xl border-b border-[#E5E5EA]">
-        <div className="h-14 px-4 flex items-center justify-between">
+      <header className="sticky top-0 w-full z-40 bg-white/90 backdrop-blur-xl border-b border-slate-100">
+        <div className="h-14 px-4 sm:px-6 flex items-center justify-between">
           <button
             onClick={() => {
               playTaptic('light');
               onBack();
             }}
             aria-label="Back to Members List"
-            className="min-h-[44px] flex items-center text-[#007AFF] hover:opacity-80 active:opacity-60 transition-opacity cursor-pointer tap-bounce"
+            className="min-h-[44px] flex items-center text-blue-600 hover:opacity-80 active:opacity-60 transition-opacity cursor-pointer tap-bounce"
             type="button"
           >
-            <ChevronLeftIcon size={22} strokeWidth={2.8} className="mr-0.5" />
-            <span className="text-[17px] font-bold text-[#007AFF]">Members</span>
+            <ChevronLeftIcon size={20} strokeWidth={2.2} className="mr-0.5" />
+            <span className="text-[15px] sm:text-[16px] font-medium text-blue-600">Members</span>
           </button>
 
-          <span className="text-[11px] font-extrabold text-[#6E6E73] uppercase tracking-wider pr-1">
+          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider pr-1">
             MEMBER DETAILS
           </span>
         </div>
       </header>
 
-      {/* Main Content Space (20px horizontal padding) */}
-      <main className="flex-1 flex flex-col px-5 pt-3 pb-24">
+      {/* Main Content Space */}
+      <main className="flex-1 flex flex-col px-5 sm:px-7 pt-4 pb-20">
         {/* Profile & Identity Section */}
-        <section className="flex flex-col items-center pt-2 pb-4 text-center">
-          {/* Centered Large Avatar */}
-          <div className="w-24 h-24 rounded-full bg-[#E8F2FF] flex items-center justify-center select-none shadow-xs border border-blue-100">
-            <span className="text-[#007AFF] font-black text-[34px] tracking-tight">
+        <section className="flex flex-col items-center pt-2 pb-5 text-center">
+          {/* Centered Avatar */}
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center select-none shadow-xs border border-blue-100">
+            <span className="font-bold text-[26px] sm:text-[30px] tracking-tight">
               {member.initials}
             </span>
           </div>
 
-          {/* Member Name (No Truncation) */}
-          <h1 className="text-[28px] text-[#1C1C1E] mt-3 tracking-tight font-black leading-tight">
+          {/* Member Name */}
+          <h1 className="text-[24px] sm:text-[28px] text-slate-900 mt-3 tracking-tight font-bold leading-tight">
             {member.fullName}
           </h1>
 
           {/* Phone Number */}
-          <p className="text-[15px] text-[#6E6E73] mt-1 font-semibold">
+          <p className="text-[14px] text-slate-500 mt-1 font-normal">
             {member.phone.startsWith('+91') ? member.phone : `+91 ${member.phone}`}
           </p>
 
-          {/* Due Status Pill (High-Contrast WCAG AA Pairs) */}
+          {/* Due Status Pill */}
           {member.dueAmount > 0 ? (
-            <div className="mt-3.5 inline-flex items-center px-4 py-1.5 rounded-full bg-[#FFECEB] border border-[#FFD5D2]">
-              <span className="text-[13px] text-[#B3261E] font-black">
+            <div className="mt-3 inline-flex items-center px-3.5 py-1 rounded-full bg-rose-50 border border-rose-100">
+              <span className="text-xs sm:text-[13px] text-rose-600 font-medium">
                 • {formatRupees(member.dueAmount)} Due ({member.dueStatusText})
               </span>
             </div>
           ) : (
-            <div className="mt-3.5 inline-flex items-center px-4 py-1.5 rounded-full bg-[#EAF5ED] border border-[#CEEAD6]">
-              <span className="text-[13px] text-[#1F7A38] font-black">
+            <div className="mt-3 inline-flex items-center px-3.5 py-1 rounded-full bg-emerald-50 border border-emerald-100">
+              <span className="text-xs sm:text-[13px] text-emerald-600 font-medium">
                 • Cleared (No Dues)
               </span>
             </div>
@@ -158,20 +158,20 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
         </section>
 
         {/* Quick Action 4 Buttons Row: Call, WhatsApp, Message, Edit */}
-        <section className="flex items-center justify-around w-full max-w-sm mx-auto mb-5">
+        <section className="flex items-center justify-around w-full max-w-sm mx-auto mb-6">
           {/* Call */}
           <a
             onClick={() => playTaptic('light')}
             className="flex flex-col items-center group tap-bounce"
             href={`tel:${cleanPhone}`}
           >
-            <div className="w-[52px] h-[52px] rounded-full bg-white shadow-xs flex items-center justify-center text-[#1C1C1E] border border-[#E5E5EA]">
-              <PhoneIcon size={20} strokeWidth={2.2} />
+            <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
+              <PhoneIcon size={18} strokeWidth={1.8} />
             </div>
-            <span className="text-[12px] text-[#6E6E73] font-bold mt-1.5">Call</span>
+            <span className="text-[11px] text-slate-500 font-medium mt-1.5">Call</span>
           </a>
 
-          {/* WhatsApp Reminder (Opens in-app sheet!) */}
+          {/* WhatsApp Reminder (Opens in-app sheet) */}
           <button
             onClick={() => {
               playTaptic('light');
@@ -180,10 +180,10 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
             type="button"
             className="flex flex-col items-center group tap-bounce cursor-pointer"
           >
-            <div className="w-[52px] h-[52px] rounded-full bg-white shadow-xs flex items-center justify-center text-[#25D366] border border-[#E5E5EA]">
-              <WhatsAppIcon size={22} color="#25D366" />
+            <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-emerald-600 border border-slate-100">
+              <WhatsAppIcon size={20} color="#059669" />
             </div>
-            <span className="text-[12px] text-[#6E6E73] font-bold mt-1.5">WhatsApp</span>
+            <span className="text-[11px] text-slate-500 font-medium mt-1.5">WhatsApp</span>
           </button>
 
           {/* Message */}
@@ -192,10 +192,10 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
             className="flex flex-col items-center group tap-bounce"
             href={`sms:${cleanPhone}`}
           >
-            <div className="w-[52px] h-[52px] rounded-full bg-white shadow-xs flex items-center justify-center text-[#1C1C1E] border border-[#E5E5EA]">
-              <MessageIcon size={20} strokeWidth={2.2} />
+            <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
+              <MessageIcon size={18} strokeWidth={1.8} />
             </div>
-            <span className="text-[12px] text-[#6E6E73] font-bold mt-1.5">Message</span>
+            <span className="text-[11px] text-slate-500 font-medium mt-1.5">Message</span>
           </a>
 
           {/* Edit */}
@@ -211,10 +211,10 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
             className="flex flex-col items-center group tap-bounce cursor-pointer"
             type="button"
           >
-            <div className="w-[52px] h-[52px] rounded-full bg-white shadow-xs flex items-center justify-center text-[#1C1C1E] border border-[#E5E5EA]">
-              <EditIcon size={20} strokeWidth={2.2} />
+            <div className="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-slate-700 border border-slate-100">
+              <EditIcon size={18} strokeWidth={1.8} />
             </div>
-            <span className="text-[12px] text-[#6E6E73] font-bold mt-1.5">Edit</span>
+            <span className="text-[11px] text-slate-500 font-medium mt-1.5">Edit</span>
           </button>
         </section>
 
@@ -226,7 +226,7 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
               playTaptic('medium');
               onOpenRecord(member.id);
             }}
-            className="w-full h-14 bg-[#007AFF] text-white rounded-2xl text-[17px] font-extrabold shadow-xs active:bg-[#0062CC] transition-colors flex items-center justify-center tap-bounce cursor-pointer"
+            className="w-full h-13 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-[15px] sm:text-[16px] font-semibold shadow-xs transition-colors flex items-center justify-center tap-bounce cursor-pointer"
             type="button"
           >
             {member.dueAmount > 0
@@ -234,53 +234,53 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
               : `Record Payment (${formatRupees(member.planFee)})`}
           </button>
 
-          {/* Secondary CTA: Send WhatsApp Reminder (Opens Sheet!) */}
+          {/* Secondary CTA: Send WhatsApp Reminder */}
           <button
             type="button"
             onClick={() => {
               playTaptic('light');
               setShowReminderSheet(true);
             }}
-            className="w-full h-14 bg-white text-[#1C1C1E] rounded-2xl text-[17px] font-bold shadow-xs border border-[#E5E5EA] flex items-center justify-center gap-2 tap-bounce cursor-pointer"
+            className="w-full h-12 bg-white text-slate-700 rounded-2xl text-[14px] sm:text-[15px] font-medium card-shadow border border-slate-200/80 flex items-center justify-center gap-2 tap-bounce cursor-pointer"
           >
-            <WhatsAppIcon size={20} color="#25D366" />
+            <WhatsAppIcon size={18} color="#059669" />
             <span>Send WhatsApp Reminder</span>
           </button>
         </section>
 
         {/* Membership Details Section */}
         <section className="w-full mb-6">
-          <div className="text-[11px] uppercase text-[#6E6E73] tracking-wider mb-2 px-1 font-extrabold">
+          <div className="text-[11px] uppercase text-slate-400 tracking-wider mb-2 px-1 font-semibold">
             MEMBERSHIP DETAILS
           </div>
 
-          <div className="bg-white rounded-[24px] shadow-xs border border-black/[0.04] overflow-hidden flex flex-col">
+          <div className="bg-white rounded-3xl card-shadow border border-slate-100 overflow-hidden flex flex-col">
             {/* Row 1: Member Since */}
-            <div className="flex items-center justify-between px-4 py-3.5">
-              <span className="text-[15px] text-[#1C1C1E] font-medium">Member Since</span>
-              <span className="text-[15px] font-bold text-[#1C1C1E]">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5">
+              <span className="text-sm text-slate-600 font-normal">Member Since</span>
+              <span className="text-sm font-semibold text-slate-800">
                 {member.joinedDate}
               </span>
             </div>
-            <div className="h-[1px] bg-[#E5E5EA] mx-4" />
+            <div className="h-[1px] bg-slate-100 mx-4" />
 
             {/* Row 2: Monthly Plan */}
-            <div className="flex items-center justify-between px-4 py-3.5">
-              <span className="text-[15px] text-[#1C1C1E] font-medium">{member.plan}</span>
-              <span className="text-[15px] font-extrabold text-[#1C1C1E]">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5">
+              <span className="text-sm text-slate-600 font-normal">{member.plan}</span>
+              <span className="text-sm font-semibold text-slate-800">
                 {formatRupees(member.planFee)} / mo
               </span>
             </div>
-            <div className="h-[1px] bg-[#E5E5EA] mx-4" />
+            <div className="h-[1px] bg-slate-100 mx-4" />
 
             {/* Row 3: Admission Fee */}
-            <div className="flex items-center justify-between px-4 py-3.5">
-              <span className="text-[15px] text-[#1C1C1E] font-medium">Admission Fee</span>
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5">
+              <span className="text-sm text-slate-600 font-normal">Admission Fee</span>
               <div className="flex items-center gap-2">
-                <span className="text-[15px] font-extrabold text-[#1C1C1E]">
+                <span className="text-sm font-semibold text-slate-800">
                   {formatRupees(member.admissionFee || 800)}
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#EAF5ED] text-[#1F7A38]">
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-600">
                   Paid
                 </span>
               </div>
@@ -288,16 +288,16 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
           </div>
 
           {/* Skip Month Fee Card */}
-          <div className="bg-white rounded-[24px] shadow-xs border border-black/[0.04] p-4 flex items-center justify-between mt-3">
+          <div className="bg-white rounded-2xl card-shadow border border-slate-100 p-4 flex items-center justify-between mt-3">
             <div className="flex flex-col pr-3">
-              <span className="text-[15px] font-bold text-[#1C1C1E]">Skip Month Fee</span>
-              <span className="text-[13px] text-[#6E6E73] font-medium mt-0.5">
+              <span className="text-[14px] sm:text-[15px] font-semibold text-slate-800">Skip Month Fee</span>
+              <span className="text-xs text-slate-400 font-normal mt-0.5">
                 Waives regular fee if absent entire month
               </span>
             </div>
             <button
               onClick={handleApplySkipMonth}
-              className="bg-[#E8F2FF] text-[#007AFF] hover:bg-blue-100 px-3.5 py-2 rounded-xl text-[13px] font-bold whitespace-nowrap tap-bounce cursor-pointer shrink-0"
+              className="bg-blue-50 text-blue-600 hover:bg-blue-100 px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap tap-bounce cursor-pointer shrink-0"
               type="button"
             >
               Apply ₹0
@@ -308,17 +308,17 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
         {/* Payment History Section */}
         <section className="w-full mb-6">
           <div className="flex items-center justify-between mb-2 px-1">
-            <span className="text-[11px] uppercase text-[#6E6E73] tracking-wider font-extrabold">
+            <span className="text-[11px] uppercase text-slate-400 tracking-wider font-semibold">
               PAYMENT HISTORY
             </span>
-            <span className="text-[12px] text-[#6E6E73] font-bold">
+            <span className="text-xs text-slate-400 font-normal">
               {historyList.length} records
             </span>
           </div>
 
-          <div className="bg-white rounded-[24px] shadow-xs border border-black/[0.04] overflow-hidden flex flex-col divide-y divide-[#E5E5EA]">
+          <div className="bg-white rounded-3xl card-shadow border border-slate-100 overflow-hidden flex flex-col divide-y divide-slate-100">
             {historyList.length === 0 ? (
-              <div className="p-6 text-center text-[#6E6E73] text-sm font-medium">
+              <div className="p-6 text-center text-slate-400 text-sm font-normal">
                 No past transactions recorded yet.
               </div>
             ) : (
@@ -342,41 +342,41 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
                       });
                     }
                   }}
-                  className={`flex items-center justify-between px-4 py-3.5 transition-colors tap-bounce ${
-                    record.receiptNumber ? 'hover:bg-gray-50 active:bg-gray-100 cursor-pointer' : ''
+                  className={`flex items-center justify-between px-4 sm:px-5 py-3.5 transition-colors tap-bounce ${
+                    record.receiptNumber ? 'hover:bg-slate-50/70 active:bg-slate-100/70 cursor-pointer' : ''
                   }`}
                 >
                   <div className="flex flex-col min-w-0 pr-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-[15px] font-bold text-[#1C1C1E]">
+                      <span className="text-[14px] sm:text-[15px] font-semibold text-slate-800">
                         {record.monthYear}
                       </span>
                       {record.status === 'Cleared' && (
-                        <span className="px-2 py-0.5 rounded-md bg-[#EAF5ED] text-[#1F7A38] text-[11px] font-bold">
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-600 text-[11px] font-medium">
                           Cleared
                         </span>
                       )}
                       {record.status === 'Partial' && (
-                        <span className="px-2 py-0.5 rounded-md bg-[#FFECEB] text-[#B3261E] text-[11px] font-bold">
+                        <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-600 text-[11px] font-medium">
                           Partial
                         </span>
                       )}
                       {record.status === 'Waived' && (
-                        <span className="px-2 py-0.5 rounded-md bg-[#F2F2F7] text-[#48484A] text-[11px] font-bold border border-[#E5E5EA]">
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium">
                           Waived
                         </span>
                       )}
                     </div>
-                    <span className="text-[13px] text-[#6E6E73] font-medium mt-0.5">
+                    <span className="text-xs text-slate-400 font-normal mt-0.5">
                       {record.details}
                       {record.receiptNumber && (
-                        <span className="font-mono text-[#007AFF] font-bold ml-1">
+                        <span className="font-mono text-blue-600 font-medium ml-1">
                           • {record.receiptNumber}
                         </span>
                       )}
                     </span>
                   </div>
-                  <span className="text-[16px] font-black text-[#1C1C1E] shrink-0 text-right">
+                  <span className="text-[15px] font-semibold text-slate-900 shrink-0 text-right">
                     {formatRupees(record.amount)}
                   </span>
                 </div>
@@ -390,9 +390,9 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
           <button
             onClick={handleDeleteMember}
             type="button"
-            className="w-full py-3.5 rounded-2xl bg-white border border-[#FFD5D2] text-[#B3261E] font-bold text-[15px] shadow-xs hover:bg-[#FFECEB] flex items-center justify-center space-x-2 tap-bounce cursor-pointer"
+            className="w-full py-3 rounded-2xl bg-white border border-rose-200/80 text-rose-600 font-medium text-sm shadow-xs hover:bg-rose-50/50 flex items-center justify-center space-x-2 tap-bounce cursor-pointer"
           >
-            <TrashIcon size={18} strokeWidth={2.2} />
+            <TrashIcon size={16} strokeWidth={2} />
             <span>Remove Member</span>
           </button>
         </section>
@@ -412,22 +412,22 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
 
       {/* Edit Member Bottom Sheet Modal */}
       {isEditing && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-          <div className="w-full max-w-[420px] bg-white rounded-t-[32px] p-5 shadow-2xl ios-sheet-enter">
-            <div className="w-10 h-1.5 rounded-full bg-slate-300 mx-auto mb-3" />
-            <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA]">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs">
+          <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl ios-sheet-enter">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-3 sm:hidden" />
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsEditing(false)}
-                className="text-sm font-bold text-[#6E6E73] min-h-[44px] flex items-center"
+                className="text-sm font-medium text-slate-500 min-h-[44px] flex items-center cursor-pointer"
               >
                 Cancel
               </button>
-              <h3 className="text-base font-black text-[#1C1C1E]">Edit Member</h3>
+              <h3 className="text-base font-semibold text-slate-900">Edit Member</h3>
               <button
                 type="button"
                 onClick={handleSaveEdit}
-                className="text-sm font-black text-[#007AFF] min-h-[44px] flex items-center"
+                className="text-sm font-semibold text-blue-600 min-h-[44px] flex items-center cursor-pointer"
               >
                 Save
               </button>
@@ -435,7 +435,7 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
 
             <form onSubmit={handleSaveEdit} className="space-y-3.5 pt-4">
               <div>
-                <label className="text-[11px] font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">
                   Full Name
                 </label>
                 <input
@@ -443,12 +443,12 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] border border-[#E5E5EA] text-sm font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500 focus:bg-white"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">
                   Phone Number
                 </label>
                 <input
@@ -456,13 +456,13 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
                   required
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] border border-[#E5E5EA] text-sm font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500 focus:bg-white"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">
                     Plan Fee (₹)
                   </label>
                   <input
@@ -471,12 +471,12 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
                     required
                     value={editPlanFee}
                     onChange={(e) => setEditPlanFee(Number(e.target.value))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] border border-[#E5E5EA] text-sm font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500 focus:bg-white"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-[#6E6E73] uppercase tracking-wider block mb-1">
+                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">
                     Pending Due (₹)
                   </label>
                   <input
@@ -485,14 +485,14 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
                     required
                     value={editDueAmount}
                     onChange={(e) => setEditDueAmount(Number(e.target.value))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] border border-[#E5E5EA] text-sm font-semibold text-[#1C1C1E] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500 focus:bg-white"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-xl bg-[#007AFF] text-white font-extrabold text-[15px] shadow-xs active:scale-[0.98] transition-transform tap-bounce mt-2"
+                className="w-full py-3 rounded-xl bg-blue-600 text-white font-semibold text-sm shadow-xs active:scale-[0.98] transition-transform tap-bounce mt-2 cursor-pointer"
               >
                 Save Changes
               </button>
