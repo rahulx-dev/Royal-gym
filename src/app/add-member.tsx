@@ -28,31 +28,40 @@ import {
   Banknote,
   Sparkles,
   X,
+  Tag,
 } from 'lucide-react-native';
-import { useGym } from '../context/GymContext';
+import { useGym, DEFAULT_PLANS } from '../context/GymContext';
 import { isValidIndianPhone, formatRupees, formatDate } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from '../components/animated/ScalePressable';
 import { PaymentMode } from '../types';
 
-type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
-
 export default function AddMemberScreen() {
   const { addMember, settings } = useGym();
+  const plans = settings.plans && settings.plans.length > 0 ? settings.plans : DEFAULT_PLANS;
 
   // Form State
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [selectedPlan, setSelectedPlan] = useState<PlanKey>('MONTHLY');
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(plans[0]?.id || 'plan_1');
   const [isPayLater, setIsPayLater] = useState(false);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   const [selectedPhotoUri, setSelectedPhotoUri] = useState<string | null>(null);
+  const [discountStr, setDiscountStr] = useState('');
 
   // Custom rates overrides (defaults from settings)
-  const [customMonthlyFee, setCustomMonthlyFee] = useState(settings.monthlyFee || 500);
-  const [customQuarterlyFee, setCustomQuarterlyFee] = useState(settings.quarterlyFee || 1400);
-  const [customAnnualFee, setCustomAnnualFee] = useState(5000);
-  const [customAdmissionFee, setCustomAdmissionFee] = useState(settings.admissionFee || 800);
+  const [customPlanFee, setCustomPlanFee] = useState<number | null>(null);
+  const [overrideAdmissionFee, setOverrideAdmissionFee] = useState<number | null>(null);
+  const customAdmissionFee = overrideAdmissionFee !== null ? overrideAdmissionFee : (settings.admissionFee || 800);
+
+  // Active Plan
+  const activePlan = useMemo(() => {
+    return plans.find((p) => p.id === selectedPlanId) || plans[0];
+  }, [plans, selectedPlanId]);
+
+  const currentPlanFee = customPlanFee !== null ? customPlanFee : (activePlan?.fee ?? 500);
+  const currentPlanName = activePlan?.name ?? '1 Month Plan';
+  const currentDurationMonths = activePlan?.durationMonths ?? 1;
 
   // Modals for Custom Rate & Date
   const [isCustomRateOpen, setIsCustomRateOpen] = useState(false);
@@ -63,31 +72,12 @@ export default function AddMemberScreen() {
   const [inputPlanFee, setInputPlanFee] = useState('500');
   const [inputAdmissionFee, setInputAdmissionFee] = useState('800');
 
-  // Active Plan Fee Calculation
-  const currentPlanFee = useMemo(() => {
-    switch (selectedPlan) {
-      case 'MONTHLY':
-        return customMonthlyFee;
-      case 'QUARTERLY':
-        return customQuarterlyFee;
-      case 'ANNUAL':
-        return customAnnualFee;
-    }
-  }, [selectedPlan, customMonthlyFee, customQuarterlyFee, customAnnualFee]);
-
-  const currentPlanName = useMemo(() => {
-    switch (selectedPlan) {
-      case 'MONTHLY':
-        return 'Monthly Plan';
-      case 'QUARTERLY':
-        return 'Quarterly';
-      case 'ANNUAL':
-        return 'Annual Plan';
-    }
-  }, [selectedPlan]);
-
-  const totalRequired = customAdmissionFee + currentPlanFee;
-  const payableNow = isPayLater ? 0 : totalRequired;
+  // Calculations with Discount
+  const discountAmount = Math.max(0, Math.floor(Number(discountStr) || 0));
+  const grossTotal = customAdmissionFee + currentPlanFee;
+  const finalDiscount = Math.min(grossTotal, discountAmount);
+  const netTotal = Math.max(0, grossTotal - finalDiscount);
+  const payableNow = isPayLater ? 0 : netTotal;
 
   // Toggle simulated demo avatar photos on tap
   const sampleAvatars = [
@@ -122,10 +112,8 @@ export default function AddMemberScreen() {
     const pFee = Number(inputPlanFee) || 0;
     const aFee = Number(inputAdmissionFee) || 0;
 
-    if (selectedPlan === 'MONTHLY') setCustomMonthlyFee(pFee);
-    if (selectedPlan === 'QUARTERLY') setCustomQuarterlyFee(pFee);
-    if (selectedPlan === 'ANNUAL') setCustomAnnualFee(pFee);
-    setCustomAdmissionFee(aFee);
+    setCustomPlanFee(pFee);
+    setOverrideAdmissionFee(aFee);
 
     setIsCustomRateOpen(false);
   };
@@ -147,7 +135,7 @@ export default function AddMemberScreen() {
     }
 
     playTaptic('success');
-    const initialPaid = finalPayLater ? 0 : totalRequired;
+    const initialPaid = finalPayLater ? 0 : netTotal;
 
     addMember(
       fullName.trim(),
@@ -158,7 +146,8 @@ export default function AddMemberScreen() {
       initialPaid,
       paymentMode,
       joiningDateStr,
-      selectedPhotoUri || undefined
+      selectedPhotoUri || undefined,
+      finalDiscount
     );
 
     router.back();
@@ -309,7 +298,7 @@ export default function AddMemberScreen() {
         </View>
 
         {/* ========================================================
-            5. SELECT MEMBERSHIP PLAN
+            5. SELECT MEMBERSHIP PLAN (DURATION IN MONTHS)
             ======================================================== */}
         <View style={styles.planSectionHeaderRow}>
           <Text style={styles.sectionHeader}>SELECT MEMBERSHIP PLAN</Text>
@@ -318,119 +307,93 @@ export default function AddMemberScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Plan 1: Monthly Plan */}
-        <ScalePressable
-          style={[
-            styles.planCard,
-            selectedPlan === 'MONTHLY' && styles.planCardActive,
-          ]}
-          onPress={() => {
-            playTaptic('selection');
-            setSelectedPlan('MONTHLY');
-          }}
-          haptic="selection"
-        >
-          <View style={styles.planRadioCircle}>
-            {selectedPlan === 'MONTHLY' ? (
-              <View style={styles.radioSelectedDot}>
-                <Check size={12} color="#FFFFFF" strokeWidth={3} />
+        {plans.map((plan) => {
+          const isSelected = selectedPlanId === plan.id;
+          const monthlyRate = Math.round(plan.fee / (plan.durationMonths || 1));
+          return (
+            <ScalePressable
+              key={plan.id}
+              style={[
+                styles.planCard,
+                isSelected && styles.planCardActive,
+              ]}
+              onPress={() => {
+                playTaptic('selection');
+                setSelectedPlanId(plan.id);
+                setCustomPlanFee(null);
+              }}
+              haptic="selection"
+            >
+              <View style={styles.planRadioCircle}>
+                {isSelected ? (
+                  <View style={styles.radioSelectedDot}>
+                    <Check size={12} color="#FFFFFF" strokeWidth={3} />
+                  </View>
+                ) : (
+                  <View style={styles.radioUnselectedRing} />
+                )}
               </View>
-            ) : (
-              <View style={styles.radioUnselectedRing} />
-            )}
-          </View>
 
-          <View style={styles.planCenterInfo}>
-            <View style={styles.planTitleRow}>
-              <Text style={styles.planTitleText}>Monthly Plan</Text>
-              <View style={styles.standardPill}>
-                <Text style={styles.standardPillText}>Standard</Text>
+              <View style={styles.planCenterInfo}>
+                <View style={styles.planTitleRow}>
+                  <Text style={styles.planTitleText}>{plan.name}</Text>
+                  <View style={styles.durationMonthPill}>
+                    <Text style={styles.durationMonthText}>
+                      {plan.durationMonths} {plan.durationMonths === 1 ? 'Month' : 'Months'}
+                    </Text>
+                  </View>
+                  {plan.badge && (
+                    <View style={styles.standardPill}>
+                      <Text style={styles.standardPillText}>{plan.badge}</Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={styles.planSubtitleText}>
+                  {plan.durationMonths === 1
+                    ? 'Billed every 30 days'
+                    : `Valid for ${plan.durationMonths} months (₹${monthlyRate}/mo)`}
+                </Text>
               </View>
-            </View>
-            <Text style={styles.planSubtitleText}>Billed every 30 days</Text>
-          </View>
 
-          <View style={styles.planPriceCol}>
-            <Text style={styles.planPriceText}>{formatRupees(customMonthlyFee)}</Text>
-            <Text style={styles.planPricePeriod}>/month</Text>
-          </View>
-        </ScalePressable>
-
-        {/* Plan 2: Quarterly */}
-        <ScalePressable
-          style={[
-            styles.planCard,
-            selectedPlan === 'QUARTERLY' && styles.planCardActive,
-          ]}
-          onPress={() => {
-            playTaptic('selection');
-            setSelectedPlan('QUARTERLY');
-          }}
-          haptic="selection"
-        >
-          <View style={styles.planRadioCircle}>
-            {selectedPlan === 'QUARTERLY' ? (
-              <View style={styles.radioSelectedDot}>
-                <Check size={12} color="#FFFFFF" strokeWidth={3} />
+              <View style={styles.planPriceCol}>
+                <Text style={styles.planPriceText}>{formatRupees(plan.fee)}</Text>
+                <Text style={styles.planPricePeriod}>
+                  {plan.durationMonths === 1 ? '/month' : `${plan.durationMonths} mos`}
+                </Text>
               </View>
-            ) : (
-              <View style={styles.radioUnselectedRing} />
-            )}
-          </View>
+            </ScalePressable>
+          );
+        })}
 
-          <View style={styles.planCenterInfo}>
-            <View style={styles.planTitleRow}>
-              <Text style={styles.planTitleText}>Quarterly</Text>
-              <View style={styles.saveGreenPill}>
-                <Text style={styles.saveGreenPillText}>Save ₹100</Text>
-              </View>
-            </View>
-            <Text style={styles.planSubtitleText}>Valid for 3 months</Text>
+        {/* ========================================================
+            DISCOUNT / CONCESSION CARD
+            ======================================================== */}
+        <Text style={[styles.sectionHeader, { marginTop: 14 }]}>SPECIAL DISCOUNT (OPTIONAL)</Text>
+        <View style={styles.discountCard}>
+          <View style={styles.discountIconCircle}>
+            <Tag size={18} color="#16A34A" strokeWidth={2.2} />
           </View>
-
-          <View style={styles.planPriceCol}>
-            <Text style={styles.planPriceText}>{formatRupees(customQuarterlyFee)}</Text>
-            <Text style={styles.planPricePeriod}>₹466/mo</Text>
+          <View style={styles.discountInputBox}>
+            <Text style={styles.discountLabel}>DISCOUNT AMOUNT (₹)</Text>
+            <TextInput
+              style={styles.discountInput}
+              keyboardType="numeric"
+              placeholder="0 (e.g. 100, 200)"
+              placeholderTextColor="#94A3B8"
+              value={discountStr}
+              onChangeText={setDiscountStr}
+            />
           </View>
-        </ScalePressable>
-
-        {/* Plan 3: Annual Plan */}
-        <ScalePressable
-          style={[
-            styles.planCard,
-            selectedPlan === 'ANNUAL' && styles.planCardActive,
-          ]}
-          onPress={() => {
-            playTaptic('selection');
-            setSelectedPlan('ANNUAL');
-          }}
-          haptic="selection"
-        >
-          <View style={styles.planRadioCircle}>
-            {selectedPlan === 'ANNUAL' ? (
-              <View style={styles.radioSelectedDot}>
-                <Check size={12} color="#FFFFFF" strokeWidth={3} />
-              </View>
-            ) : (
-              <View style={styles.radioUnselectedRing} />
-            )}
-          </View>
-
-          <View style={styles.planCenterInfo}>
-            <View style={styles.planTitleRow}>
-              <Text style={styles.planTitleText}>Annual Plan</Text>
-              <View style={styles.bestValuePill}>
-                <Text style={styles.bestValuePillText}>Best Value</Text>
-              </View>
-            </View>
-            <Text style={styles.planSubtitleText}>365 days access</Text>
-          </View>
-
-          <View style={styles.planPriceCol}>
-            <Text style={styles.planPriceText}>{formatRupees(customAnnualFee)}</Text>
-            <Text style={styles.planSaveYearText}>Save ₹1,000</Text>
-          </View>
-        </ScalePressable>
+          {discountAmount > 0 && (
+            <TouchableOpacity
+              onPress={() => setDiscountStr('')}
+              style={styles.clearDiscountBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <X size={16} color="#8E8E93" />
+            </TouchableOpacity>
+          )}
+        </View>
 
         {/* ========================================================
             6. FEE CALCULATION INSET CARD
@@ -451,14 +414,27 @@ export default function AddMemberScreen() {
           {/* Membership Fee */}
           <View style={styles.calcRow}>
             <Text style={styles.calcLabelText}>
-              {selectedPlan === 'MONTHLY'
-                ? 'First Month Membership'
-                : selectedPlan === 'QUARTERLY'
-                ? 'Quarterly Membership'
-                : 'Annual Membership'}
+              {currentPlanName} ({currentDurationMonths} {currentDurationMonths === 1 ? 'Month' : 'Months'})
             </Text>
             <Text style={styles.calcAmountText}>{formatRupees(currentPlanFee)}</Text>
           </View>
+
+          {/* Discount Row (If discount applied) */}
+          {finalDiscount > 0 && (
+            <View style={styles.calcRow}>
+              <View style={styles.calcLabelWithPill}>
+                <Text style={[styles.calcLabelText, { color: '#16A34A', fontWeight: '700' }]}>
+                  Special Discount Applied
+                </Text>
+                <View style={styles.discountPill}>
+                  <Text style={styles.discountPillText}>Savings</Text>
+                </View>
+              </View>
+              <Text style={[styles.calcAmountText, { color: '#16A34A', fontWeight: '800' }]}>
+                -{formatRupees(finalDiscount)}
+              </Text>
+            </View>
+          )}
 
           <View style={styles.hairlineDivider} />
 
@@ -468,7 +444,7 @@ export default function AddMemberScreen() {
               <Text style={styles.totalPayableLabel}>Total Payable Now</Text>
               <Text style={styles.totalPayableSublabel}>
                 {isPayLater
-                  ? `Recorded as pending due: ${formatRupees(totalRequired)}`
+                  ? `Recorded as pending due: ${formatRupees(netTotal)}`
                   : 'Due immediately on registration'}
               </Text>
             </View>
@@ -553,7 +529,7 @@ export default function AddMemberScreen() {
                   <Check size={14} color="#0066FF" strokeWidth={3} />
                 </View>
                 <Text style={styles.primaryButtonText}>
-                  Save &amp; Collect {formatRupees(totalRequired)}
+                  Save &amp; Collect {formatRupees(payableNow)}
                 </Text>
               </ScalePressable>
 
@@ -576,7 +552,7 @@ export default function AddMemberScreen() {
                   <Check size={14} color="#0066FF" strokeWidth={3} />
                 </View>
                 <Text style={styles.primaryButtonText}>
-                  Save Member ({formatRupees(totalRequired)} Due)
+                  Save Member ({formatRupees(netTotal)} Due)
                 </Text>
               </ScalePressable>
 
@@ -1020,6 +996,79 @@ const styles = StyleSheet.create({
   planPricePeriod: {
     fontSize: 12,
     color: '#8E8E93',
+  },
+  durationMonthPill: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  durationMonthText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0066FF',
+  },
+  discountCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 0, 0, 0.05)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  discountIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#DEF7EC',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  discountInputBox: {
+    flex: 1,
+  },
+  discountLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#16A34A',
+    letterSpacing: 0.6,
+    marginBottom: 2,
+  },
+  discountInput: {
+    fontSize: 16.5,
+    fontWeight: '700',
+    color: '#1C1C1E',
+    paddingVertical: 2,
+  },
+  clearDiscountBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F2F2F7',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  discountPill: {
+    backgroundColor: '#DEF7EC',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  discountPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#16A34A',
   },
   planSaveYearText: {
     fontSize: 12,

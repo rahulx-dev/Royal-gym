@@ -11,6 +11,15 @@ export interface MemberHistoryItem {
   receiptNumber?: string;
 }
 
+export interface GymPlanConfig {
+  id: string;
+  name: string;
+  durationMonths: number;
+  fee: number;
+  badge?: string;
+  subtitle?: string;
+}
+
 export interface Member {
   id: string;
   fullName: string;
@@ -26,6 +35,7 @@ export interface Member {
   admissionFee: number;
   admissionStatus: 'Paid' | 'Waived' | 'Pending';
   photoUri?: string;
+  discount?: number;
   history: MemberHistoryItem[];
 }
 
@@ -76,6 +86,7 @@ export interface GymSettings {
   dailySummaryTime: string;
   whatsAppTemplate: string;
   lastSynced?: string;
+  plans: GymPlanConfig[];
 }
 
 export interface FinancialStats {

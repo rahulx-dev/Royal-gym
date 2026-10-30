@@ -4,6 +4,7 @@ import {
   Member,
   PaymentTransaction,
   GymSettings,
+  GymPlanConfig,
   FinancialStats,
   PaymentReceipt,
   PaymentMode,
@@ -715,6 +716,33 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
   },
 ];
 
+export const DEFAULT_PLANS: GymPlanConfig[] = [
+  {
+    id: 'plan_1',
+    name: '1 Month Plan',
+    durationMonths: 1,
+    fee: 500,
+    badge: 'Standard',
+    subtitle: 'Billed every 1 month (30 days)',
+  },
+  {
+    id: 'plan_2',
+    name: '3 Months Plan',
+    durationMonths: 3,
+    fee: 1400,
+    badge: 'Save ₹100',
+    subtitle: 'Valid for 3 months',
+  },
+  {
+    id: 'plan_3',
+    name: '12 Months Plan',
+    durationMonths: 12,
+    fee: 5000,
+    badge: 'Best Value',
+    subtitle: '365 days access',
+  },
+];
+
 const INITIAL_SETTINGS: GymSettings = {
   gymName: 'Royal Gym',
   location: 'Chandankiyari bokaro jharkhand',
@@ -729,6 +757,7 @@ const INITIAL_SETTINGS: GymSettings = {
   dailySummaryTime: '08:00 AM',
   whatsAppTemplate:
     'Hello {name}, reminder from {gym} for your pending fee of {amount}. Please clear it at your earliest. Thank you!',
+  plans: DEFAULT_PLANS,
 };
 
 interface GymContextType {
@@ -752,7 +781,8 @@ interface GymContextType {
     initialPaid: number,
     mode?: PaymentMode,
     joiningDate?: string,
-    photoUri?: string
+    photoUri?: string,
+    discount?: number
   ) => Member;
   deleteMember: (memberId: string) => boolean;
   undoDeleteMember: () => boolean;
@@ -791,7 +821,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
         if (storedSettings) {
-          setSettings(JSON.parse(storedSettings));
+          const parsed = JSON.parse(storedSettings);
+          setSettings({
+            ...INITIAL_SETTINGS,
+            ...parsed,
+            plans: parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
+              ? parsed.plans
+              : DEFAULT_PLANS,
+          });
         }
       } catch (err) {
         console.warn('AsyncStorage load failed:', err);
@@ -991,9 +1028,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     initialPaid: number,
     mode: PaymentMode = 'UPI',
     joiningDate?: string,
-    photoUri?: string
+    photoUri?: string,
+    discount?: number
   ): Member => {
-    const totalRequired = planFee + admissionFee;
+    const finalDiscount = Math.max(0, discount || 0);
+    const totalRequired = Math.max(0, planFee + admissionFee - finalDiscount);
     const dueAmount = Math.max(0, totalRequired - initialPaid);
     const id = `M-${100 + members.length + 1}`;
     const initials =
@@ -1022,6 +1061,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       admissionFee,
       admissionStatus: initialPaid >= admissionFee ? 'Paid' : 'Pending',
       photoUri,
+      discount: finalDiscount > 0 ? finalDiscount : undefined,
       history:
         initialPaid > 0
           ? [
@@ -1030,7 +1070,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 monthYear: 'Initial Admission',
                 date: finalJoinDate,
                 status: dueAmount === 0 ? 'Cleared' : 'Partial',
-                details: `Admission Payment: ₹${initialPaid} • ${mode}`,
+                details: `Admission Payment: ₹${initialPaid} • ${mode}${finalDiscount > 0 ? ` (Discount: ₹${finalDiscount})` : ''}`,
                 amount: initialPaid,
               },
             ]
@@ -1091,7 +1131,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateSettings = (newSettings: Partial<GymSettings>) => {
-    setSettings((prev) => ({ ...prev, ...newSettings }));
+    setSettings((prev) => {
+      const updated = { ...prev, ...newSettings };
+      if (newSettings.plans && newSettings.plans.length > 0) {
+        const p1 = newSettings.plans.find((p) => p.durationMonths === 1) || newSettings.plans[0];
+        const p2 = newSettings.plans.find((p) => p.durationMonths === 3) || newSettings.plans[1];
+        if (p1) updated.monthlyFee = p1.fee;
+        if (p2) updated.quarterlyFee = p2.fee;
+      }
+      return updated;
+    });
   };
 
   const resetToSampleData = () => {

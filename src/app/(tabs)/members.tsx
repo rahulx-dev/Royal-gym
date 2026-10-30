@@ -316,12 +316,9 @@ export default function MembersScreen() {
       <AddMemberModal
         visible={isAddOpen}
         onClose={() => setIsAddOpen(false)}
-        onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri) => {
-          addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri);
+        onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
+          addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
         }}
-        defaultMonthlyFee={settings.monthlyFee}
-        defaultQuarterlyFee={settings.quarterlyFee}
-        defaultAdmissionFee={settings.admissionFee}
       />
 
       <WhatsAppReminderModal

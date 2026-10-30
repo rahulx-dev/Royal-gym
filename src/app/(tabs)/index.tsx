@@ -12,7 +12,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   Plus,
   Check,
-  MapPin,
   ChevronRight,
   RotateCcw,
   Clock,
@@ -96,7 +95,6 @@ export default function OverviewScreen() {
   };
 
   const currentMonthName = new Date().toLocaleString('en-US', { month: 'long' }).toUpperCase();
-  const locationLabel = settings.location ? settings.location.split(',')[0].trim() : 'Chandankiyari';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -110,14 +108,6 @@ export default function OverviewScreen() {
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
               <Text style={styles.headerTitle}>Overview</Text>
-              {/* Location Pill */}
-              <View style={styles.locationPill}>
-                <MapPin size={11} color="#0066FF" strokeWidth={2.2} />
-                <Text style={styles.locationText} numberOfLines={1}>
-                  {locationLabel}
-                </Text>
-                <View style={styles.liveDot} />
-              </View>
             </View>
 
             {/* Right Action Icons */}
@@ -466,12 +456,9 @@ export default function OverviewScreen() {
       <AddMemberModal
         visible={isAddOpen}
         onClose={() => setIsAddOpen(false)}
-        onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri) => {
-          addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri);
+        onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
+          addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
         }}
-        defaultMonthlyFee={settings.monthlyFee}
-        defaultQuarterlyFee={settings.quarterlyFee}
-        defaultAdmissionFee={settings.admissionFee}
       />
 
       <MemberDetailModal
@@ -540,27 +527,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.6,
     color: '#0F172A',
-  },
-  locationPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#EEF2F6',
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 18,
-  },
-  locationText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#475569',
-    maxWidth: 130,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#10B981',
   },
   headerRight: {
     flexDirection: 'row',

@@ -29,11 +29,13 @@ import {
   X,
   RotateCcw,
   Check,
+  Plus,
+  Trash2,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
+import { GymPlanConfig } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
-import { isValidIndianPhone } from '../../utils/format';
 
 export default function SettingsScreen() {
   const { settings, updateSettings, payments, resetToSampleData } = useGym();
@@ -49,15 +51,12 @@ export default function SettingsScreen() {
     | 'summaryTime'
   >(null);
 
-  // Profile form state
+  // Profile form state (Only Gym Name & Location)
   const [gymNameInput, setGymNameInput] = useState(settings.gymName);
   const [locationInput, setLocationInput] = useState(settings.location);
-  const [ownerNameInput, setOwnerNameInput] = useState(settings.ownerName);
-  const [phoneInput, setPhoneInput] = useState(settings.phone);
 
-  // Fees form state
-  const [monthlyFeeInput, setMonthlyFeeInput] = useState(settings.monthlyFee.toString());
-  const [quarterlyFeeInput, setQuarterlyFeeInput] = useState(settings.quarterlyFee.toString());
+  // Plans & Admission form state
+  const [editablePlans, setEditablePlans] = useState<GymPlanConfig[]>(settings.plans || []);
   const [admissionFeeInput, setAdmissionFeeInput] = useState(settings.admissionFee.toString());
 
   // WhatsApp template state
@@ -80,8 +79,6 @@ export default function SettingsScreen() {
     playTaptic('selection');
     setGymNameInput(settings.gymName);
     setLocationInput(settings.location);
-    setOwnerNameInput(settings.ownerName);
-    setPhoneInput(settings.phone);
     setActiveModal('profile');
   };
 
@@ -92,36 +89,73 @@ export default function SettingsScreen() {
       return;
     }
 
-    if (phoneInput.trim() && !isValidIndianPhone(phoneInput.trim())) {
-      Alert.alert('Invalid Phone', 'Please enter a valid 10-digit mobile number.');
-      return;
-    }
-
     playTaptic('success');
     updateSettings({
       gymName: trimmedName,
       location: locationInput.trim() || 'Indore Center',
-      ownerName: ownerNameInput.trim() || 'Active Owner',
-      phone: phoneInput.trim(),
     });
     setActiveModal(null);
   };
 
   const handleOpenMembershipModal = () => {
     playTaptic('selection');
-    setMonthlyFeeInput(settings.monthlyFee.toString());
-    setQuarterlyFeeInput(settings.quarterlyFee.toString());
+    setEditablePlans(JSON.parse(JSON.stringify(settings.plans || [])));
     setActiveModal('membership');
   };
 
+  const handleUpdatePlanField = (index: number, field: keyof GymPlanConfig, value: any) => {
+    setEditablePlans((prev) => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], [field]: value };
+      return copy;
+    });
+  };
+
+  const handleAddNewPlan = () => {
+    playTaptic('light');
+    const newId = `plan_${Date.now()}`;
+    const nextMonths = (editablePlans[editablePlans.length - 1]?.durationMonths || 3) + 3;
+    setEditablePlans((prev) => [
+      ...prev,
+      {
+        id: newId,
+        name: `${nextMonths} Months Plan`,
+        durationMonths: nextMonths,
+        fee: 2500,
+        badge: 'Popular',
+        subtitle: `Valid for ${nextMonths} months`,
+      },
+    ]);
+  };
+
+  const handleRemovePlan = (index: number) => {
+    if (editablePlans.length <= 1) {
+      Alert.alert('Cannot Remove', 'You must have at least one membership plan.');
+      return;
+    }
+    playTaptic('warning');
+    setEditablePlans((prev) => prev.filter((_, i) => i !== index));
+  };
+
   const handleSaveMembership = () => {
-    const monthly = Math.max(0, Math.floor(Number(monthlyFeeInput) || 0));
-    const quarterly = Math.max(0, Math.floor(Number(quarterlyFeeInput) || 0));
+    if (editablePlans.length === 0) {
+      Alert.alert('Required', 'You must have at least one membership plan.');
+      return;
+    }
+    for (const p of editablePlans) {
+      if (!p.name.trim()) {
+        Alert.alert('Required', 'Plan name cannot be empty.');
+        return;
+      }
+      if (p.durationMonths <= 0) {
+        Alert.alert('Invalid Duration', 'Duration in months must be at least 1.');
+        return;
+      }
+    }
 
     playTaptic('success');
     updateSettings({
-      monthlyFee: monthly || 500,
-      quarterlyFee: quarterly || 1400,
+      plans: editablePlans,
     });
     setActiveModal(null);
   };
@@ -136,7 +170,7 @@ export default function SettingsScreen() {
     const admission = Math.max(0, Math.floor(Number(admissionFeeInput) || 0));
     playTaptic('success');
     updateSettings({
-      admissionFee: admission || 800,
+      admissionFee: admission,
     });
     setActiveModal(null);
   };
@@ -261,10 +295,10 @@ export default function SettingsScreen() {
             {/* Profile Info */}
             <View style={styles.profileInfo}>
               <Text style={styles.gymName} numberOfLines={1}>
-                {settings.gymName || 'Kumar Fitness Gym'}
+                {settings.gymName || 'Royal Gym'}
               </Text>
               <Text style={styles.gymSubtitle} numberOfLines={1}>
-                {settings.location.split(',')[0].trim() || 'Indore Center'} • Active Owner
+                {settings.location || 'Chandankiyari bokaro jharkhand'}
               </Text>
             </View>
 
@@ -288,11 +322,13 @@ export default function SettingsScreen() {
               </View>
               <View style={styles.cellContent}>
                 <Text style={styles.cellTitle} numberOfLines={1}>
-                  Membership ...
+                  Membership Plans
                 </Text>
                 <View style={styles.cellRight}>
-                  <Text style={styles.cellValue}>
-                    ₹{settings.monthlyFee}/mo, ₹{settings.quarterlyFee}/qtr
+                  <Text style={styles.cellValue} numberOfLines={1}>
+                    {settings.plans && settings.plans.length > 0
+                      ? settings.plans.map((p) => `${p.durationMonths} Mo: ₹${p.fee}`).join(' • ')
+                      : `₹${settings.monthlyFee}/mo`}
                   </Text>
                   <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
                 </View>
@@ -523,37 +559,17 @@ export default function SettingsScreen() {
                 style={styles.textInput}
                 value={gymNameInput}
                 onChangeText={setGymNameInput}
-                placeholder="e.g. Kumar Fitness Gym"
+                placeholder="e.g. Royal Gym"
                 placeholderTextColor="#94A3B8"
               />
 
-              <Text style={styles.inputLabel}>LOCATION / BRANCH</Text>
+              <Text style={styles.inputLabel}>LOCATION / ADDRESS</Text>
               <TextInput
                 style={styles.textInput}
                 value={locationInput}
                 onChangeText={setLocationInput}
-                placeholder="e.g. Indore Center"
+                placeholder="e.g. Chandankiyari bokaro jharkhand"
                 placeholderTextColor="#94A3B8"
-              />
-
-              <Text style={styles.inputLabel}>OWNER / ADMIN NAME</Text>
-              <TextInput
-                style={styles.textInput}
-                value={ownerNameInput}
-                onChangeText={setOwnerNameInput}
-                placeholder="e.g. Active Owner"
-                placeholderTextColor="#94A3B8"
-              />
-
-              <Text style={styles.inputLabel}>CONTACT MOBILE NUMBER</Text>
-              <TextInput
-                style={styles.textInput}
-                value={phoneInput}
-                onChangeText={setPhoneInput}
-                placeholder="10-digit phone"
-                placeholderTextColor="#94A3B8"
-                keyboardType="phone-pad"
-                maxLength={10}
               />
 
               <ScalePressable style={styles.saveActionBtn} onPress={handleSaveProfile} haptic="success">
@@ -565,7 +581,7 @@ export default function SettingsScreen() {
       </Modal>
 
       {/* ========================================================
-          MODAL 2: EDIT MEMBERSHIP FEES
+          MODAL 2: EDIT MEMBERSHIP FEES & DURATION
           ======================================================== */}
       <Modal
         visible={activeModal === 'membership'}
@@ -576,35 +592,92 @@ export default function SettingsScreen() {
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Membership Plans</Text>
+              <Text style={styles.modalTitle}>Membership Plans &amp; Durations</Text>
               <TouchableOpacity onPress={() => setActiveModal(null)}>
                 <X size={20} color="#64748B" />
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.inputLabel}>MONTHLY PLAN FEE (₹)</Text>
-            <TextInput
-              style={styles.textInput}
-              value={monthlyFeeInput}
-              onChangeText={setMonthlyFeeInput}
-              placeholder="500"
-              placeholderTextColor="#94A3B8"
-              keyboardType="numeric"
-            />
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.modalSubHeader}>
+                Set duration in months and fee. These will appear in Add Member and across the app.
+              </Text>
 
-            <Text style={styles.inputLabel}>QUARTERLY PLAN FEE (₹)</Text>
-            <TextInput
-              style={styles.textInput}
-              value={quarterlyFeeInput}
-              onChangeText={setQuarterlyFeeInput}
-              placeholder="1400"
-              placeholderTextColor="#94A3B8"
-              keyboardType="numeric"
-            />
+              {editablePlans.map((plan, index) => (
+                <View key={plan.id || index} style={styles.planEditCard}>
+                  <View style={styles.planEditHeader}>
+                    <Text style={styles.planEditNumber}>PLAN #{index + 1}</Text>
+                    {editablePlans.length > 1 && (
+                      <TouchableOpacity
+                        onPress={() => handleRemovePlan(index)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Trash2 size={16} color="#EF4444" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
 
-            <ScalePressable style={styles.saveActionBtn} onPress={handleSaveMembership} haptic="success">
-              <Text style={styles.saveActionText}>Save Plans</Text>
-            </ScalePressable>
+                  <Text style={styles.inputLabel}>PLAN NAME</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={plan.name}
+                    onChangeText={(val) => handleUpdatePlanField(index, 'name', val)}
+                    placeholder="e.g. 1 Month Plan"
+                    placeholderTextColor="#94A3B8"
+                  />
+
+                  <View style={styles.planInlineRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>DURATION (MONTHS)</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={plan.durationMonths.toString()}
+                        onChangeText={(val) =>
+                          handleUpdatePlanField(
+                            index,
+                            'durationMonths',
+                            Math.max(1, parseInt(val, 10) || 1)
+                          )
+                        }
+                        placeholder="1"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="numeric"
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>PLAN FEE (₹)</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={plan.fee.toString()}
+                        onChangeText={(val) =>
+                          handleUpdatePlanField(
+                            index,
+                            'fee',
+                            Math.max(0, parseInt(val, 10) || 0)
+                          )
+                        }
+                        placeholder="500"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  </View>
+                </View>
+              ))}
+
+              <TouchableOpacity
+                style={styles.addPlanBtn}
+                onPress={handleAddNewPlan}
+                activeOpacity={0.8}
+              >
+                <Plus size={16} color="#007AFF" strokeWidth={2.5} />
+                <Text style={styles.addPlanBtnText}>Add Another Plan</Text>
+              </TouchableOpacity>
+
+              <ScalePressable style={styles.saveActionBtn} onPress={handleSaveMembership} haptic="success">
+                <Text style={styles.saveActionText}>Save Plans</Text>
+              </ScalePressable>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -993,6 +1066,53 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: '#94A3B8',
     marginBottom: 12,
+  },
+  modalSubHeader: {
+    fontSize: 13,
+    color: '#64748B',
+    marginBottom: 12,
+    lineHeight: 18,
+  },
+  planEditCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  planEditHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  planEditNumber: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#007AFF',
+    letterSpacing: 0.8,
+  },
+  planInlineRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  addPlanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    marginVertical: 8,
+  },
+  addPlanBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#007AFF',
   },
   saveActionBtn: {
     backgroundColor: '#007AFF',

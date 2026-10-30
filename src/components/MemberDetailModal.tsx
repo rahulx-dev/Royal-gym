@@ -243,6 +243,18 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 </View>
               </View>
 
+              {member.discount && member.discount > 0 ? (
+                <>
+                  <View style={styles.divider} />
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Special Discount</Text>
+                    <Text style={[styles.detailValue, { color: '#16A34A', fontWeight: '700' }]}>
+                      -{formatRupees(member.discount)}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+
               <View style={styles.divider} />
 
               <View style={styles.detailRow}>
