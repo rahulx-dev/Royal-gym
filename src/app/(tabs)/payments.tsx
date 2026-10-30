@@ -6,16 +6,24 @@ import {
   ScrollView,
   TouchableOpacity,
   Linking,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Plus,
-  Share2,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   TrendingUp,
+  TrendingDown,
+  Building2,
+  Banknote,
+  QrCode,
+  CircleDot,
   Receipt,
-  CheckCircle2,
+  X,
+  Share2,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
@@ -23,12 +31,19 @@ import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModa
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { formatRupees, getWhatsAppReceiptUrl } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
-import { PaymentTransaction, PaymentMode } from '../../types';
+import { PaymentTransaction } from '../../types';
+
+type FilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
 
 export default function PaymentsScreen() {
   const { payments, members, settings, stats, recordCustomPayment } = useGym();
-  const [modeFilter, setModeFilter] = useState<'ALL' | PaymentMode>('ALL');
+
+  const [activeFilter, setActiveFilter] = useState<FilterTab>('ALL');
   const [isRecordOpen, setIsRecordOpen] = useState(false);
+  const [selectedTxn, setSelectedTxn] = useState<PaymentTransaction | null>(null);
+
+  // Month navigation state
+  const [selectedMonthOffset, setSelectedMonthOffset] = useState(0);
 
   const [celebration, setCelebration] = useState<{
     visible: boolean;
@@ -41,31 +56,71 @@ export default function PaymentsScreen() {
     memberName: '',
   });
 
+  // Calculate current month display with offset
+  const displayMonthString = useMemo(() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() + selectedMonthOffset);
+    return d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  }, [selectedMonthOffset]);
+
+  // Counts for filter tabs
+  const allCount = payments.length;
+  const upiCount = useMemo(() => payments.filter((p) => p.mode === 'UPI').length, [payments]);
+  const cashCount = useMemo(() => payments.filter((p) => p.mode === 'CASH').length, [payments]);
+  const partialCount = useMemo(
+    () => payments.filter((p) => (p.remainingBalance ?? 0) > 0).length,
+    [payments]
+  );
+
+  // Amounts for dual cards
+  const upiTotal = useMemo(
+    () => payments.filter((p) => p.mode === 'UPI').reduce((acc, c) => acc + c.amount, 0),
+    [payments]
+  );
+  const cashTotal = useMemo(
+    () => payments.filter((p) => p.mode === 'CASH').reduce((acc, c) => acc + c.amount, 0),
+    [payments]
+  );
+
+  // Filtered payments
   const filteredPayments = useMemo(() => {
-    if (modeFilter === 'ALL') return payments;
-    return payments.filter((p) => p.mode === modeFilter);
-  }, [payments, modeFilter]);
+    return payments.filter((p) => {
+      if (activeFilter === 'UPI') return p.mode === 'UPI';
+      if (activeFilter === 'CASH') return p.mode === 'CASH';
+      if (activeFilter === 'PARTIAL') return (p.remainingBalance ?? 0) > 0;
+      return true;
+    });
+  }, [payments, activeFilter]);
 
-  const totalCollected = useMemo(() => {
-    return payments.reduce((acc, curr) => acc + curr.amount, 0);
-  }, [payments]);
+  // Group by Today, Yesterday, and Earlier
+  const todayTxns = useMemo(
+    () => filteredPayments.filter((p) => p.dateGroup === 'TODAY' || p.dateStr === 'Today'),
+    [filteredPayments]
+  );
+  const yesterdayTxns = useMemo(
+    () => filteredPayments.filter((p) => p.dateGroup === 'YESTERDAY' || p.dateStr === 'Yesterday'),
+    [filteredPayments]
+  );
+  const earlierTxns = useMemo(
+    () =>
+      filteredPayments.filter(
+        (p) =>
+          p.dateGroup !== 'TODAY' &&
+          p.dateGroup !== 'YESTERDAY' &&
+          p.dateStr !== 'Today' &&
+          p.dateStr !== 'Yesterday'
+      ),
+    [filteredPayments]
+  );
 
-  const upiTotal = useMemo(() => {
-    return payments.filter((p) => p.mode === 'UPI').reduce((acc, c) => acc + c.amount, 0);
-  }, [payments]);
+  const todaySum = useMemo(() => todayTxns.reduce((s, t) => s + t.amount, 0), [todayTxns]);
+  const yesterdaySum = useMemo(
+    () => yesterdayTxns.reduce((s, t) => s + t.amount, 0),
+    [yesterdayTxns]
+  );
+  const earlierSum = useMemo(() => earlierTxns.reduce((s, t) => s + t.amount, 0), [earlierTxns]);
 
-  const upiCount = useMemo(() => {
-    return payments.filter((p) => p.mode === 'UPI').length;
-  }, [payments]);
-
-  const cashTotal = useMemo(() => {
-    return payments.filter((p) => p.mode === 'CASH').reduce((acc, c) => acc + c.amount, 0);
-  }, [payments]);
-
-  const cashCount = useMemo(() => {
-    return payments.filter((p) => p.mode === 'CASH').length;
-  }, [payments]);
-
+  // Handle WhatsApp Receipt share
   const handleShareReceipt = async (txn: PaymentTransaction) => {
     playTaptic('light');
     const member = members.find((m) => m.id === txn.memberId);
@@ -92,241 +147,546 @@ export default function PaymentsScreen() {
     }
   };
 
-  const currentMonthDisplay = new Date().toLocaleString('en-US', {
-    month: 'long',
-    year: 'numeric',
-  });
+  // Helper to pick illustrated icon for transaction row
+  const getTxnIcon = (txn: PaymentTransaction, index: number) => {
+    if (txn.mode === 'CASH') {
+      return (
+        <View style={[styles.txnIconSquircle, { backgroundColor: '#F1F5F9' }]}>
+          <Banknote size={18} color="#475569" strokeWidth={2.2} />
+        </View>
+      );
+    }
+    if ((txn.remainingBalance ?? 0) > 0) {
+      return (
+        <View style={[styles.txnIconSquircle, { backgroundColor: '#EFF6FF' }]}>
+          <Building2 size={18} color="#0066FF" strokeWidth={2.2} />
+        </View>
+      );
+    }
+    if (index % 2 === 0) {
+      return (
+        <View style={[styles.txnIconSquircle, { backgroundColor: '#EFF6FF' }]}>
+          <CircleDot size={18} color="#0066FF" strokeWidth={2.2} />
+        </View>
+      );
+    }
+    return (
+      <View style={[styles.txnIconSquircle, { backgroundColor: '#EFF6FF' }]}>
+        <QrCode size={18} color="#0066FF" strokeWidth={2.2} />
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.screenWrapper}>
-        {/* Month Selector Bar & Record Action */}
-        <View style={styles.topBarRow}>
-          <View style={styles.monthSelector}>
-            <TouchableOpacity
-              style={styles.arrowBtn}
-              onPress={() => playTaptic('selection')}
-            >
-              <ChevronLeft size={16} color="#475569" strokeWidth={2.5} />
-            </TouchableOpacity>
-            <Text style={styles.monthDisplay}>{currentMonthDisplay}</Text>
-            <TouchableOpacity
-              style={styles.arrowBtn}
-              onPress={() => playTaptic('selection')}
-            >
-              <ChevronRight size={16} color="#475569" strokeWidth={2.5} />
-            </TouchableOpacity>
-          </View>
+      {/* ========================================================
+          1. HEADER ROW: PAYMENTS + CALENDAR & PLUS BUTTONS
+          ======================================================== */}
+      <View style={styles.headerRow}>
+        <Text style={styles.headerTitle}>Payments</Text>
+
+        <View style={styles.headerActions}>
+          <ScalePressable
+            style={styles.calendarCircleBtn}
+            onPress={() => {
+              playTaptic('selection');
+              setSelectedMonthOffset(0);
+            }}
+            haptic="selection"
+          >
+            <Calendar size={18} color="#334155" strokeWidth={2.2} />
+          </ScalePressable>
 
           <ScalePressable
-            style={styles.recordRoundBtn}
+            style={styles.plusCircleBtn}
             onPress={() => {
               setIsRecordOpen(true);
             }}
             haptic="light"
           >
-            <Plus size={18} color="#FFFFFF" strokeWidth={2.6} />
+            <Plus size={20} color="#FFFFFF" strokeWidth={2.6} />
           </ScalePressable>
         </View>
+      </View>
 
-        {/* Scrollable Container */}
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
-        >
-          {/* Financial Summary Card */}
-          <View style={styles.financialCard}>
-            <View style={styles.finTopRow}>
-              {/* Total Collected */}
+      {/* ========================================================
+          2. MONTH SELECTOR CAPSULE (Illustrated Vector Calendar)
+          ======================================================== */}
+      <View style={styles.monthSelectorWrapper}>
+        <View style={styles.monthCapsule}>
+          <TouchableOpacity
+            style={styles.monthArrow}
+            onPress={() => {
+              playTaptic('selection');
+              setSelectedMonthOffset((prev) => prev - 1);
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronLeft size={16} color="#64748B" strokeWidth={2.4} />
+          </TouchableOpacity>
+
+          <View style={styles.monthCenterRow}>
+            <View style={styles.calendarIconMini}>
+              <Calendar size={14} color="#0066FF" strokeWidth={2.2} />
+            </View>
+            <Text style={styles.monthText}>{displayMonthString}</Text>
+          </View>
+
+          <TouchableOpacity
+            style={styles.monthArrow}
+            onPress={() => {
+              playTaptic('selection');
+              setSelectedMonthOffset((prev) => prev + 1);
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronRight size={16} color="#64748B" strokeWidth={2.4} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.container}>
+          {/* ========================================================
+              3. FINANCIAL OVERVIEW CARD
+              ======================================================== */}
+          <View style={styles.summaryCard}>
+            {/* Top Metrics Row */}
+            <View style={styles.metricsTopRow}>
+              {/* Collected Column */}
               <View>
-                <Text style={styles.finLabel}>TOTAL COLLECTED</Text>
-                <View style={styles.amountTrendRow}>
-                  <Text style={styles.finAmount}>{formatRupees(totalCollected)}</Text>
-                  <View style={styles.greenPill}>
-                    <TrendingUp size={11} color="#16A34A" strokeWidth={2.5} />
-                    <Text style={styles.greenPillText}>+10%</Text>
+                <Text style={styles.metricLabel}>TOTAL COLLECTED</Text>
+                <View style={styles.amountBadgeRow}>
+                  <Text style={styles.totalAmountText}>{formatRupees(stats.totalCollected)}</Text>
+                  <View style={styles.greenTrendBadge}>
+                    <TrendingUp size={11} color="#15803D" strokeWidth={2.4} />
+                    <Text style={styles.greenTrendText}>+10%</Text>
                   </View>
                 </View>
               </View>
 
-              {/* Outstanding */}
+              {/* Outstanding Column */}
               <View style={styles.outstandingCol}>
-                <Text style={styles.finLabel}>OUTSTANDING</Text>
-                <View style={styles.rosePill}>
-                  <Text style={styles.rosePillText}>
-                    {formatRupees(stats.totalPending)} Due
-                  </Text>
+                <Text style={styles.metricLabel}>OUTSTANDING</Text>
+                <View style={styles.roseRateBadge}>
+                  <TrendingDown size={11} color="#DC2626" strokeWidth={2.4} />
+                  <Text style={styles.roseRateText}>Rate -8.4%</Text>
                 </View>
               </View>
             </View>
 
-            {/* Split Subcards (UPI vs Cash) */}
+            {/* Settlement Ratio Bar */}
+            <View style={styles.settlementSection}>
+              <View style={styles.settlementLabelRow}>
+                <Text style={styles.settlementTitle}>Settlement Ratio</Text>
+                <Text style={styles.settlementPercent}>{stats.settlementRatio}%</Text>
+              </View>
+
+              <View style={styles.settlementBarTrack}>
+                <View
+                  style={[
+                    styles.settlementBarFillGreen,
+                    { width: `${Math.min(100, Math.max(0, stats.settlementRatio))}%` },
+                  ]}
+                />
+                <View style={styles.settlementBarFillRose} />
+              </View>
+            </View>
+
+            {/* Dual Subcards Row: UPI Digital & Cash Desk */}
             <View style={styles.subcardsRow}>
-              {/* UPI Subcard */}
+              {/* UPI Digital Card */}
               <ScalePressable
-                style={[
-                  styles.subCard,
-                  modeFilter === 'UPI' && styles.subCardActiveUpi,
-                ]}
+                style={[styles.subCard, activeFilter === 'UPI' && styles.subCardActiveBlue]}
                 onPress={() => {
-                  setModeFilter(modeFilter === 'UPI' ? 'ALL' : 'UPI');
+                  playTaptic('selection');
+                  setActiveFilter(activeFilter === 'UPI' ? 'ALL' : 'UPI');
                 }}
                 haptic="selection"
               >
-                <Text style={styles.subCardLabel}>UPI</Text>
-                <Text style={styles.subCardAmount}>{formatRupees(upiTotal)}</Text>
-                <Text style={styles.subCardTxnCount}>{upiCount} txns</Text>
+                <View style={[styles.subCardIconBox, { backgroundColor: '#E0EDFF' }]}>
+                  <QrCode size={18} color="#0066FF" strokeWidth={2.2} />
+                </View>
+                <View style={styles.subCardInfo}>
+                  <Text style={styles.subCardTitleBlue}>UPI DIGITAL</Text>
+                  <Text style={styles.subCardAmount}>{formatRupees(upiTotal)}</Text>
+                </View>
               </ScalePressable>
 
-              {/* Cash Subcard */}
+              {/* Cash Desk Card */}
               <ScalePressable
-                style={[
-                  styles.subCard,
-                  modeFilter === 'CASH' && styles.subCardActiveCash,
-                ]}
+                style={[styles.subCard, activeFilter === 'CASH' && styles.subCardActiveGreen]}
                 onPress={() => {
-                  setModeFilter(modeFilter === 'CASH' ? 'ALL' : 'CASH');
+                  playTaptic('selection');
+                  setActiveFilter(activeFilter === 'CASH' ? 'ALL' : 'CASH');
                 }}
                 haptic="selection"
               >
-                <Text style={styles.subCardLabel}>Cash</Text>
-                <Text style={styles.subCardAmount}>{formatRupees(cashTotal)}</Text>
-                <Text style={styles.subCardTxnCount}>{cashCount} txns</Text>
+                <View style={[styles.subCardIconBox, { backgroundColor: '#DCFCE7' }]}>
+                  <Banknote size={18} color="#16A34A" strokeWidth={2.2} />
+                </View>
+                <View style={styles.subCardInfo}>
+                  <Text style={styles.subCardTitleGray}>CASH DESK</Text>
+                  <Text style={styles.subCardAmount}>{formatRupees(cashTotal)}</Text>
+                </View>
               </ScalePressable>
             </View>
           </View>
 
-          {/* Transactions Header & Filter Pills */}
-          <View style={styles.txnsHeaderRow}>
-            <View>
-              <Text style={styles.txnsTitle}>Transactions</Text>
-              <Text style={styles.txnsSubtitle}>
-                {filteredPayments.length} records found
+          {/* ========================================================
+              4. FILTER TABS ROW (All, UPI, Cash, Partial)
+              ======================================================== */}
+          <View style={styles.filterTabsRow}>
+            {/* All Tab */}
+            <TouchableOpacity
+              style={[styles.filterTab, activeFilter === 'ALL' && styles.filterTabAllActive]}
+              onPress={() => {
+                playTaptic('selection');
+                setActiveFilter('ALL');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.filterTabText, activeFilter === 'ALL' && styles.filterTabTextWhite]}>
+                All <Text style={styles.tabCountSub}>{allCount}</Text>
               </Text>
-            </View>
+            </TouchableOpacity>
 
-            <View style={styles.filterPillsGroup}>
-              <TouchableOpacity
-                style={[styles.filterPill, modeFilter === 'ALL' && styles.filterPillActive]}
-                onPress={() => {
-                  playTaptic('selection');
-                  setModeFilter('ALL');
-                }}
-              >
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    modeFilter === 'ALL' && styles.filterPillTextActive,
-                  ]}
-                >
-                  All
-                </Text>
-              </TouchableOpacity>
+            {/* UPI Tab */}
+            <TouchableOpacity
+              style={[styles.filterTab, activeFilter === 'UPI' && styles.filterTabUpiActive]}
+              onPress={() => {
+                playTaptic('selection');
+                setActiveFilter('UPI');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.filterTabText, activeFilter === 'UPI' && styles.filterTabTextWhite]}>
+                UPI <Text style={styles.tabCountSub}>{upiCount.toString().padStart(2, '0')}</Text>
+              </Text>
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.filterPill, modeFilter === 'UPI' && styles.filterPillActive]}
-                onPress={() => {
-                  playTaptic('selection');
-                  setModeFilter('UPI');
-                }}
-              >
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    modeFilter === 'UPI' && styles.filterPillTextActive,
-                  ]}
-                >
-                  UPI
-                </Text>
-              </TouchableOpacity>
+            {/* Cash Tab */}
+            <TouchableOpacity
+              style={[styles.filterTab, activeFilter === 'CASH' && styles.filterTabCashActive]}
+              onPress={() => {
+                playTaptic('selection');
+                setActiveFilter('CASH');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.filterTabText, activeFilter === 'CASH' && styles.filterTabTextWhite]}>
+                Cash <Text style={styles.tabCountSub}>{cashCount}</Text>
+              </Text>
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.filterPill, modeFilter === 'CASH' && styles.filterPillActive]}
-                onPress={() => {
-                  playTaptic('selection');
-                  setModeFilter('CASH');
-                }}
-              >
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    modeFilter === 'CASH' && styles.filterPillTextActive,
-                  ]}
-                >
-                  Cash
-                </Text>
-              </TouchableOpacity>
-            </View>
+            {/* Partial Tab */}
+            <TouchableOpacity
+              style={[
+                styles.filterTab,
+                styles.filterTabPartial,
+                activeFilter === 'PARTIAL' && styles.filterTabPartialActive,
+              ]}
+              onPress={() => {
+                playTaptic('selection');
+                setActiveFilter('PARTIAL');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.filterTabText, styles.partialColorText]}>
+                Partial <Text style={styles.tabCountSub}>{partialCount}</Text>
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          {/* Transactions Grouped Card */}
+          {/* ========================================================
+              5. GROUPED TRANSACTION SECTIONS
+              ======================================================== */}
           {filteredPayments.length === 0 ? (
-            <View style={styles.emptyContainer}>
+            <View style={styles.emptyCard}>
               <Receipt size={32} color="#CBD5E1" strokeWidth={1.5} />
-              <Text style={styles.emptyTitle}>No transactions recorded</Text>
-              <Text style={styles.emptySubtitle}>
-                Payments will automatically appear here once recorded.
+              <Text style={styles.emptyTitle}>No payments found</Text>
+              <Text style={styles.emptySub}>
+                Try selecting a different filter or record a new payment.
               </Text>
             </View>
           ) : (
-            <View style={styles.txnsGroupedCard}>
-              {filteredPayments.map((txn, index) => {
-                const isLast = index === filteredPayments.length - 1;
-
-                return (
-                  <View key={txn.id}>
-                    <View style={styles.txnRow}>
-                      {/* Left: Mode Badge */}
-                      <View
-                        style={[
-                          styles.modeIconCircle,
-                          txn.mode === 'UPI' ? styles.upiCircle : styles.cashCircle,
-                        ]}
-                      >
-                        <CheckCircle2
-                          size={16}
-                          color={txn.mode === 'UPI' ? '#0066FF' : '#16A34A'}
-                          strokeWidth={2.5}
-                        />
-                      </View>
-
-                      {/* Middle: Details */}
-                      <View style={styles.txnDetails}>
-                        <Text style={styles.txnMemberName} numberOfLines={1}>
-                          {txn.memberName}
-                        </Text>
-                        <View style={styles.txnMetaRow}>
-                          <Text style={styles.txnDateText}>
-                            {txn.dateStr} • {txn.time}
-                          </Text>
-                          <View style={styles.receiptPill}>
-                            <Text style={styles.receiptPillText}>{txn.receiptNumber}</Text>
-                          </View>
-                        </View>
-                      </View>
-
-                      {/* Right: Amount & Share Receipt */}
-                      <View style={styles.txnRight}>
-                        <Text style={styles.txnAmount}>+{formatRupees(txn.amount)}</Text>
-                        <ScalePressable
-                          style={styles.shareReceiptBtn}
-                          onPress={() => handleShareReceipt(txn)}
-                          haptic="light"
-                        >
-                          <Share2 size={13} color="#0066FF" strokeWidth={2.2} />
-                          <Text style={styles.shareText}>Receipt</Text>
-                        </ScalePressable>
-                      </View>
-                    </View>
-                    {!isLast && <View style={styles.rowDivider} />}
+            <>
+              {/* SECTION: TODAY */}
+              {todayTxns.length > 0 && (
+                <View style={styles.ledgerSection}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={styles.sectionHeaderTitle}>TODAY</Text>
+                    <Text style={styles.sectionHeaderMeta}>
+                      {todayTxns.length} updated • {formatRupees(todaySum)}
+                    </Text>
                   </View>
-                );
-              })}
-            </View>
+
+                  <View style={styles.groupedListCard}>
+                    {todayTxns.map((txn, idx) => {
+                      const isLast = idx === todayTxns.length - 1;
+                      const isPartial = (txn.remainingBalance ?? 0) > 0;
+
+                      return (
+                        <View key={txn.id}>
+                          <ScalePressable
+                            style={styles.txnItemRow}
+                            onPress={() => {
+                              playTaptic('light');
+                              setSelectedTxn(txn);
+                            }}
+                            haptic="none"
+                          >
+                            {/* Illustrated Vector Icon */}
+                            {getTxnIcon(txn, idx)}
+
+                            {/* Center Info */}
+                            <View style={styles.txnCenterInfo}>
+                              <View style={styles.nameBadgeRow}>
+                                <Text style={styles.memberNameText} numberOfLines={1}>
+                                  {txn.memberName}
+                                </Text>
+                                {isPartial ? (
+                                  <View style={styles.partialBadge}>
+                                    <Text style={styles.partialBadgeText}>Partial</Text>
+                                  </View>
+                                ) : (
+                                  <View style={styles.paidBadge}>
+                                    <Text style={styles.paidBadgeText}>• Paid</Text>
+                                  </View>
+                                )}
+                              </View>
+                              <Text style={styles.txnSubtitle} numberOfLines={1}>
+                                {txn.mode === 'UPI' ? 'UPI (GPay)' : 'Cash Desk'} • {txn.time}
+                              </Text>
+                            </View>
+
+                            {/* Right Amount & Chevron */}
+                            <View style={styles.txnRightGroup}>
+                              <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
+                              <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
+                            </View>
+                          </ScalePressable>
+                          {!isLast && <View style={styles.hairlineDivider} />}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+
+              {/* SECTION: YESTERDAY */}
+              {yesterdayTxns.length > 0 && (
+                <View style={styles.ledgerSection}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={styles.sectionHeaderTitle}>YESTERDAY</Text>
+                    <Text style={styles.sectionHeaderMeta}>
+                      {yesterdayTxns.length} updated • {formatRupees(yesterdaySum)}
+                    </Text>
+                  </View>
+
+                  <View style={styles.groupedListCard}>
+                    {yesterdayTxns.map((txn, idx) => {
+                      const isLast = idx === yesterdayTxns.length - 1;
+                      const isPartial = (txn.remainingBalance ?? 0) > 0;
+
+                      return (
+                        <View key={txn.id}>
+                          <ScalePressable
+                            style={styles.txnItemRow}
+                            onPress={() => {
+                              playTaptic('light');
+                              setSelectedTxn(txn);
+                            }}
+                            haptic="none"
+                          >
+                            {/* Illustrated Vector Icon */}
+                            {getTxnIcon(txn, idx)}
+
+                            {/* Center Info */}
+                            <View style={styles.txnCenterInfo}>
+                              <View style={styles.nameBadgeRow}>
+                                <Text style={styles.memberNameText} numberOfLines={1}>
+                                  {txn.memberName}
+                                </Text>
+                                {isPartial ? (
+                                  <View style={styles.partialBadge}>
+                                    <Text style={styles.partialBadgeText}>Partial</Text>
+                                  </View>
+                                ) : (
+                                  <View style={styles.paidBadge}>
+                                    <Text style={styles.paidBadgeText}>• Paid</Text>
+                                  </View>
+                                )}
+                              </View>
+                              <Text style={styles.txnSubtitle} numberOfLines={1}>
+                                {txn.mode === 'UPI' ? 'UPI • 05:45 PM' : 'Cash Desk'} • {txn.time}
+                              </Text>
+                            </View>
+
+                            {/* Right Amount & Chevron */}
+                            <View style={styles.txnRightGroup}>
+                              <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
+                              <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
+                            </View>
+                          </ScalePressable>
+                          {!isLast && <View style={styles.hairlineDivider} />}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+
+              {/* SECTION: EARLIER */}
+              {earlierTxns.length > 0 && (
+                <View style={styles.ledgerSection}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={styles.sectionHeaderTitle}>EARLIER</Text>
+                    <Text style={styles.sectionHeaderMeta}>
+                      {earlierTxns.length} updated • {formatRupees(earlierSum)}
+                    </Text>
+                  </View>
+
+                  <View style={styles.groupedListCard}>
+                    {earlierTxns.map((txn, idx) => {
+                      const isLast = idx === earlierTxns.length - 1;
+
+                      return (
+                        <View key={txn.id}>
+                          <ScalePressable
+                            style={styles.txnItemRow}
+                            onPress={() => {
+                              playTaptic('light');
+                              setSelectedTxn(txn);
+                            }}
+                            haptic="none"
+                          >
+                            {getTxnIcon(txn, idx)}
+
+                            <View style={styles.txnCenterInfo}>
+                              <View style={styles.nameBadgeRow}>
+                                <Text style={styles.memberNameText} numberOfLines={1}>
+                                  {txn.memberName}
+                                </Text>
+                                <View style={styles.pastBadge}>
+                                  <Text style={styles.pastBadgeText}>Cleared</Text>
+                                </View>
+                              </View>
+                              <Text style={styles.txnSubtitle} numberOfLines={1}>
+                                {txn.dateStr} • {txn.mode}
+                              </Text>
+                            </View>
+
+                            <View style={styles.txnRightGroup}>
+                              <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
+                              <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
+                            </View>
+                          </ScalePressable>
+                          {!isLast && <View style={styles.hairlineDivider} />}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+            </>
           )}
-        </ScrollView>
+        </View>
+      </ScrollView>
+
+      {/* ========================================================
+          6. FLOATING BOTTOM ACTION BUTTON: RECORD PAYMENT
+          ======================================================== */}
+      <View style={styles.floatingActionContainer}>
+        <ScalePressable
+          style={styles.floatingActionBtn}
+          onPress={() => {
+            setIsRecordOpen(true);
+          }}
+          haptic="light"
+        >
+          <Receipt size={18} color="#FFFFFF" strokeWidth={2.4} />
+          <Text style={styles.floatingActionText}>Record Payment</Text>
+        </ScalePressable>
       </View>
 
+      {/* ========================================================
+          RECEIPT DETAILS MODAL
+          ======================================================== */}
+      <Modal
+        visible={Boolean(selectedTxn)}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setSelectedTxn(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setSelectedTxn(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleRow}>
+                <Receipt size={18} color="#0066FF" strokeWidth={2.2} />
+                <Text style={styles.modalTitle}>Payment Receipt</Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedTxn(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {selectedTxn && (
+              <View style={styles.receiptContent}>
+                <View style={styles.receiptBanner}>
+                  <Text style={styles.receiptAmountLarge}>{formatRupees(selectedTxn.amount)}</Text>
+                  <Text style={styles.receiptStatusLabel}>Payment Completed</Text>
+                  <Text style={styles.receiptNumberPill}>{selectedTxn.receiptNumber}</Text>
+                </View>
+
+                <View style={styles.receiptDetailsBox}>
+                  <View style={styles.receiptDetailRow}>
+                    <Text style={styles.detailLabel}>Member Name</Text>
+                    <Text style={styles.detailValue}>{selectedTxn.memberName}</Text>
+                  </View>
+                  <View style={styles.detailDivider} />
+                  <View style={styles.receiptDetailRow}>
+                    <Text style={styles.detailLabel}>Payment Mode</Text>
+                    <Text style={styles.detailValue}>{selectedTxn.mode}</Text>
+                  </View>
+                  <View style={styles.detailDivider} />
+                  <View style={styles.receiptDetailRow}>
+                    <Text style={styles.detailLabel}>Date &amp; Time</Text>
+                    <Text style={styles.detailValue}>
+                      {selectedTxn.dateStr} • {selectedTxn.time}
+                    </Text>
+                  </View>
+                  <View style={styles.detailDivider} />
+                  <View style={styles.receiptDetailRow}>
+                    <Text style={styles.detailLabel}>Remaining Due</Text>
+                    <Text style={[styles.detailValue, { color: selectedTxn.remainingBalance ? '#DC2626' : '#16A34A' }]}>
+                      {selectedTxn.remainingBalance ? formatRupees(selectedTxn.remainingBalance) : '₹0 (Cleared)'}
+                    </Text>
+                  </View>
+                </View>
+
+                <ScalePressable
+                  style={styles.whatsAppShareBtn}
+                  onPress={() => {
+                    handleShareReceipt(selectedTxn);
+                    setSelectedTxn(null);
+                  }}
+                  haptic="success"
+                >
+                  <Share2 size={16} color="#FFFFFF" strokeWidth={2.2} />
+                  <Text style={styles.whatsAppShareText}>Share Receipt via WhatsApp</Text>
+                </ScalePressable>
+              </View>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Record Payment Sheet */}
       <RecordPaymentModal
         visible={isRecordOpen}
         onClose={() => setIsRecordOpen(false)}
@@ -344,6 +704,7 @@ export default function PaymentsScreen() {
         }}
       />
 
+      {/* Apple Pay Style Pop Celebration */}
       <SuccessCelebrationModal
         visible={celebration.visible}
         amount={celebration.amount}
@@ -358,136 +719,226 @@ export default function PaymentsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F3F4F8',
+    backgroundColor: '#F8F9FA',
   },
-  screenWrapper: {
-    flex: 1,
+  container: {
     width: '100%',
     maxWidth: 480,
     alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 6,
   },
 
-  /* Top Bar Month Selector */
-  topBarRow: {
+  /* 1. Header Row */
+  headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingBottom: 10,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 6,
   },
-  monthSelector: {
+  headerTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    color: '#0F172A',
+  },
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+  },
+  calendarCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    shadowColor: '#94A3B8',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
+    shadowOpacity: 0.04,
     shadowRadius: 4,
     elevation: 1,
   },
-  arrowBtn: {
-    padding: 4,
-  },
-  monthDisplay: {
-    fontSize: 13.5,
-    fontWeight: '500',
-    color: '#0F172A',
-    paddingHorizontal: 8,
-  },
-  recordRoundBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#007AFF',
+  plusCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#0066FF',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#007AFF',
+    shadowColor: '#0066FF',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
-    shadowRadius: 5,
+    shadowRadius: 6,
     elevation: 2,
+  },
+
+  /* 2. Month Selector Capsule */
+  monthSelectorWrapper: {
+    alignItems: 'center',
+    marginBottom: 14,
+    marginTop: 2,
+  },
+  monthCapsule: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
+    elevation: 1,
+    gap: 8,
+  },
+  monthArrow: {
+    padding: 3,
+  },
+  monthCenterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  calendarIconMini: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    backgroundColor: '#EFF6FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  monthText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#0F172A',
+    letterSpacing: -0.2,
   },
 
   /* Scroll Content */
   scrollContent: {
-    paddingBottom: 96,
+    paddingHorizontal: 16,
+    paddingBottom: 160,
   },
 
-  /* Financial Summary Card */
-  financialCard: {
+  /* 3. Financial Summary Card */
+  summaryCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 24,
     padding: 18,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: 'rgba(241, 245, 249, 0.9)',
-    shadowColor: '#94A3B8',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
+    borderColor: 'rgba(226, 232, 240, 0.8)',
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 14,
     elevation: 2,
   },
-  finTopRow: {
+  metricsTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  finLabel: {
+  metricLabel: {
     fontSize: 10.5,
     fontWeight: '600',
     letterSpacing: 0.6,
     color: '#64748B',
-    marginBottom: 4,
+    marginBottom: 3,
   },
-  amountTrendRow: {
+  amountBadgeRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 8,
+    alignItems: 'center',
+    gap: 6,
   },
-  finAmount: {
+  totalAmountText: {
     fontSize: 26,
-    fontWeight: '600',
-    letterSpacing: -0.4,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     color: '#0F172A',
   },
-  greenPill: {
+  greenTrendBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
     backgroundColor: '#DCFCE7',
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 10,
+    borderRadius: 8,
   },
-  greenPillText: {
-    fontSize: 10.5,
+  greenTrendText: {
+    fontSize: 11,
     fontWeight: '600',
-    color: '#16A34A',
+    color: '#15803D',
   },
   outstandingCol: {
     alignItems: 'flex-end',
   },
-  rosePill: {
-    backgroundColor: '#FDECEB',
-    paddingHorizontal: 8,
+  roseRateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 7,
     paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: 8,
     marginTop: 2,
   },
-  rosePillText: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: '#D93025',
+  roseRateText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#DC2626',
   },
 
-  /* Split Subcards */
+  /* Settlement Ratio Section */
+  settlementSection: {
+    marginBottom: 16,
+  },
+  settlementLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  settlementTitle: {
+    fontSize: 11.5,
+    fontWeight: '400',
+    color: '#64748B',
+  },
+  settlementPercent: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  settlementBarTrack: {
+    width: '100%',
+    height: 6,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 3,
+    flexDirection: 'row',
+    overflow: 'hidden',
+  },
+  settlementBarFillGreen: {
+    height: '100%',
+    backgroundColor: '#10B981',
+    borderRadius: 3,
+  },
+  settlementBarFillRose: {
+    flex: 1,
+    height: '100%',
+    backgroundColor: '#F43F5E',
+    borderRadius: 3,
+  },
+
+  /* Dual Subcards Row */
   subcardsRow: {
     flexDirection: 'row',
     gap: 10,
@@ -496,178 +947,384 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8FAFC',
     borderRadius: 14,
-    padding: 12,
+    padding: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  subCardActiveUpi: {
+  subCardActiveBlue: {
     borderColor: '#0066FF',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#F0F7FF',
   },
-  subCardActiveCash: {
-    borderColor: '#16A34A',
+  subCardActiveGreen: {
+    borderColor: '#10B981',
     backgroundColor: '#F0FDF4',
   },
-  subCardLabel: {
-    fontSize: 12,
+  subCardIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  subCardInfo: {
+    flex: 1,
+  },
+  subCardTitleBlue: {
+    fontSize: 10,
     fontWeight: '600',
-    color: '#64748B',
-    marginBottom: 2,
+    color: '#0066FF',
+    letterSpacing: 0.3,
+  },
+  subCardTitleGray: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#475569',
+    letterSpacing: 0.3,
   },
   subCardAmount: {
-    fontSize: 18,
+    fontSize: 15,
     fontWeight: '700',
     color: '#0F172A',
-    marginBottom: 2,
-  },
-  subCardTxnCount: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#94A3B8',
+    letterSpacing: -0.3,
+    marginTop: 1,
   },
 
-  /* Transactions Section */
-  txnsHeaderRow: {
+  /* 4. Filter Tabs Row */
+  filterTabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  filterTab: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterTabAllActive: {
+    backgroundColor: '#0066FF',
+  },
+  filterTabUpiActive: {
+    backgroundColor: '#0066FF',
+  },
+  filterTabCashActive: {
+    backgroundColor: '#0066FF',
+  },
+  filterTabPartial: {
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+  },
+  filterTabPartialActive: {
+    backgroundColor: '#E11D48',
+    borderColor: '#E11D48',
+  },
+  filterTabText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  filterTabTextWhite: {
+    color: '#FFFFFF',
+  },
+  tabCountSub: {
+    fontSize: 11,
+    fontWeight: '500',
+    opacity: 0.85,
+  },
+  partialColorText: {
+    color: '#E11D48',
+  },
+
+  /* 5. Grouped Ledger */
+  ledgerSection: {
+    marginBottom: 16,
+  },
+  sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
     paddingHorizontal: 2,
   },
-  txnsTitle: {
-    fontSize: 18,
+  sectionHeaderTitle: {
+    fontSize: 11.5,
     fontWeight: '700',
-    letterSpacing: -0.3,
-    color: '#0F172A',
+    letterSpacing: 0.6,
+    color: '#64748B',
   },
-  txnsSubtitle: {
-    fontSize: 12,
-    color: '#8E8E93',
+  sectionHeaderMeta: {
+    fontSize: 11.5,
+    fontWeight: '400',
+    color: '#94A3B8',
   },
-  filterPillsGroup: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  filterPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: '#EAEAEE',
-  },
-  filterPillActive: {
-    backgroundColor: '#007AFF',
-  },
-  filterPillText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#636366',
-  },
-  filterPillTextActive: {
-    color: '#FFFFFF',
-  },
-
-  /* Grouped Transactions Card */
-  txnsGroupedCard: {
+  groupedListCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     overflow: 'hidden',
-    shadowColor: '#94A3B8',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    elevation: 2,
     borderWidth: 1,
-    borderColor: 'rgba(241, 245, 249, 0.9)',
+    borderColor: 'rgba(226, 232, 240, 0.8)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
   },
-  txnRow: {
+  txnItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  rowDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: '#F1F5F9',
-    marginLeft: 62,
-  },
-  modeIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  txnIconSquircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
   },
-  upiCircle: {
-    backgroundColor: '#EFF6FF',
-  },
-  cashCircle: {
-    backgroundColor: '#ECFDF5',
-  },
-  txnDetails: {
+  txnCenterInfo: {
     flex: 1,
     paddingRight: 8,
   },
-  txnMemberName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginBottom: 2,
-  },
-  txnMetaRow: {
+  nameBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    marginBottom: 2,
   },
-  txnDateText: {
-    fontSize: 11,
-    color: '#8E8E93',
-  },
-  receiptPill: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  receiptPillText: {
-    fontSize: 10,
+  memberNameText: {
+    fontSize: 14.5,
     fontWeight: '600',
+    color: '#0F172A',
+    letterSpacing: -0.2,
+  },
+  paidBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  paidBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#15803D',
+  },
+  partialBadge: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  partialBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#DC2626',
+  },
+  pastBadge: {
+    backgroundColor: '#CCFBF1',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  pastBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#0F766E',
+  },
+  txnSubtitle: {
+    fontSize: 12,
+    fontWeight: '400',
     color: '#64748B',
   },
-  txnRight: {
-    alignItems: 'flex-end',
-    gap: 4,
-  },
-  txnAmount: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#16A34A',
-  },
-  shareReceiptBtn: {
+  txnRightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
   },
-  shareText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#0066FF',
+  txnAmountText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+    letterSpacing: -0.3,
+  },
+  hairlineDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#F1F5F9',
+    marginLeft: 62,
   },
 
-  /* Empty state */
-  emptyContainer: {
-    padding: 36,
+  /* Empty State */
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 32,
     alignItems: 'center',
-    gap: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   emptyTitle: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: '#0F172A',
+    marginTop: 8,
+    marginBottom: 4,
   },
-  emptySubtitle: {
-    fontSize: 13,
-    color: '#8E8E93',
+  emptySub: {
+    fontSize: 12.5,
+    color: '#64748B',
     textAlign: 'center',
+  },
+
+  /* 6. Floating Action Button */
+  floatingActionContainer: {
+    position: 'absolute',
+    bottom: 96,
+    left: 16,
+    right: 16,
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  floatingActionBtn: {
+    width: '100%',
+    maxWidth: 440,
+    backgroundColor: '#0066FF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 28,
+    shadowColor: '#0066FF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.32,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  floatingActionText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+
+  /* Receipt Modal */
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 36,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E2E8F0',
+  },
+  modalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  receiptContent: {
+    gap: 16,
+  },
+  receiptBanner: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 18,
+    padding: 16,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  receiptAmountLarge: {
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  receiptStatusLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#16A34A',
+    marginBottom: 8,
+  },
+  receiptNumberPill: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0066FF',
+  },
+  receiptDetailsBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  receiptDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  detailLabel: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: '#64748B',
+  },
+  detailValue: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  detailDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#F1F5F9',
+  },
+  whatsAppShareBtn: {
+    backgroundColor: '#25D366',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: 16,
+    shadowColor: '#25D366',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  whatsAppShareText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '600',
   },
 });
