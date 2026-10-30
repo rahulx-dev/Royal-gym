@@ -145,8 +145,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sheetTitle: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 20,
+    fontWeight: '800',
     color: '#0F172A',
   },
   closeBtn: {
@@ -161,19 +161,19 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   memberName: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 18.5,
+    fontWeight: '800',
     color: '#0F172A',
     marginBottom: 4,
   },
   dueAmount: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     color: '#EF4444',
     marginBottom: 2,
   },
   memberPhone: {
-    fontSize: 13,
+    fontSize: 14,
     color: '#64748B',
   },
   previewBox: {
@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 15,
+    height: 56,
     borderRadius: 16,
     shadowColor: '#10B981',
     shadowOffset: { width: 0, height: 4 },

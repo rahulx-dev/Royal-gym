@@ -8,8 +8,8 @@ import { playTaptic } from '../../utils/haptics';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 22 : 10);
-  const barHeight = 54 + bottomPadding;
+  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 12);
+  const barHeight = 56 + bottomPadding;
 
   return (
     <Tabs
@@ -41,7 +41,7 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => <Home size={22} color={color} strokeWidth={2} />,
+          tabBarIcon: ({ color }) => <Home size={24} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -51,7 +51,7 @@ export default function TabsLayout() {
         name="members"
         options={{
           title: 'Members',
-          tabBarIcon: ({ color }) => <Users size={22} color={color} strokeWidth={2} />,
+          tabBarIcon: ({ color }) => <Users size={24} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -61,7 +61,7 @@ export default function TabsLayout() {
         name="payments"
         options={{
           title: 'Payments',
-          tabBarIcon: ({ color }) => <CreditCard size={22} color={color} strokeWidth={2} />,
+          tabBarIcon: ({ color }) => <CreditCard size={24} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -71,7 +71,7 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color }) => <Settings size={22} color={color} strokeWidth={2} />,
+          tabBarIcon: ({ color }) => <Settings size={24} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
     backgroundColor: Platform.OS === 'ios' ? 'transparent' : 'rgba(255, 255, 255, 0.96)',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(0, 0, 0, 0.08)',
-    paddingTop: 6,
+    paddingTop: 8,
     elevation: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -2 },
@@ -103,11 +103,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   tabBarIcon: {
-    marginBottom: 2,
+    marginBottom: 3,
   },
   tabBarLabel: {
-    fontSize: 11,
-    fontWeight: '500',
+    fontSize: 11.5,
+    fontWeight: '600',
     letterSpacing: -0.2,
   },
 });

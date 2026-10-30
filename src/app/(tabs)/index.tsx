@@ -19,6 +19,7 @@ import {
   TrendingUp,
   User,
   Sparkles,
+  MessageCircle,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
@@ -176,7 +177,7 @@ export default function OverviewScreen() {
                       <View style={styles.dotGreen} />
                       <Text style={styles.collectedTagText}>Collected</Text>
                     </View>
-                    <FloatingCoin theme="green" size={32} />
+                    <FloatingCoin theme="green" size={38} />
                   </View>
 
                   {/* Card Center: Animated Number Ticker */}
@@ -217,7 +218,7 @@ export default function OverviewScreen() {
                       <View style={styles.dotRosePulse} />
                       <Text style={styles.pendingTagText}>Pending Dues</Text>
                     </View>
-                    <FloatingCoin theme="pink" size={32} delay={0.6} />
+                    <FloatingCoin theme="pink" size={38} delay={0.6} />
                   </View>
 
                   {/* Card Center: Animated Number Ticker */}
@@ -296,7 +297,7 @@ export default function OverviewScreen() {
               }}
               haptic="light"
             >
-              <Plus size={16} color="#FFFFFF" strokeWidth={2.4} />
+              <Plus size={18} color="#FFFFFF" strokeWidth={2.6} />
               <Text style={styles.recordActionText}>Record Payment</Text>
             </ScalePressable>
 
@@ -308,7 +309,7 @@ export default function OverviewScreen() {
               }}
               haptic="light"
             >
-              <Plus size={16} color="#0066FF" strokeWidth={2.4} />
+              <Plus size={18} color="#0066FF" strokeWidth={2.6} />
               <Text style={styles.addActionText}>Add Member</Text>
             </ScalePressable>
           </View>
@@ -408,7 +409,7 @@ export default function OverviewScreen() {
                           }}
                           haptic="light"
                         >
-                          <Text style={styles.whatsappIconGlyph}>💬</Text>
+                          <MessageCircle size={17} color="#FFFFFF" strokeWidth={2.4} />
                         </ScalePressable>
                       ) : null}
 
@@ -421,7 +422,7 @@ export default function OverviewScreen() {
                         }}
                         haptic="none"
                       >
-                        <Check size={14} color="#FFFFFF" strokeWidth={2.6} />
+                        <Check size={17} color="#FFFFFF" strokeWidth={2.8} />
                       </ScalePressable>
                     </View>
                   </View>
@@ -535,30 +536,30 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerTitle: {
-    fontSize: 26,
-    fontWeight: '600',
-    letterSpacing: -0.4,
+    fontSize: 34,
+    fontWeight: '800',
+    letterSpacing: -0.6,
     color: '#0F172A',
   },
   locationPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     backgroundColor: '#EEF2F6',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 16,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 18,
   },
   locationText: {
-    fontSize: 11.5,
+    fontSize: 13,
     fontWeight: '500',
     color: '#475569',
-    maxWidth: 120,
+    maxWidth: 130,
   },
   liveDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: '#10B981',
   },
   headerRight: {
@@ -566,12 +567,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   profileCircleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#E5F0FF',
     justifyContent: 'center',
     alignItems: 'center',
+    shadowColor: '#0066FF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 5,
+    elevation: 2,
   },
 
   /* =====================================
@@ -579,9 +585,9 @@ const styles = StyleSheet.create({
      ===================================== */
   overviewCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 26,
-    padding: 18,
-    marginBottom: 16,
+    borderRadius: 28,
+    padding: 20,
+    marginBottom: 18,
     borderWidth: 1,
     borderColor: 'rgba(226, 232, 240, 0.8)',
     shadowColor: '#64748B',
@@ -596,50 +602,50 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 14,
+    marginBottom: 16,
     zIndex: 2,
   },
   monthLabel: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '700',
     letterSpacing: 0.8,
     color: '#64748B',
     textTransform: 'uppercase',
   },
   monthSublabel: {
-    fontSize: 11.5,
+    fontSize: 13,
     fontWeight: '400',
     color: '#94A3B8',
-    marginTop: 1,
+    marginTop: 2,
   },
   settlementGaugePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     backgroundColor: '#F8FAFC',
-    paddingLeft: 10,
+    paddingLeft: 12,
     paddingRight: 4,
-    paddingVertical: 3,
-    borderRadius: 20,
+    paddingVertical: 4,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: 'rgba(226, 232, 240, 0.8)',
   },
   settlementGaugeLabel: {
-    fontSize: 11,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '600',
     color: '#475569',
   },
 
   /* Dual Fintech Cards Row */
   dualCardsRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 16,
+    gap: 12,
+    marginBottom: 18,
     zIndex: 2,
   },
   greenCardWrapper: {
     flex: 1,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: 'rgba(16, 185, 129, 0.25)',
     overflow: 'hidden',
@@ -650,14 +656,14 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   greenCardGradient: {
-    padding: 12,
-    minHeight: 124,
+    padding: 14,
+    minHeight: 136,
     justifyContent: 'space-between',
     position: 'relative',
   },
   pinkCardWrapper: {
     flex: 1,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: 'rgba(244, 63, 94, 0.25)',
     overflow: 'hidden',
@@ -668,8 +674,8 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   pinkCardGradient: {
-    padding: 12,
-    minHeight: 124,
+    padding: 14,
+    minHeight: 136,
     justifyContent: 'space-between',
     position: 'relative',
   },
@@ -697,17 +703,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#F43F5E',
   },
   collectedTagText: {
-    fontSize: 10.5,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '700',
     color: '#065F46',
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
   pendingTagText: {
-    fontSize: 10.5,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '700',
     color: '#9F1239',
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
   cardNumberBox: {
@@ -715,80 +721,80 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   collectedAmountText: {
-    fontSize: 22,
-    fontWeight: '600',
+    fontSize: 25,
+    fontWeight: '700',
     letterSpacing: -0.5,
     color: '#0F172A',
-    lineHeight: 28,
+    lineHeight: 32,
   },
   pendingAmountText: {
-    fontSize: 22,
-    fontWeight: '600',
+    fontSize: 25,
+    fontWeight: '700',
     letterSpacing: -0.5,
     color: '#E11D48',
-    lineHeight: 28,
+    lineHeight: 32,
   },
   trendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     zIndex: 2,
   },
   trendIconBox: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
     backgroundColor: '#DCFCE7',
     justifyContent: 'center',
     alignItems: 'center',
   },
   trendText: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontWeight: '500',
     color: '#15803D',
   },
   pendingMembersRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     zIndex: 2,
   },
   pendingDotSmall: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: '#E11D48',
   },
   pendingMembersText: {
-    fontSize: 10.5,
-    fontWeight: '500',
+    fontSize: 11.5,
+    fontWeight: '600',
     color: '#BE123C',
   },
 
   /* Settlement Progress Section */
   progressSection: {
-    marginBottom: 14,
+    marginBottom: 16,
     zIndex: 2,
   },
   progressLabelRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 7,
   },
   progressTitle: {
-    fontSize: 11.5,
-    fontWeight: '400',
+    fontSize: 12.5,
+    fontWeight: '500',
     color: '#64748B',
   },
   progressPercentText: {
-    fontSize: 11.5,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '700',
     color: '#0F172A',
   },
   progressBarTrack: {
     width: '100%',
-    height: 7,
+    height: 8,
     backgroundColor: '#F1F5F9',
     borderRadius: 4,
     overflow: 'hidden',
@@ -803,8 +809,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 10,
-    paddingTop: 12,
+    gap: 12,
+    paddingTop: 14,
     borderTopWidth: 1,
     borderTopColor: 'rgba(241, 245, 249, 0.9)',
     zIndex: 2,
@@ -812,75 +818,75 @@ const styles = StyleSheet.create({
   breakdownGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
   breakdownDot: {
-    fontSize: 11,
+    fontSize: 12,
     color: '#CBD5E1',
   },
   breakdownItem: {
-    fontSize: 12,
-    fontWeight: '400',
+    fontSize: 13,
+    fontWeight: '500',
     color: '#64748B',
   },
   breakdownBoldPrimary: {
     color: '#0066FF',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   breakdownBold: {
     color: '#1E293B',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   dotGreenSolid: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: '#10B981',
   },
   dotRoseSolid: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: '#F43F5E',
   },
 
   /* Quick Actions */
   quickActionsRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 20,
+    gap: 12,
+    marginBottom: 24,
   },
   recordActionBtn: {
     flex: 1,
+    height: 54,
     backgroundColor: '#0066FF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
+    gap: 8,
     borderRadius: 16,
     shadowColor: '#0066FF',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
     shadowRadius: 8,
     elevation: 3,
   },
   recordActionText: {
     color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '500',
+    fontSize: 16,
+    fontWeight: '700',
     letterSpacing: -0.2,
   },
   addActionBtn: {
     flex: 1,
+    height: 54,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#0066FF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
+    gap: 8,
     borderRadius: 16,
     shadowColor: '#94A3B8',
     shadowOffset: { width: 0, height: 2 },
@@ -890,8 +896,8 @@ const styles = StyleSheet.create({
   },
   addActionText: {
     color: '#0066FF',
-    fontSize: 14,
-    fontWeight: '500',
+    fontSize: 16,
+    fontWeight: '700',
     letterSpacing: -0.2,
   },
 
@@ -1001,8 +1007,8 @@ const styles = StyleSheet.create({
   },
   dueItemCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 12,
+    borderRadius: 22,
+    padding: 16,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -1012,35 +1018,35 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 8,
-    elevation: 1,
+    elevation: 2,
   },
   dueItemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     flex: 1,
   },
   avatarCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: '#E5F0FF',
     justifyContent: 'center',
     alignItems: 'center',
   },
   avatarText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '700',
     color: '#0066FF',
   },
   dueItemDetails: {
     flex: 1,
   },
   dueItemName: {
-    fontSize: 14.5,
-    fontWeight: '500',
+    fontSize: 16.5,
+    fontWeight: '700',
     color: '#0F172A',
-    marginBottom: 2,
+    marginBottom: 3,
     letterSpacing: -0.2,
   },
   dueMetaRow: {
@@ -1049,49 +1055,51 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   dueMetaText: {
-    fontSize: 11.5,
-    fontWeight: '400',
+    fontSize: 13,
+    fontWeight: '500',
     color: '#E11D48',
   },
   dueItemRight: {
     alignItems: 'flex-end',
-    gap: 5,
+    gap: 6,
   },
   dueAmount: {
-    fontSize: 14.5,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     color: '#0F172A',
   },
   actionButtonsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   whatsappRoundBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#25D366',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#25D366',
-    shadowOffset: { width: 0, height: 1 },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 3,
+    elevation: 2,
   },
   whatsappIconGlyph: {
-    fontSize: 12,
+    fontSize: 14,
   },
   markPaidRoundBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#0066FF',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#0066FF',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    elevation: 2,
   },
 });
