@@ -40,7 +40,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Overview',
+          title: 'Home',
           tabBarIcon: ({ color }) => <Home size={22} color={color} strokeWidth={2} />,
         }}
         listeners={{

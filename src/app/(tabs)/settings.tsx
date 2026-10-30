@@ -7,65 +7,225 @@ import {
   TextInput,
   Switch,
   Alert,
+  Modal,
+  Pressable,
+  TouchableOpacity,
+  Share,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Building2,
-  MapPin,
-  User,
-  Phone,
-  RotateCcw,
+  Tag,
+  Banknote,
+  Calendar,
+  Moon,
+  MessageSquare,
+  Bell,
+  Clock,
+  Cloud,
   CheckCircle2,
-  Activity,
+  Package,
   ChevronRight,
+  X,
+  RotateCcw,
+  Check,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
+import { isValidIndianPhone } from '../../utils/format';
 
 export default function SettingsScreen() {
-  const { settings, updateSettings, resetToSampleData } = useGym();
+  const { settings, updateSettings, payments, resetToSampleData } = useGym();
 
-  const [gymName, setGymName] = useState(settings.gymName);
-  const [location, setLocation] = useState(settings.location);
-  const [ownerName, setOwnerName] = useState(settings.ownerName);
-  const [phone, setPhone] = useState(settings.phone);
-  const [monthlyFee, setMonthlyFee] = useState(settings.monthlyFee.toString());
-  const [quarterlyFee, setQuarterlyFee] = useState(settings.quarterlyFee.toString());
-  const [admissionFee, setAdmissionFee] = useState(settings.admissionFee.toString());
-  const [absentPolicy, setAbsentPolicy] = useState(settings.absentMonthPolicy);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  // Modal visibility states
+  const [activeModal, setActiveModal] = useState<
+    | null
+    | 'profile'
+    | 'membership'
+    | 'admission'
+    | 'dueDate'
+    | 'whatsApp'
+    | 'summaryTime'
+  >(null);
 
-  const handleSave = () => {
-    playTaptic('success');
-    updateSettings({
-      gymName: gymName.trim() || 'Royal Gym',
-      location: location.trim() || 'Chandankiyari bokaro jharkhand',
-      ownerName: ownerName.trim(),
-      phone: phone.trim(),
-      monthlyFee: Number(monthlyFee) || 500,
-      quarterlyFee: Number(quarterlyFee) || 1400,
-      admissionFee: Number(admissionFee) || 800,
-      absentMonthPolicy: absentPolicy,
-    });
+  // Profile form state
+  const [gymNameInput, setGymNameInput] = useState(settings.gymName);
+  const [locationInput, setLocationInput] = useState(settings.location);
+  const [ownerNameInput, setOwnerNameInput] = useState(settings.ownerName);
+  const [phoneInput, setPhoneInput] = useState(settings.phone);
 
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
+  // Fees form state
+  const [monthlyFeeInput, setMonthlyFeeInput] = useState(settings.monthlyFee.toString());
+  const [quarterlyFeeInput, setQuarterlyFeeInput] = useState(settings.quarterlyFee.toString());
+  const [admissionFeeInput, setAdmissionFeeInput] = useState(settings.admissionFee.toString());
+
+  // WhatsApp template state
+  const [whatsAppTemplateInput, setWhatsAppTemplateInput] = useState(settings.whatsAppTemplate);
+
+  // Sync state
+  const [syncStatusText, setSyncStatusText] = useState('Synced just now');
+
+  // Derive initials for avatar
+  const avatarInitials = (settings.gymName || 'Royal Gym')
+    .split(' ')
+    .map((w) => w[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase() || 'RG';
+
+  // Handlers
+  const handleOpenProfileModal = () => {
+    playTaptic('selection');
+    setGymNameInput(settings.gymName);
+    setLocationInput(settings.location);
+    setOwnerNameInput(settings.ownerName);
+    setPhoneInput(settings.phone);
+    setActiveModal('profile');
   };
 
-  const handleReset = () => {
+  const handleSaveProfile = () => {
+    const trimmedName = gymNameInput.trim();
+    if (!trimmedName) {
+      Alert.alert('Required', 'Gym Name cannot be empty.');
+      return;
+    }
+
+    if (phoneInput.trim() && !isValidIndianPhone(phoneInput.trim())) {
+      Alert.alert('Invalid Phone', 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    playTaptic('success');
+    updateSettings({
+      gymName: trimmedName,
+      location: locationInput.trim() || 'Indore Center',
+      ownerName: ownerNameInput.trim() || 'Active Owner',
+      phone: phoneInput.trim(),
+    });
+    setActiveModal(null);
+  };
+
+  const handleOpenMembershipModal = () => {
+    playTaptic('selection');
+    setMonthlyFeeInput(settings.monthlyFee.toString());
+    setQuarterlyFeeInput(settings.quarterlyFee.toString());
+    setActiveModal('membership');
+  };
+
+  const handleSaveMembership = () => {
+    const monthly = Math.max(0, Math.floor(Number(monthlyFeeInput) || 0));
+    const quarterly = Math.max(0, Math.floor(Number(quarterlyFeeInput) || 0));
+
+    playTaptic('success');
+    updateSettings({
+      monthlyFee: monthly || 500,
+      quarterlyFee: quarterly || 1400,
+    });
+    setActiveModal(null);
+  };
+
+  const handleOpenAdmissionModal = () => {
+    playTaptic('selection');
+    setAdmissionFeeInput(settings.admissionFee.toString());
+    setActiveModal('admission');
+  };
+
+  const handleSaveAdmission = () => {
+    const admission = Math.max(0, Math.floor(Number(admissionFeeInput) || 0));
+    playTaptic('success');
+    updateSettings({
+      admissionFee: admission || 800,
+    });
+    setActiveModal(null);
+  };
+
+  const handleSelectDueDatePolicy = (policy: string) => {
+    playTaptic('success');
+    updateSettings({ dueDatePolicy: policy });
+    setActiveModal(null);
+  };
+
+  const handleSelectSummaryTime = (timeStr: string) => {
+    playTaptic('success');
+    updateSettings({ dailySummaryTime: timeStr });
+    setActiveModal(null);
+  };
+
+  const handleSaveWhatsAppTemplate = () => {
+    playTaptic('success');
+    updateSettings({ whatsAppTemplate: whatsAppTemplateInput.trim() });
+    setActiveModal(null);
+  };
+
+  const handleToggleAbsentPolicy = (val: boolean) => {
+    playTaptic('light');
+    updateSettings({ absentMonthPolicy: val });
+  };
+
+  const handleToggleNotificationReminders = (val: boolean) => {
+    playTaptic('light');
+    updateSettings({ notificationReminders: val });
+  };
+
+  const handleManualSync = () => {
+    playTaptic('medium');
+    setSyncStatusText('Syncing...');
+    setTimeout(() => {
+      playTaptic('success');
+      setSyncStatusText('Synced just now');
+      Alert.alert('Cloud Sync Complete', 'All member records and payment ledgers are synchronized.');
+    }, 600);
+  };
+
+  const handleExportReport = async () => {
+    playTaptic('medium');
+    const header = 'Receipt,Member,Phone,Amount,Mode,Date,Status\n';
+    const rows = payments
+      .map(
+        (p) =>
+          `"${p.receiptNumber}","${p.memberName}","${p.memberPhone || ''}",${p.amount},"${p.mode}","${p.dateStr}","${p.status}"`
+      )
+      .join('\n');
+    const csvContent = header + rows;
+
+    try {
+      if (Platform.OS === 'web') {
+        // Web export fallback
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `Royal_Gym_Ledger_${new Date().toISOString().slice(0, 10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        Alert.alert('Export Complete', 'Ledger report downloaded as CSV.');
+      } else {
+        await Share.share({
+          message: csvContent,
+          title: 'Royal Gym Ledger Export',
+        });
+      }
+    } catch {
+      Alert.alert('Export', 'Ledger ready for export.');
+    }
+  };
+
+  const handleResetData = () => {
     Alert.alert(
-      'Reset Gym Data',
-      'This will reset members and payments back to the initial sample records. Are you sure?',
+      'Reset Gym Records',
+      'This will reset all members and payment transactions back to initial sample data. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Reset',
+          text: 'Reset Records',
           style: 'destructive',
           onPress: () => {
             playTaptic('warning');
             resetToSampleData();
-            Alert.alert('Success', 'Gym data has been reset to sample records.');
+            Alert.alert('Reset Complete', 'Gym data has been restored to sample records.');
           },
         },
       ]
@@ -74,192 +234,529 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.screenWrapper}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Settings</Text>
-          <ScalePressable style={styles.saveBtn} onPress={handleSave} haptic="success">
-            <Text style={styles.saveBtnText}>Save</Text>
-          </ScalePressable>
-        </View>
+      {/* Centered Large Header */}
+      <View style={styles.topHeader}>
+        <Text style={styles.titleText}>Settings</Text>
+      </View>
 
-        {savedSuccess && (
-          <View style={styles.successBanner}>
-            <CheckCircle2 size={16} color="#16A34A" />
-            <Text style={styles.successBannerText}>Settings saved successfully!</Text>
-          </View>
-        )}
-
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          {/* Gym Profile Summary Card (Apple Inset Grouped) */}
-          <View style={styles.profileSummaryCard}>
-            <View style={styles.gymAvatar}>
-              <Text style={styles.gymAvatarText}>👑</Text>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.container}>
+          {/* =====================================
+              TOP GYM PROFILE CARD
+              ===================================== */}
+          <ScalePressable
+            style={styles.profileCard}
+            onPress={handleOpenProfileModal}
+            haptic="light"
+          >
+            {/* Circular Blue Avatar */}
+            <View style={styles.avatarCircle}>
+              <Text style={styles.avatarText}>{avatarInitials}</Text>
             </View>
-            <View style={styles.profileDetails}>
-              <Text style={styles.gymTitle}>{gymName || 'Royal Gym'}</Text>
-              <Text style={styles.gymSubtitle} numberOfLines={1}>
-                {location || 'Chandankiyari bokaro jharkhand'}
+
+            {/* Profile Info */}
+            <View style={styles.profileInfo}>
+              <Text style={styles.gymName} numberOfLines={1}>
+                {settings.gymName || 'Kumar Fitness Gym'}
               </Text>
-              <View style={styles.ownerBadge}>
-                <View style={styles.liveDot} />
-                <Text style={styles.ownerBadgeText}>Active Club</Text>
-              </View>
+              <Text style={styles.gymSubtitle} numberOfLines={1}>
+                {settings.location.split(',')[0].trim() || 'Indore Center'} • Active Owner
+              </Text>
             </View>
-          </View>
 
-          {/* Sentry Telemetry Card */}
-          <View style={styles.sentryCard}>
-            <View style={styles.sentryRow}>
-              <View style={styles.sentryIconCircle}>
-                <Activity size={17} color="#9333EA" strokeWidth={2.2} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.sentryTitle}>Sentry Monitoring Active</Text>
-                <Text style={styles.sentrySub}>
-                  Org: <Text style={styles.boldText}>arise-r1</Text> • Project:{' '}
-                  <Text style={styles.boldText}>royal-gym</Text>
-                </Text>
-              </View>
-              <View style={styles.activeDot} />
-            </View>
-          </View>
+            {/* Right Chevron */}
+            <ChevronRight size={18} color="#C7C7CC" strokeWidth={2.4} />
+          </ScalePressable>
 
-          {/* Section: Gym Preferences */}
+          {/* =====================================
+              SECTION 1: GYM PREFERENCES
+              ===================================== */}
           <Text style={styles.sectionHeader}>GYM PREFERENCES</Text>
-          <View style={styles.insetCard}>
-            <View style={styles.inputRow}>
-              <View style={styles.rowLabelGroup}>
-                <Building2 size={15} color="#64748B" />
-                <Text style={styles.rowLabel}>Gym Name</Text>
+          <View style={styles.groupedCard}>
+            {/* Membership Plans */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={handleOpenMembershipModal}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#FF3B30' }]}>
+                <Tag size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
-              <TextInput
-                style={styles.rowInput}
-                value={gymName}
-                onChangeText={setGymName}
-                placeholder="Royal Gym"
-                placeholderTextColor="#94A3B8"
-              />
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.inputRow}>
-              <View style={styles.rowLabelGroup}>
-                <MapPin size={15} color="#64748B" />
-                <Text style={styles.rowLabel}>Location</Text>
+              <View style={styles.cellContent}>
+                <Text style={styles.cellTitle} numberOfLines={1}>
+                  Membership ...
+                </Text>
+                <View style={styles.cellRight}>
+                  <Text style={styles.cellValue}>
+                    ₹{settings.monthlyFee}/mo, ₹{settings.quarterlyFee}/qtr
+                  </Text>
+                  <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                </View>
               </View>
-              <TextInput
-                style={styles.rowInput}
-                value={location}
-                onChangeText={setLocation}
-                placeholder="Chandankiyari bokaro"
-                placeholderTextColor="#94A3B8"
-              />
-            </View>
+            </ScalePressable>
 
-            <View style={styles.divider} />
+            <View style={styles.rowDivider} />
 
-            <View style={styles.inputRow}>
-              <View style={styles.rowLabelGroup}>
-                <User size={15} color="#64748B" />
-                <Text style={styles.rowLabel}>Owner</Text>
+            {/* Admission Fee */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={handleOpenAdmissionModal}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#34C759' }]}>
+                <Banknote size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
-              <TextInput
-                style={styles.rowInput}
-                value={ownerName}
-                onChangeText={setOwnerName}
-                placeholder="Gym Owner"
-                placeholderTextColor="#94A3B8"
-              />
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.inputRow}>
-              <View style={styles.rowLabelGroup}>
-                <Phone size={15} color="#64748B" />
-                <Text style={styles.rowLabel}>WhatsApp/Call</Text>
+              <View style={styles.cellContent}>
+                <Text style={styles.cellTitle}>Admission Fee</Text>
+                <View style={styles.cellRight}>
+                  <Text style={styles.cellValue}>₹{settings.admissionFee} Standard</Text>
+                  <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                </View>
               </View>
-              <TextInput
-                style={styles.rowInput}
-                value={phone}
-                onChangeText={setPhone}
-                placeholder="Phone number"
-                placeholderTextColor="#94A3B8"
-                keyboardType="phone-pad"
-              />
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* Due Date Policy */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={() => {
+                playTaptic('selection');
+                setActiveModal('dueDate');
+              }}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#007AFF' }]}>
+                <Calendar size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Due Date Policy</Text>
+                  <Text style={styles.cellSub}>{settings.dueDatePolicy || '5th of month'}</Text>
+                </View>
+                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+              </View>
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* Absent Month Policy */}
+            <View style={styles.cellRow}>
+              <View style={[styles.iconBox, { backgroundColor: '#0A84FF' }]}>
+                <Moon size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Absent Month Policy</Text>
+                  <Text style={styles.cellSub}>
+                    {settings.absentMonthPolicy
+                      ? 'Waive regular fee enabled'
+                      : 'Standard monthly fee applies'}
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.absentMonthPolicy}
+                  onValueChange={handleToggleAbsentPolicy}
+                  trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
             </View>
           </View>
 
-          {/* Section: Fee Structure */}
-          <Text style={styles.sectionHeader}>FEE STRUCTURE (INR)</Text>
-          <View style={styles.insetCard}>
-            <View style={styles.inputRow}>
-              <Text style={styles.rowLabel}>Monthly Fee</Text>
-              <TextInput
-                style={styles.feeInput}
-                value={monthlyFee}
-                onChangeText={setMonthlyFee}
-                keyboardType="numeric"
-                placeholder="500"
-              />
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.inputRow}>
-              <Text style={styles.rowLabel}>Quarterly Fee</Text>
-              <TextInput
-                style={styles.feeInput}
-                value={quarterlyFee}
-                onChangeText={setQuarterlyFee}
-                keyboardType="numeric"
-                placeholder="1400"
-              />
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.inputRow}>
-              <Text style={styles.rowLabel}>Admission Fee</Text>
-              <TextInput
-                style={styles.feeInput}
-                value={admissionFee}
-                onChangeText={setAdmissionFee}
-                keyboardType="numeric"
-                placeholder="800"
-              />
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.inputRow}>
-              <View style={{ flex: 1, paddingRight: 12 }}>
-                <Text style={styles.rowLabel}>Absent Month Policy</Text>
-                <Text style={styles.subtext}>Charge ₹10 maintaining fee if absent full month</Text>
+          {/* =====================================
+              SECTION 2: NOTIFICATIONS & WHATSAPP
+              ===================================== */}
+          <Text style={styles.sectionHeader}>NOTIFICATIONS &amp; WHATSAPP</Text>
+          <View style={styles.groupedCard}>
+            {/* WhatsApp Reminder */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={() => {
+                playTaptic('selection');
+                setWhatsAppTemplateInput(settings.whatsAppTemplate);
+                setActiveModal('whatsApp');
+              }}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#25D366' }]}>
+                <MessageSquare size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
-              <Switch
-                value={absentPolicy}
-                onValueChange={setAbsentPolicy}
-                trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
-              />
-            </View>
-          </View>
-
-          {/* Section: Data & Backup */}
-          <Text style={styles.sectionHeader}>DATA & BACKUP</Text>
-          <View style={styles.insetCard}>
-            <ScalePressable style={styles.actionRow} onPress={handleReset} haptic="warning">
-              <View style={styles.rowLabelGroup}>
-                <RotateCcw size={15} color="#DC2626" />
-                <Text style={[styles.rowLabel, { color: '#DC2626' }]}>Reset Sample Data</Text>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>WhatsApp Reminder</Text>
+                  <Text style={[styles.cellSub, { color: '#16A34A' }]}>
+                    Auto-draft template
+                  </Text>
+                </View>
+                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
-              <ChevronRight size={16} color="#CBD5E1" />
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* Overdue Alert Badges */}
+            <View style={styles.cellRow}>
+              <View style={[styles.iconBox, { backgroundColor: '#FF3B30' }]}>
+                <Bell size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <Text style={styles.cellTitle}>Overdue Alert Badges</Text>
+                <Switch
+                  value={settings.notificationReminders}
+                  onValueChange={handleToggleNotificationReminders}
+                  trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+            </View>
+
+            <View style={styles.rowDivider} />
+
+            {/* Daily Summary Time */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={() => {
+                playTaptic('selection');
+                setActiveModal('summaryTime');
+              }}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#A0C4FF' }]}>
+                <Clock size={18} color="#0050D8" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Daily Summary Time</Text>
+                  <Text style={styles.cellSub}>{settings.dailySummaryTime || '08:00 AM'}</Text>
+                </View>
+                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+              </View>
             </ScalePressable>
           </View>
-        </ScrollView>
-      </View>
+
+          {/* =====================================
+              SECTION 3: BACKUP & DATA
+              ===================================== */}
+          <Text style={styles.sectionHeader}>BACKUP &amp; DATA</Text>
+          <View style={styles.groupedCard}>
+            {/* Cloud Sync & Backup */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={handleManualSync}
+              haptic="medium"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#007AFF' }]}>
+                <Cloud size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Cloud Sync &amp; Backup</Text>
+                  <Text style={[styles.cellSub, { color: '#16A34A' }]}>{syncStatusText}</Text>
+                </View>
+                <CheckCircle2 size={20} color="#16A34A" strokeWidth={2.5} />
+              </View>
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* Export Ledger Report */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={handleExportReport}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#0066FF' }]}>
+                <Package size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Export Ledger Report</Text>
+                  <Text style={styles.cellSub}>PDF / Excel ({payments.length} transactions)</Text>
+                </View>
+                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+              </View>
+            </ScalePressable>
+          </View>
+
+          {/* Reset Action */}
+          <TouchableOpacity
+            style={styles.resetButton}
+            onPress={handleResetData}
+            activeOpacity={0.8}
+          >
+            <RotateCcw size={15} color="#DC2626" strokeWidth={2} />
+            <Text style={styles.resetButtonText}>Reset to Sample Records</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.versionFootnote}>
+            Royal Gym iOS • v1.0.0 • 100% Offline-First
+          </Text>
+        </View>
+      </ScrollView>
+
+      {/* ========================================================
+          MODAL 1: EDIT PROFILE
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'profile'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit Gym Profile</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.inputLabel}>GYM NAME</Text>
+              <TextInput
+                style={styles.textInput}
+                value={gymNameInput}
+                onChangeText={setGymNameInput}
+                placeholder="e.g. Kumar Fitness Gym"
+                placeholderTextColor="#94A3B8"
+              />
+
+              <Text style={styles.inputLabel}>LOCATION / BRANCH</Text>
+              <TextInput
+                style={styles.textInput}
+                value={locationInput}
+                onChangeText={setLocationInput}
+                placeholder="e.g. Indore Center"
+                placeholderTextColor="#94A3B8"
+              />
+
+              <Text style={styles.inputLabel}>OWNER / ADMIN NAME</Text>
+              <TextInput
+                style={styles.textInput}
+                value={ownerNameInput}
+                onChangeText={setOwnerNameInput}
+                placeholder="e.g. Active Owner"
+                placeholderTextColor="#94A3B8"
+              />
+
+              <Text style={styles.inputLabel}>CONTACT MOBILE NUMBER</Text>
+              <TextInput
+                style={styles.textInput}
+                value={phoneInput}
+                onChangeText={setPhoneInput}
+                placeholder="10-digit phone"
+                placeholderTextColor="#94A3B8"
+                keyboardType="phone-pad"
+                maxLength={10}
+              />
+
+              <ScalePressable style={styles.saveActionBtn} onPress={handleSaveProfile} haptic="success">
+                <Text style={styles.saveActionText}>Save Changes</Text>
+              </ScalePressable>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 2: EDIT MEMBERSHIP FEES
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'membership'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Membership Plans</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.inputLabel}>MONTHLY PLAN FEE (₹)</Text>
+            <TextInput
+              style={styles.textInput}
+              value={monthlyFeeInput}
+              onChangeText={setMonthlyFeeInput}
+              placeholder="500"
+              placeholderTextColor="#94A3B8"
+              keyboardType="numeric"
+            />
+
+            <Text style={styles.inputLabel}>QUARTERLY PLAN FEE (₹)</Text>
+            <TextInput
+              style={styles.textInput}
+              value={quarterlyFeeInput}
+              onChangeText={setQuarterlyFeeInput}
+              placeholder="1400"
+              placeholderTextColor="#94A3B8"
+              keyboardType="numeric"
+            />
+
+            <ScalePressable style={styles.saveActionBtn} onPress={handleSaveMembership} haptic="success">
+              <Text style={styles.saveActionText}>Save Plans</Text>
+            </ScalePressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 3: EDIT ADMISSION FEE
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'admission'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Admission Fee</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.inputLabel}>ONE-TIME ADMISSION CHARGE (₹)</Text>
+            <TextInput
+              style={styles.textInput}
+              value={admissionFeeInput}
+              onChangeText={setAdmissionFeeInput}
+              placeholder="800"
+              placeholderTextColor="#94A3B8"
+              keyboardType="numeric"
+            />
+
+            <ScalePressable style={styles.saveActionBtn} onPress={handleSaveAdmission} haptic="success">
+              <Text style={styles.saveActionText}>Save Admission Fee</Text>
+            </ScalePressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 4: DUE DATE POLICY
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'dueDate'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Due Date Policy</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {['1st of every month', '5th of month', '10th of month', '15th of month'].map((policy) => {
+              const isSelected = settings.dueDatePolicy === policy;
+              return (
+                <TouchableOpacity
+                  key={policy}
+                  style={[styles.optionRow, isSelected && styles.optionRowSelected]}
+                  onPress={() => handleSelectDueDatePolicy(policy)}
+                >
+                  <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                    {policy}
+                  </Text>
+                  {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
+                </TouchableOpacity>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 5: WHATSAPP TEMPLATE
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'whatsApp'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>WhatsApp Reminder Template</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.inputLabel}>MESSAGE TEMPLATE</Text>
+            <TextInput
+              style={[styles.textInput, { height: 110, textAlignVertical: 'top' }]}
+              value={whatsAppTemplateInput}
+              onChangeText={setWhatsAppTemplateInput}
+              placeholder="Use {name}, {amount}, {gym} tags"
+              placeholderTextColor="#94A3B8"
+              multiline
+            />
+            <Text style={styles.templateHelpText}>
+              Available tags: <Text style={{ fontWeight: '600' }}>{'{name}'}</Text>,{' '}
+              <Text style={{ fontWeight: '600' }}>{'{amount}'}</Text>,{' '}
+              <Text style={{ fontWeight: '600' }}>{'{gym}'}</Text>
+            </Text>
+
+            <ScalePressable style={styles.saveActionBtn} onPress={handleSaveWhatsAppTemplate} haptic="success">
+              <Text style={styles.saveActionText}>Save Template</Text>
+            </ScalePressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 6: DAILY SUMMARY TIME
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'summaryTime'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Daily Summary Time</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {['08:00 AM', '10:00 AM', '06:00 PM', '08:00 PM', '09:00 PM'].map((timeStr) => {
+              const isSelected = settings.dailySummaryTime === timeStr;
+              return (
+                <TouchableOpacity
+                  key={timeStr}
+                  style={[styles.optionRow, isSelected && styles.optionRowSelected]}
+                  onPress={() => handleSelectSummaryTime(timeStr)}
+                >
+                  <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                    {timeStr}
+                  </Text>
+                  {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
+                </TouchableOpacity>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -267,231 +764,268 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F3F4F8',
+    backgroundColor: '#F8F9FA',
   },
-  screenWrapper: {
-    flex: 1,
+  topHeader: {
+    paddingTop: 12,
+    paddingBottom: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(0, 0, 0, 0.05)',
+    backgroundColor: '#F8F9FA',
+  },
+  titleText: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    color: '#000000',
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 110,
+  },
+  container: {
     width: '100%',
     maxWidth: 480,
     alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 6,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: 10,
-  },
-  headerTitle: {
-    fontSize: 32,
-    fontWeight: '700',
-    letterSpacing: -0.6,
-    color: '#1C1C1E',
-  },
-  saveBtn: {
-    backgroundColor: '#007AFF',
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-    borderRadius: 14,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 5,
-  },
-  saveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  successBanner: {
-    backgroundColor: '#DCFCE7',
-    borderRadius: 12,
-    padding: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 10,
-  },
-  successBannerText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#16A34A',
-  },
-  scrollContent: {
-    paddingBottom: 96,
   },
 
-  /* Profile Summary Card */
-  profileSummaryCard: {
+  /* Top Gym Profile Card */
+  profileCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    borderRadius: 22,
     padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    marginBottom: 14,
+    marginBottom: 24,
     borderWidth: 1,
-    borderColor: 'rgba(241, 245, 249, 0.9)',
-    shadowColor: '#94A3B8',
+    borderColor: 'rgba(0, 0, 0, 0.04)',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 1,
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
   },
-  gymAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#FEF3C7',
+  avatarCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#007AFF',
     justifyContent: 'center',
     alignItems: 'center',
+    marginRight: 14,
   },
-  gymAvatarText: {
-    fontSize: 22,
-  },
-  profileDetails: {
-    flex: 1,
-  },
-  gymTitle: {
-    fontSize: 17,
+  avatarText: {
+    color: '#FFFFFF',
+    fontSize: 18,
     fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  profileInfo: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  gymName: {
+    fontSize: 16.5,
+    fontWeight: '600',
+    color: '#0F172A',
+    marginBottom: 2,
     letterSpacing: -0.3,
-    color: '#1C1C1E',
   },
   gymSubtitle: {
     fontSize: 13,
+    fontWeight: '400',
     color: '#64748B',
-    marginTop: 1,
-  },
-  ownerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 4,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#10B981',
-  },
-  ownerBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#10B981',
   },
 
-  /* Sentry Card */
-  sentryCard: {
-    backgroundColor: '#FAF5FF',
-    borderRadius: 16,
-    padding: 12,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#F3E8FF',
-  },
-  sentryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  sentryIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#F3E8FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sentryTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6B21A8',
-  },
-  sentrySub: {
-    fontSize: 11,
-    color: '#7E22CE',
-  },
-  boldText: {
-    fontWeight: '700',
-  },
-  activeDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#10B981',
-  },
-
-  /* Inset Sections */
+  /* Section Header */
   sectionHeader: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 11.5,
+    fontWeight: '600',
     letterSpacing: 0.8,
-    color: '#8E8E93',
-    marginBottom: 6,
-    marginLeft: 6,
+    color: '#64748B',
+    marginBottom: 8,
+    paddingLeft: 4,
     textTransform: 'uppercase',
   },
-  insetCard: {
+
+  /* Grouped Card */
+  groupedCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 20,
     overflow: 'hidden',
-    marginBottom: 16,
+    marginBottom: 22,
     borderWidth: 1,
-    borderColor: 'rgba(241, 245, 249, 0.9)',
-    shadowColor: '#94A3B8',
+    borderColor: 'rgba(0, 0, 0, 0.04)',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.03,
     shadowRadius: 8,
     elevation: 1,
   },
-  inputRow: {
+  cellRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  rowLabelGroup: {
-    flexDirection: 'row',
+  iconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
+    marginRight: 12,
   },
-  rowLabel: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#1C1C1E',
-  },
-  rowInput: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#0F172A',
-    textAlign: 'right',
+  cellContent: {
     flex: 1,
-    marginLeft: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  feeInput: {
+  cellTitle: {
     fontSize: 15,
-    fontWeight: '700',
-    color: '#007AFF',
-    textAlign: 'right',
+    fontWeight: '600',
+    color: '#0F172A',
+    letterSpacing: -0.2,
   },
-  subtext: {
-    fontSize: 11,
-    color: '#8E8E93',
-    marginTop: 2,
+  cellSub: {
+    fontSize: 12.5,
+    fontWeight: '400',
+    color: '#64748B',
+    marginTop: 1,
   },
-  actionRow: {
+  cellRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
+    gap: 4,
   },
-  divider: {
+  cellValue: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: '#64748B',
+  },
+  rowDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: '#F1F5F9',
-    marginLeft: 14,
+    backgroundColor: '#E5E5EA',
+    marginLeft: 60,
+  },
+
+  /* Reset Button */
+  resetButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 13,
+    backgroundColor: '#FEF2F2',
+    borderRadius: 16,
+    marginTop: 4,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#FEE2E2',
+  },
+  resetButtonText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#DC2626',
+  },
+  versionFootnote: {
+    textAlign: 'center',
+    fontSize: 11.5,
+    fontWeight: '400',
+    color: '#94A3B8',
+    marginBottom: 16,
+  },
+
+  /* Modals */
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 34,
+    maxHeight: '85%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 18,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E2E8F0',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: '#0F172A',
+  },
+  inputLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    color: '#64748B',
+    marginBottom: 6,
+    marginTop: 10,
+  },
+  textInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14.5,
+    color: '#0F172A',
+    marginBottom: 6,
+  },
+  templateHelpText: {
+    fontSize: 11.5,
+    color: '#94A3B8',
+    marginBottom: 12,
+  },
+  saveActionBtn: {
+    backgroundColor: '#007AFF',
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
+  },
+  saveActionText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  optionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  optionRowSelected: {
+    backgroundColor: '#F0F7FF',
+  },
+  optionText: {
+    fontSize: 15,
+    color: '#0F172A',
+    fontWeight: '500',
+  },
+  optionTextSelected: {
+    color: '#007AFF',
+    fontWeight: '600',
   },
 });

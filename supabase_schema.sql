@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS public.members (
   plan_fee NUMERIC NOT NULL DEFAULT 500,
   total_paid NUMERIC NOT NULL DEFAULT 0,
   joined_date TEXT NOT NULL DEFAULT '',
-  admission_fee NUMERIC NOT NULL DEFAULT 300,
+  admission_fee NUMERIC NOT NULL DEFAULT 300 ,
   history JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
