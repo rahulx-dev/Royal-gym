@@ -26,7 +26,7 @@ import {
   X,
   Share2,
 } from 'lucide-react-native';
-import { useGym, parsePaymentDate } from '../../context/GymContext';
+import { useGym, parsePaymentDate, getPaymentDateBucket } from '../../context/GymContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
@@ -122,31 +122,19 @@ export default function PaymentsScreen() {
     });
   }, [monthPayments, activeFilter]);
 
-  // Group by Today, Yesterday, and Earlier
+  // Group dynamically by Today, Yesterday, and Earlier using true transaction calendar dates
   const todayTxns = useMemo(
-    () =>
-      isCurrentMonth
-        ? filteredPayments.filter((p) => p.dateGroup === 'TODAY' || p.dateStr === 'Today')
-        : [],
+    () => (isCurrentMonth ? filteredPayments.filter((p) => getPaymentDateBucket(p) === 'TODAY') : []),
     [filteredPayments, isCurrentMonth]
   );
   const yesterdayTxns = useMemo(
-    () =>
-      isCurrentMonth
-        ? filteredPayments.filter((p) => p.dateGroup === 'YESTERDAY' || p.dateStr === 'Yesterday')
-        : [],
+    () => (isCurrentMonth ? filteredPayments.filter((p) => getPaymentDateBucket(p) === 'YESTERDAY') : []),
     [filteredPayments, isCurrentMonth]
   );
   const earlierTxns = useMemo(
     () =>
       isCurrentMonth
-        ? filteredPayments.filter(
-            (p) =>
-              p.dateGroup !== 'TODAY' &&
-              p.dateGroup !== 'YESTERDAY' &&
-              p.dateStr !== 'Today' &&
-              p.dateStr !== 'Yesterday'
-          )
+        ? filteredPayments.filter((p) => getPaymentDateBucket(p) === 'EARLIER')
         : filteredPayments,
     [filteredPayments, isCurrentMonth]
   );

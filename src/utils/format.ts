@@ -18,6 +18,14 @@ export function toLocalISODate(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+let idCounter = 0;
+export function generateUniqueId(prefix: string): string {
+  idCounter = (idCounter + 1) % 100000;
+  const ts = Date.now();
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${ts}-${idCounter}-${rand}`;
+}
+
 export function formatTime(d: Date = new Date()): string {
   let hours = d.getHours();
   const minutes = d.getMinutes().toString().padStart(2, '0');

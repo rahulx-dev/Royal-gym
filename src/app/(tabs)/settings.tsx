@@ -39,6 +39,7 @@ import { GymPlanConfig } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
 import { setSecureItem, hashPin } from '../../utils/secureStorage';
+import { generateUniqueId } from '../../utils/format';
 
 export default function SettingsScreen() {
   const {
@@ -127,7 +128,7 @@ export default function SettingsScreen() {
 
   const handleAddNewPlan = () => {
     playTaptic('light');
-    const newId = `plan_${Date.now()}`;
+    const newId = generateUniqueId('plan');
     const nextMonths = (editablePlans[editablePlans.length - 1]?.durationMonths || 3) + 3;
     setEditablePlans((prev) => [
       ...prev,

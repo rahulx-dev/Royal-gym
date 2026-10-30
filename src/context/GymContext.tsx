@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Member,
@@ -11,12 +12,14 @@ import {
   PaymentMode,
   GymBackupData,
   DatabaseEnvelope,
+  PaymentStatus,
 } from '../types';
 import {
   formatDate,
   formatTime,
   generateReceiptNumber,
   toLocalISODate,
+  generateUniqueId,
 } from '../utils/format';
 import { migrateToV3, calculateNextDueDate } from '../utils/migrations';
 
@@ -990,6 +993,32 @@ export const parsePaymentDate = (
   return { date: new Date(1970, 0, 1), confidence: 'unknown' };
 };
 
+export const getPaymentDateBucket = (p: PaymentTransaction): 'TODAY' | 'YESTERDAY' | 'EARLIER' => {
+  const parsed = parsePaymentDate(p);
+  if (parsed.confidence === 'unknown') {
+    if (p.dateGroup === 'TODAY' || p.dateStr === 'Today') return 'TODAY';
+    if (p.dateGroup === 'YESTERDAY' || p.dateStr === 'Yesterday') return 'YESTERDAY';
+    return 'EARLIER';
+  }
+  const now = new Date();
+  const txDate = parsed.date;
+
+  const isToday =
+    txDate.getDate() === now.getDate() &&
+    txDate.getMonth() === now.getMonth() &&
+    txDate.getFullYear() === now.getFullYear();
+  if (isToday) return 'TODAY';
+
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const isYesterday =
+    txDate.getDate() === yesterday.getDate() &&
+    txDate.getMonth() === yesterday.getMonth() &&
+    txDate.getFullYear() === yesterday.getFullYear();
+  if (isYesterday) return 'YESTERDAY';
+
+  return 'EARLIER';
+};
+
 export interface BillingAccrualResult {
   updatedMembers: Member[];
   newTransactions: PaymentTransaction[];
@@ -1002,7 +1031,6 @@ export const processRecurringBilling = (
 ): BillingAccrualResult => {
   const now = new Date();
   const todayStr = toLocalISODate(now);
-  const currentPeriod = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
 
   let hasChanges = false;
   const newTxns: PaymentTransaction[] = [];
@@ -1017,102 +1045,125 @@ export const processRecurringBilling = (
     // 3. Skip if nextDueDate is not set or in future
     if (!m.nextDueDate || m.nextDueDate > todayStr) return m;
 
-    // 4. Duplicate billing prevention: check lastBilledPeriod or waivedPeriods
-    if (m.lastBilledPeriod === currentPeriod) return m;
-    if (m.waivedPeriods && m.waivedPeriods.includes(currentPeriod)) return m;
-
-    hasChanges = true;
     const planFee = typeof m.planFee === 'number' && m.planFee > 0 ? m.planFee : 500;
-    const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
+    const durationMonths = m.planDurationMonths || 1;
+    let advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
+    let accumulatedDue = m.dueAmount || 0;
+    let totalPaid = m.totalPaid || 0;
+    let updatedHistory = [...(m.history || [])];
+    let lastBilledPeriod = m.lastBilledPeriod || '';
 
-    let newNextDueDate = calculateNextDueDate(
-      m.nextDueDate,
-      m.planDurationMonths || 1,
-      currentSettings.dueDatePolicy
-    );
-    if (newNextDueDate <= todayStr) {
-      newNextDueDate = calculateNextDueDate(
-        todayStr,
-        m.planDurationMonths || 1,
+    let cursorDueDate = m.nextDueDate;
+    let cycleCount = 0;
+    const MAX_CYCLES = 60; // 5-year sanity bound
+
+    while (cursorDueDate <= todayStr && cycleCount < MAX_CYCLES) {
+      cycleCount++;
+      const targetDate = new Date(cursorDueDate);
+      const cyclePeriod = !isNaN(targetDate.getTime())
+        ? targetDate.toLocaleString('en-US', { month: 'long', year: 'numeric' })
+        : `Period ${cycleCount}`;
+
+      const nextCycleDue = calculateNextDueDate(
+        cursorDueDate,
+        durationMonths,
         currentSettings.dueDatePolicy
       );
+
+      // Check waiver under policy
+      if (m.waivedPeriods && m.waivedPeriods.includes(cyclePeriod)) {
+        cursorDueDate = nextCycleDue;
+        continue;
+      }
+
+      // Check duplicate billing prevention
+      if (lastBilledPeriod === cyclePeriod) {
+        cursorDueDate = nextCycleDue;
+        continue;
+      }
+
+      hasChanges = true;
+
+      if (advance >= planFee) {
+        // Advance credit covers this cycle
+        advance -= planFee;
+        totalPaid += planFee;
+        const receiptNumber = reserveReceiptFn();
+
+        const historyItem: MemberHistoryItem = {
+          id: generateUniqueId('H-ADV'),
+          monthYear: cyclePeriod,
+          date: formatDate(now),
+          status: 'Cleared',
+          details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${planFee})`,
+          amount: planFee,
+          receiptNumber,
+        };
+
+        const autoTxn: PaymentTransaction = {
+          id: generateUniqueId('TXN-ADV'),
+          receiptNumber,
+          memberId: m.id,
+          memberName: m.fullName,
+          memberPhone: m.phone,
+          memberInitials: m.initials,
+          amount: planFee,
+          mode: 'UPI',
+          subMode: 'Advance Credit',
+          dateGroup: 'TODAY',
+          dateStr: 'Today',
+          time: formatTime(now),
+          status: 'Completed',
+          remainingBalance: 0,
+          createdAt: now.toISOString(),
+          dateConfidence: 'exact',
+        };
+        newTxns.push(autoTxn);
+        updatedHistory = [historyItem, ...updatedHistory];
+        lastBilledPeriod = cyclePeriod;
+      } else {
+        // Advance does not cover: fee accrues
+        const effectiveCharge = planFee - advance;
+        accumulatedDue += effectiveCharge;
+
+        const historyItem: MemberHistoryItem = {
+          id: generateUniqueId('H-ACCRUE'),
+          monthYear: cyclePeriod,
+          date: formatDate(now),
+          status: 'Pending',
+          details: `${formatDate(now)} • Plan Fee Accrued for ${cyclePeriod} (₹${planFee}${
+            advance > 0 ? ` - ₹${advance} Advance Applied` : ''
+          })`,
+          amount: planFee,
+        };
+
+        advance = 0;
+        updatedHistory = [historyItem, ...updatedHistory];
+        lastBilledPeriod = cyclePeriod;
+      }
+
+      cursorDueDate = nextCycleDue;
     }
 
-    if (advance >= planFee) {
-      // Advance credit fully covers this renewal cycle
-      const remainingAdvance = advance - planFee;
-      const receiptNumber = reserveReceiptFn();
+    if (!hasChanges) return m;
 
-      const historyItem: MemberHistoryItem = {
-        id: `H-ADV-${Date.now()}-${m.id}`,
-        monthYear: currentPeriod,
-        date: formatDate(now),
-        status: 'Cleared',
-        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${planFee})`,
-        amount: planFee,
-        receiptNumber,
-      };
-
-      const autoTxn: PaymentTransaction = {
-        id: `TXN-ADV-${Date.now()}-${m.id}`,
-        receiptNumber,
-        memberId: m.id,
-        memberName: m.fullName,
-        memberPhone: m.phone,
-        memberInitials: m.initials,
-        amount: planFee,
-        mode: 'UPI',
-        subMode: 'Advance Credit',
-        dateGroup: 'TODAY',
-        dateStr: 'Today',
-        time: formatTime(now),
-        status: 'Completed',
-        remainingBalance: 0,
-        createdAt: now.toISOString(),
-        dateConfidence: 'exact',
-      };
-      newTxns.push(autoTxn);
-
-      return {
-        ...m,
-        dueAmount: 0,
-        advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
-        status: 'PAID' as const,
-        dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
-        totalPaid: m.totalPaid + planFee,
-        lastBilledPeriod: currentPeriod,
-        nextDueDate: newNextDueDate,
-        billingStartDate: todayStr,
-        history: [historyItem, ...(m.history || [])],
-      };
-    } else {
-      // Advance credit does not fully cover: fee accrues
-      const effectiveCharge = planFee - advance;
-      const totalDue = m.dueAmount + effectiveCharge;
-
-      const historyItem: MemberHistoryItem = {
-        id: `H-ACCRUE-${Date.now()}-${m.id}`,
-        monthYear: currentPeriod,
-        date: formatDate(now),
-        status: 'Pending',
-        details: `${formatDate(now)} • Plan Fee Accrued for ${currentPeriod} (₹${planFee}${
-          advance > 0 ? ` - ₹${advance} Advance Applied` : ''
-        })`,
-        amount: planFee,
-      };
-
-      return {
-        ...m,
-        dueAmount: totalDue,
-        advanceCredit: undefined,
-        status: 'PENDING' as const,
-        dueStatusText: `Due ₹${totalDue}`,
-        lastBilledPeriod: currentPeriod,
-        nextDueDate: newNextDueDate,
-        billingStartDate: todayStr,
-        history: [historyItem, ...(m.history || [])],
-      };
-    }
+    return {
+      ...m,
+      dueAmount: accumulatedDue,
+      advanceCredit: advance > 0 ? advance : undefined,
+      status: (accumulatedDue === 0 ? 'PAID' : 'PENDING') as PaymentStatus,
+      dueStatusText:
+        accumulatedDue === 0
+          ? advance > 0
+            ? `Advance: ₹${advance}`
+            : 'Fees Cleared'
+          : `Due ₹${accumulatedDue}`,
+      totalPaid,
+      lastBilledPeriod,
+      nextDueDate: cursorDueDate,
+      billingStartDate: todayStr,
+      history: updatedHistory,
+    };
   });
 
   return {
@@ -1171,6 +1222,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [receiptSeq, setReceiptSeq] = useState(1050);
   const [memberSeq, setMemberSeq] = useState(183);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [isStorageCorrupted, setIsStorageCorrupted] = useState(false);
 
   // Synchronous atomic refs for race-free monotonic reservation
   const receiptSeqRef = useRef(1050);
@@ -1188,7 +1240,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const current = receiptSeqRef.current;
     receiptSeqRef.current = current + 1;
     setReceiptSeq(current + 1);
-    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(current + 1)).catch(() => {});
     return generateReceiptNumber(current, 'RG');
   };
 
@@ -1196,7 +1247,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const current = memberSeqRef.current;
     memberSeqRef.current = current + 1;
     setMemberSeq(current + 1);
-    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(current + 1)).catch(() => {});
     return `M-${current}`;
   };
 
@@ -1226,13 +1276,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let rawSettings = INITIAL_SETTINGS;
         let rawReceiptSeq = 1050;
         let rawMemberSeq = 183;
+        let parseFailed = false;
 
-        if (storedEnvelope) {
+        if (storedEnvelope !== null) {
           try {
             const envelope: DatabaseEnvelope = JSON.parse(storedEnvelope);
-            if (envelope && envelope.version === 3 && Array.isArray(envelope.members)) {
+            if (
+              envelope &&
+              envelope.version === 3 &&
+              Array.isArray(envelope.members) &&
+              Array.isArray(envelope.payments)
+            ) {
               rawMembers = envelope.members;
-              rawPayments = Array.isArray(envelope.payments) ? envelope.payments : [];
+              rawPayments = envelope.payments;
               if (envelope.settings && envelope.settings.gymName) {
                 rawSettings = { ...INITIAL_SETTINGS, ...envelope.settings };
               }
@@ -1242,34 +1298,78 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               if (typeof envelope.memberSeq === 'number' && envelope.memberSeq > 0) {
                 rawMemberSeq = envelope.memberSeq;
               }
+            } else {
+              parseFailed = true;
             }
           } catch (err) {
-            console.warn('Failed to parse database envelope:', err);
+            parseFailed = true;
+            console.error('Failed to parse database envelope JSON:', err);
           }
-        } else {
-          // Legacy migration
+        }
+
+        // If envelope parsing failed, attempt legacy fallback recovery
+        if (parseFailed) {
+          let legacyRecovered = false;
           if (storedMembers) {
-            const parsed = JSON.parse(storedMembers);
-            if (Array.isArray(parsed)) {
-              rawMembers = parsed;
-            }
+            try {
+              const parsed = JSON.parse(storedMembers);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                rawMembers = parsed;
+                legacyRecovered = true;
+              }
+            } catch {}
           }
           if (storedPayments) {
-            const parsedP = JSON.parse(storedPayments);
-            if (Array.isArray(parsedP)) {
-              rawPayments = parsedP;
-            }
+            try {
+              const parsedP = JSON.parse(storedPayments);
+              if (Array.isArray(parsedP)) rawPayments = parsedP;
+            } catch {}
           }
           if (storedSettings) {
-            const parsed = JSON.parse(storedSettings);
-            rawSettings = {
-              ...INITIAL_SETTINGS,
-              ...parsed,
-              plans:
-                parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
-                  ? parsed.plans
-                  : DEFAULT_PLANS,
-            };
+            try {
+              const parsedS = JSON.parse(storedSettings);
+              if (parsedS && parsedS.gymName) rawSettings = { ...INITIAL_SETTINGS, ...parsedS };
+            } catch {}
+          }
+
+          if (!legacyRecovered) {
+            // Unrecoverable raw data: stash it so it is never lost, and prevent overwriting
+            const corruptedBackupKey = `@royal_gym_corrupt_stash_${Date.now()}`;
+            if (storedEnvelope) {
+              await AsyncStorage.setItem(corruptedBackupKey, storedEnvelope).catch(() => {});
+            }
+            if (isMounted) setIsStorageCorrupted(true);
+            Alert.alert(
+              'Database Warning',
+              'An issue occurred reading local database. A secure snapshot was preserved. Please restore from your latest backup in Settings.'
+            );
+          }
+        } else if (storedEnvelope === null) {
+          // Fresh install or migration from legacy keys
+          if (storedMembers) {
+            try {
+              const parsed = JSON.parse(storedMembers);
+              if (Array.isArray(parsed)) rawMembers = parsed;
+            } catch {}
+          }
+          if (storedPayments) {
+            try {
+              const parsedP = JSON.parse(storedPayments);
+              if (Array.isArray(parsedP)) rawPayments = parsedP;
+            } catch {}
+          }
+          if (storedSettings) {
+            try {
+              const parsed = JSON.parse(storedSettings);
+              rawSettings = {
+                ...INITIAL_SETTINGS,
+                ...parsed,
+                plans:
+                  parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
+                    ? parsed.plans
+                    : DEFAULT_PLANS,
+              };
+            } catch {}
           }
           if (storedReceiptSeq) {
             const num = parseInt(storedReceiptSeq, 10);
@@ -1335,17 +1435,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPayments(finalPayments);
         setSettings(rawSettings);
 
-        // Commit single atomic envelope to persistent storage
-        const initialEnvelope: DatabaseEnvelope = {
-          version: 3,
-          timestamp: new Date().toISOString(),
-          settings: rawSettings,
-          members: updatedMembers,
-          payments: finalPayments,
-          receiptSeq: receiptSeqRef.current,
-          memberSeq: safeMemberSeq,
-        };
-        await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(initialEnvelope));
+        // Commit single authoritative atomic envelope to persistent storage (only if not unrecoverably corrupt)
+        if (!parseFailed) {
+          const initialEnvelope: DatabaseEnvelope = {
+            version: 3,
+            timestamp: new Date().toISOString(),
+            settings: rawSettings,
+            members: updatedMembers,
+            payments: finalPayments,
+            receiptSeq: receiptSeqRef.current,
+            memberSeq: safeMemberSeq,
+          };
+          await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(initialEnvelope));
+        }
       } catch (err) {
         console.warn('AsyncStorage load failed:', err);
       } finally {
@@ -1359,9 +1461,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Synchronize unified atomic envelope & legacy keys whenever state updates
+  // Synchronize unified atomic envelope whenever state updates (guarded against corruption overwrite)
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || isStorageCorrupted) return;
     const envelope: DatabaseEnvelope = {
       version: 3,
       timestamp: new Date().toISOString(),
@@ -1371,13 +1473,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       receiptSeq: receiptSeqRef.current,
       memberSeq: memberSeqRef.current,
     };
-    AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(members)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(payments)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(receiptSeqRef.current)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(memberSeqRef.current)).catch(() => {});
-  }, [members, payments, settings, isHydrated]);
+    AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch((err) => {
+      console.error('Failed to sync database envelope to storage:', err);
+    });
+  }, [members, payments, settings, isHydrated, isStorageCorrupted]);
 
   // Synchronized Members with Due Policy and Absent Month Status
   const computedMembers = useMemo(() => {
@@ -1473,7 +1572,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const historyItem = {
-      id: `H-${Date.now()}`,
+      id: generateUniqueId('H'),
       monthYear: now.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
       date: formatDate(now),
       status: 'Cleared' as const,
@@ -1501,7 +1600,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const newTxn: PaymentTransaction = {
-      id: `TXN-${Date.now()}`,
+      id: generateUniqueId('TXN'),
       receiptNumber,
       memberId: member.id,
       memberName: member.fullName,
@@ -1581,7 +1680,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const historyItem = {
-      id: `H-${Date.now()}`,
+      id: generateUniqueId('H'),
       monthYear: now.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
       date: formatDate(now),
       status: remainingDue === 0 ? ('Cleared' as const) : ('Partial' as const),
@@ -1619,7 +1718,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const newTxn: PaymentTransaction = {
-      id: `TXN-${Date.now()}`,
+      id: generateUniqueId('TXN'),
       receiptNumber,
       memberId: member.id,
       memberName: member.fullName,
@@ -1736,7 +1835,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         initialPaid > 0
           ? [
               {
-                id: `H-${Date.now()}`,
+                id: generateUniqueId('H'),
                 monthYear: 'Initial Admission',
                 date: finalJoinDate,
                 status: dueAmount === 0 ? 'Cleared' : 'Partial',
@@ -1753,7 +1852,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const receiptNumber = reserveReceiptNumber();
       const now = new Date();
       const newTxn: PaymentTransaction = {
-        id: `TXN-${Date.now()}`,
+        id: generateUniqueId('TXN'),
         receiptNumber,
         memberId: id,
         memberName: name,
@@ -1847,7 +1946,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const waivedAmount = member.dueAmount;
     const historyItem: MemberHistoryItem = {
-      id: `H-${Date.now()}`,
+      id: generateUniqueId('H'),
       monthYear: currentPeriod,
       date: formatDate(now),
       status: 'Waived',
@@ -1990,18 +2089,39 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ) {
         throw new Error(`Member ${m.fullName} has invalid advance credit value.`);
       }
+      if (typeof m.planFee !== 'number' || isNaN(m.planFee) || m.planFee < 0) {
+        throw new Error(`Member ${m.fullName} has invalid plan fee.`);
+      }
+      if (typeof m.admissionFee !== 'number' || isNaN(m.admissionFee) || m.admissionFee < 0) {
+        throw new Error(`Member ${m.fullName} has invalid admission fee.`);
+      }
+      if (!Array.isArray(m.history)) {
+        throw new Error(`Member ${m.fullName} history must be an array.`);
+      }
+      for (const h of m.history) {
+        if (
+          !h ||
+          typeof h !== 'object' ||
+          typeof h.id !== 'string' ||
+          typeof h.amount !== 'number' ||
+          isNaN(h.amount) ||
+          h.amount < 0
+        ) {
+          throw new Error(`Member ${m.fullName} contains an invalid history record.`);
+        }
+      }
 
       normalizedMembers.push({
         ...m,
         phone: typeof m.phone === 'string' ? m.phone.trim() : '',
         initials: m.initials || m.fullName.slice(0, 2).toUpperCase(),
         plan: m.plan || '1 Month Plan',
-        planFee: typeof m.planFee === 'number' && m.planFee >= 0 ? m.planFee : 500,
-        admissionFee: typeof m.admissionFee === 'number' && m.admissionFee >= 0 ? m.admissionFee : 800,
+        planFee: m.planFee,
+        admissionFee: m.admissionFee,
         admissionStatus: m.admissionStatus || 'Paid',
         status: m.dueAmount === 0 ? 'PAID' : 'PENDING',
         dueStatusText: m.dueStatusText || (m.dueAmount === 0 ? 'Fees Cleared' : `Due ₹${m.dueAmount}`),
-        history: Array.isArray(m.history) ? m.history : [],
+        history: m.history,
         isArchived: Boolean(m.isArchived),
         isAbsent: Boolean(m.isAbsent),
         waivedPeriods: Array.isArray(m.waivedPeriods) ? m.waivedPeriods : [],
