@@ -32,33 +32,39 @@ export const hashPin = (pin: string): string => {
 
 export const setSecureItem = async (key: string, value: string): Promise<void> => {
   const fullKey = `${STORAGE_PREFIX}${key}`;
-  const secureAvailable = await isSecureStoreAvailable();
-  if (secureAvailable) {
+  if (Platform.OS !== 'web') {
+    const secureAvailable = await isSecureStoreAvailable();
+    if (!secureAvailable) {
+      throw new Error('Hardware SecureStore is unavailable on this device.');
+    }
     await SecureStore.setItemAsync(fullKey, value);
-  } else {
-    await AsyncStorage.setItem(fullKey, value);
+    return;
   }
+  // Web fallback only
+  await AsyncStorage.setItem(fullKey, value);
 };
 
 export const getSecureItem = async (key: string): Promise<string | null> => {
   const fullKey = `${STORAGE_PREFIX}${key}`;
-  const secureAvailable = await isSecureStoreAvailable();
-  if (secureAvailable) {
-    const val = await SecureStore.getItemAsync(fullKey);
-    if (val !== null) return val;
+  if (Platform.OS !== 'web') {
+    const secureAvailable = await isSecureStoreAvailable();
+    if (!secureAvailable) {
+      return null;
+    }
+    return await SecureStore.getItemAsync(fullKey);
   }
+  // Web fallback only
   return await AsyncStorage.getItem(fullKey);
 };
 
 export const deleteSecureItem = async (key: string): Promise<void> => {
   const fullKey = `${STORAGE_PREFIX}${key}`;
-  const secureAvailable = await isSecureStoreAvailable();
-  if (secureAvailable) {
-    try {
-      await SecureStore.deleteItemAsync(fullKey);
-    } catch {
-      // Ignore fallback deletion error
+  if (Platform.OS !== 'web') {
+    const secureAvailable = await isSecureStoreAvailable();
+    if (secureAvailable) {
+      await SecureStore.deleteItemAsync(fullKey).catch(() => {});
     }
+    return;
   }
   await AsyncStorage.removeItem(fullKey);
 };

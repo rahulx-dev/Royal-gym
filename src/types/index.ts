@@ -5,7 +5,7 @@ export interface MemberHistoryItem {
   id: string;
   monthYear: string;
   date: string;
-  status: 'Cleared' | 'Partial' | 'Waived';
+  status: 'Cleared' | 'Partial' | 'Waived' | 'Pending';
   details: string;
   amount: number;
   receiptNumber?: string;
@@ -119,6 +119,16 @@ export interface GymBackupData {
   app: 'RoyalGym';
   version: string;
   exportedAt: string;
+  settings: GymSettings;
+  members: Member[];
+  payments: PaymentTransaction[];
+  receiptSeq: number;
+  memberSeq: number;
+}
+
+export interface DatabaseEnvelope {
+  version: 3;
+  timestamp: string;
   settings: GymSettings;
   members: Member[];
   payments: PaymentTransaction[];

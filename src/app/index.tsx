@@ -183,10 +183,21 @@ export default function Index() {
 
     if (nextPin.length === 4) {
       const storedHash = await getSecureItem('owner_pin_hash');
+      if (!storedHash) {
+        // Missing PIN hash: do not allow default 1234 bypass
+        playTaptic('warning');
+        setHasError(true);
+        Alert.alert(
+          'Security Error',
+          'Owner PIN hash is not initialized or missing. Please setup your profile.',
+          [{ text: 'Setup Profile', onPress: () => setScreenMode('setup') }]
+        );
+        setEnteredPin('');
+        return;
+      }
+
       const enteredHash = hashPin(nextPin);
-      // Cryptographic hash validation only: no plaintext fallback in memory or storage
-      const targetHash = storedHash || hashPin('1234');
-      const isValid = enteredHash === targetHash;
+      const isValid = enteredHash === storedHash;
 
       if (isValid) {
         await resetFailedAttempts();

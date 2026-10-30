@@ -82,11 +82,18 @@ export const migrateToV3 = (raw: {
       }
     }
 
+    const currentPeriodStr = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    const lastBilledPeriod =
+      m.lastBilledPeriod ||
+      (m.history && m.history.length > 0 && m.history[0].monthYear ? m.history[0].monthYear : currentPeriodStr);
+
     return {
       ...m,
       billingStartDate,
       nextDueDate,
       planDurationMonths: durationMonths,
+      lastBilledPeriod,
+      pausedDueAmount: typeof m.pausedDueAmount === 'number' ? m.pausedDueAmount : undefined,
       isAbsent: Boolean(m.isAbsent),
       waivedPeriods: Array.isArray(m.waivedPeriods) ? m.waivedPeriods : [],
       advanceCredit: typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : undefined,

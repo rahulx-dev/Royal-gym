@@ -10,6 +10,7 @@ import {
   PaymentReceipt,
   PaymentMode,
   GymBackupData,
+  DatabaseEnvelope,
 } from '../types';
 import {
   formatDate,
@@ -19,6 +20,7 @@ import {
 } from '../utils/format';
 import { migrateToV3, calculateNextDueDate } from '../utils/migrations';
 
+const STORAGE_KEY_DATABASE_V3 = '@royal_gym_database_v3';
 const STORAGE_KEY_MEMBERS = '@royal_gym_members_v2';
 const STORAGE_KEY_PAYMENTS = '@royal_gym_payments_v2';
 const STORAGE_KEY_SETTINGS = '@royal_gym_settings_v2';
@@ -988,6 +990,137 @@ export const parsePaymentDate = (
   return { date: new Date(1970, 0, 1), confidence: 'unknown' };
 };
 
+export interface BillingAccrualResult {
+  updatedMembers: Member[];
+  newTransactions: PaymentTransaction[];
+}
+
+export const processRecurringBilling = (
+  currentMembers: Member[],
+  currentSettings: GymSettings,
+  reserveReceiptFn: () => string
+): BillingAccrualResult => {
+  const now = new Date();
+  const todayStr = toLocalISODate(now);
+  const currentPeriod = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+
+  let hasChanges = false;
+  const newTxns: PaymentTransaction[] = [];
+
+  const updatedMembers = currentMembers.map((m) => {
+    // 1. Skip archived members
+    if (m.isArchived) return m;
+
+    // 2. Skip absent members if absent month policy is active
+    if (currentSettings.absentMonthPolicy && m.isAbsent) return m;
+
+    // 3. Skip if nextDueDate is not set or in future
+    if (!m.nextDueDate || m.nextDueDate > todayStr) return m;
+
+    // 4. Duplicate billing prevention: check lastBilledPeriod or waivedPeriods
+    if (m.lastBilledPeriod === currentPeriod) return m;
+    if (m.waivedPeriods && m.waivedPeriods.includes(currentPeriod)) return m;
+
+    hasChanges = true;
+    const planFee = typeof m.planFee === 'number' && m.planFee > 0 ? m.planFee : 500;
+    const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
+
+    let newNextDueDate = calculateNextDueDate(
+      m.nextDueDate,
+      m.planDurationMonths || 1,
+      currentSettings.dueDatePolicy
+    );
+    if (newNextDueDate <= todayStr) {
+      newNextDueDate = calculateNextDueDate(
+        todayStr,
+        m.planDurationMonths || 1,
+        currentSettings.dueDatePolicy
+      );
+    }
+
+    if (advance >= planFee) {
+      // Advance credit fully covers this renewal cycle
+      const remainingAdvance = advance - planFee;
+      const receiptNumber = reserveReceiptFn();
+
+      const historyItem: MemberHistoryItem = {
+        id: `H-ADV-${Date.now()}-${m.id}`,
+        monthYear: currentPeriod,
+        date: formatDate(now),
+        status: 'Cleared',
+        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${planFee})`,
+        amount: planFee,
+        receiptNumber,
+      };
+
+      const autoTxn: PaymentTransaction = {
+        id: `TXN-ADV-${Date.now()}-${m.id}`,
+        receiptNumber,
+        memberId: m.id,
+        memberName: m.fullName,
+        memberPhone: m.phone,
+        memberInitials: m.initials,
+        amount: planFee,
+        mode: 'UPI',
+        subMode: 'Advance Credit',
+        dateGroup: 'TODAY',
+        dateStr: 'Today',
+        time: formatTime(now),
+        status: 'Completed',
+        remainingBalance: 0,
+        createdAt: now.toISOString(),
+        dateConfidence: 'exact',
+      };
+      newTxns.push(autoTxn);
+
+      return {
+        ...m,
+        dueAmount: 0,
+        advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
+        status: 'PAID' as const,
+        dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
+        totalPaid: m.totalPaid + planFee,
+        lastBilledPeriod: currentPeriod,
+        nextDueDate: newNextDueDate,
+        billingStartDate: todayStr,
+        history: [historyItem, ...(m.history || [])],
+      };
+    } else {
+      // Advance credit does not fully cover: fee accrues
+      const effectiveCharge = planFee - advance;
+      const totalDue = m.dueAmount + effectiveCharge;
+
+      const historyItem: MemberHistoryItem = {
+        id: `H-ACCRUE-${Date.now()}-${m.id}`,
+        monthYear: currentPeriod,
+        date: formatDate(now),
+        status: 'Pending',
+        details: `${formatDate(now)} • Plan Fee Accrued for ${currentPeriod} (₹${planFee}${
+          advance > 0 ? ` - ₹${advance} Advance Applied` : ''
+        })`,
+        amount: planFee,
+      };
+
+      return {
+        ...m,
+        dueAmount: totalDue,
+        advanceCredit: undefined,
+        status: 'PENDING' as const,
+        dueStatusText: `Due ₹${totalDue}`,
+        lastBilledPeriod: currentPeriod,
+        nextDueDate: newNextDueDate,
+        billingStartDate: todayStr,
+        history: [historyItem, ...(m.history || [])],
+      };
+    }
+  });
+
+  return {
+    updatedMembers: hasChanges ? updatedMembers : currentMembers,
+    newTransactions: newTxns,
+  };
+};
+
 interface GymContextType {
   members: Member[];
   payments: PaymentTransaction[];
@@ -1073,12 +1206,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (async () => {
       try {
         const [
+          storedEnvelope,
           storedMembers,
           storedPayments,
           storedSettings,
           storedReceiptSeq,
           storedMemberSeq,
         ] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY_DATABASE_V3),
           AsyncStorage.getItem(STORAGE_KEY_MEMBERS),
           AsyncStorage.getItem(STORAGE_KEY_PAYMENTS),
           AsyncStorage.getItem(STORAGE_KEY_SETTINGS),
@@ -1089,29 +1224,61 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let rawMembers = INITIAL_MEMBERS;
         let rawPayments = INITIAL_PAYMENTS;
         let rawSettings = INITIAL_SETTINGS;
+        let rawReceiptSeq = 1050;
+        let rawMemberSeq = 183;
 
-        if (storedMembers) {
-          const parsed = JSON.parse(storedMembers);
-          if (Array.isArray(parsed)) {
-            rawMembers = parsed;
+        if (storedEnvelope) {
+          try {
+            const envelope: DatabaseEnvelope = JSON.parse(storedEnvelope);
+            if (envelope && envelope.version === 3 && Array.isArray(envelope.members)) {
+              rawMembers = envelope.members;
+              rawPayments = Array.isArray(envelope.payments) ? envelope.payments : [];
+              if (envelope.settings && envelope.settings.gymName) {
+                rawSettings = { ...INITIAL_SETTINGS, ...envelope.settings };
+              }
+              if (typeof envelope.receiptSeq === 'number' && envelope.receiptSeq > 0) {
+                rawReceiptSeq = envelope.receiptSeq;
+              }
+              if (typeof envelope.memberSeq === 'number' && envelope.memberSeq > 0) {
+                rawMemberSeq = envelope.memberSeq;
+              }
+            }
+          } catch (err) {
+            console.warn('Failed to parse database envelope:', err);
           }
-        }
-        if (storedPayments) {
-          const parsedP = JSON.parse(storedPayments);
-          if (Array.isArray(parsedP)) {
-            rawPayments = parsedP;
+        } else {
+          // Legacy migration
+          if (storedMembers) {
+            const parsed = JSON.parse(storedMembers);
+            if (Array.isArray(parsed)) {
+              rawMembers = parsed;
+            }
           }
-        }
-        if (storedSettings) {
-          const parsed = JSON.parse(storedSettings);
-          rawSettings = {
-            ...INITIAL_SETTINGS,
-            ...parsed,
-            plans:
-              parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
-                ? parsed.plans
-                : DEFAULT_PLANS,
-          };
+          if (storedPayments) {
+            const parsedP = JSON.parse(storedPayments);
+            if (Array.isArray(parsedP)) {
+              rawPayments = parsedP;
+            }
+          }
+          if (storedSettings) {
+            const parsed = JSON.parse(storedSettings);
+            rawSettings = {
+              ...INITIAL_SETTINGS,
+              ...parsed,
+              plans:
+                parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
+                  ? parsed.plans
+                  : DEFAULT_PLANS,
+            };
+          }
+          if (storedReceiptSeq) {
+            const num = parseInt(storedReceiptSeq, 10);
+            if (!isNaN(num) && num > 0) rawReceiptSeq = num;
+          }
+          if (storedMemberSeq) {
+            const num = parseInt(storedMemberSeq, 10);
+            if (!isNaN(num) && num > 0) rawMemberSeq = num;
+          }
         }
 
         // Run safe versioned migration
@@ -1121,23 +1288,64 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           settings: rawSettings,
         });
 
-        setMembers(migrated.members);
-        setPayments(migrated.payments);
+        // Strict Sequence Reconciliation: scan actual records to guarantee zero ID/receipt collision
+        let maxExistingReceipt = 0;
+        for (const p of migrated.payments) {
+          const match = p.receiptNumber.match(/\d+$/);
+          if (match) {
+            const num = parseInt(match[0], 10);
+            if (!isNaN(num) && num > maxExistingReceipt) maxExistingReceipt = num;
+          }
+        }
+
+        let maxExistingMember = 0;
+        for (const m of migrated.members) {
+          const match = m.id.match(/\d+$/);
+          if (match) {
+            const num = parseInt(match[0], 10);
+            if (!isNaN(num) && num > maxExistingMember) maxExistingMember = num;
+          }
+        }
+
+        const safeReceiptSeq = Math.max(rawReceiptSeq, maxExistingReceipt + 1, 1050);
+        const safeMemberSeq = Math.max(rawMemberSeq, maxExistingMember + 1, 183);
+
+        receiptSeqRef.current = safeReceiptSeq;
+        setReceiptSeq(safeReceiptSeq);
+        memberSeqRef.current = safeMemberSeq;
+        setMemberSeq(safeMemberSeq);
+
+        // Process automatic recurring billing cycles (advance credit coverage or fee accrual)
+        const { updatedMembers, newTransactions } = processRecurringBilling(
+          migrated.members,
+          rawSettings,
+          () => {
+            const cur = receiptSeqRef.current;
+            receiptSeqRef.current = cur + 1;
+            setReceiptSeq(cur + 1);
+            return generateReceiptNumber(cur, 'RG');
+          }
+        );
+
+        const finalPayments = newTransactions.length > 0
+          ? [...newTransactions, ...migrated.payments]
+          : migrated.payments;
+
+        setMembers(updatedMembers);
+        setPayments(finalPayments);
         setSettings(rawSettings);
-        if (storedReceiptSeq) {
-          const num = parseInt(storedReceiptSeq, 10);
-          if (!isNaN(num) && num > 0) {
-            setReceiptSeq(num);
-            receiptSeqRef.current = num;
-          }
-        }
-        if (storedMemberSeq) {
-          const num = parseInt(storedMemberSeq, 10);
-          if (!isNaN(num) && num > 0) {
-            setMemberSeq(num);
-            memberSeqRef.current = num;
-          }
-        }
+
+        // Commit single atomic envelope to persistent storage
+        const initialEnvelope: DatabaseEnvelope = {
+          version: 3,
+          timestamp: new Date().toISOString(),
+          settings: rawSettings,
+          members: updatedMembers,
+          payments: finalPayments,
+          receiptSeq: receiptSeqRef.current,
+          memberSeq: safeMemberSeq,
+        };
+        await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(initialEnvelope));
       } catch (err) {
         console.warn('AsyncStorage load failed:', err);
       } finally {
@@ -1151,21 +1359,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Sync to AsyncStorage on state change (only after hydrated)
+  // Synchronize unified atomic envelope & legacy keys whenever state updates
   useEffect(() => {
     if (!isHydrated) return;
+    const envelope: DatabaseEnvelope = {
+      version: 3,
+      timestamp: new Date().toISOString(),
+      settings,
+      members,
+      payments,
+      receiptSeq: receiptSeqRef.current,
+      memberSeq: memberSeqRef.current,
+    };
+    AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch(() => {});
     AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(members)).catch(() => {});
-  }, [members, isHydrated]);
-
-  useEffect(() => {
-    if (!isHydrated) return;
     AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(payments)).catch(() => {});
-  }, [payments, isHydrated]);
-
-  useEffect(() => {
-    if (!isHydrated) return;
     AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)).catch(() => {});
-  }, [settings, isHydrated]);
+    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(receiptSeqRef.current)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(memberSeqRef.current)).catch(() => {});
+  }, [members, payments, settings, isHydrated]);
 
   // Synchronized Members with Due Policy and Absent Month Status
   const computedMembers = useMemo(() => {
@@ -1865,26 +2077,36 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1, 183);
 
-    // 4. Atomic Commit: Write to persistent storage FIRST
+    // 4. Atomic Commit: Write to single persistent envelope storage FIRST
     let mergedSettings: GymSettings | undefined;
     if (data.settings && typeof data.settings === 'object' && data.settings.gymName) {
       const { ownerPasscode: _, ...safeSettings } = data.settings;
       mergedSettings = { ...settings, ...safeSettings };
     }
 
-    const storageWrites: Promise<void>[] = [
-      AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(normalizedMembers)),
-      AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(normalizedPayments)),
-      AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq)),
-      AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq)),
-    ];
+    const envelope: DatabaseEnvelope = {
+      version: 3,
+      timestamp: new Date().toISOString(),
+      settings: mergedSettings || settings,
+      members: normalizedMembers,
+      payments: normalizedPayments,
+      receiptSeq: safeReceiptSeq,
+      memberSeq: safeMemberSeq,
+    };
+
+    // Strictly atomic single-key write: if it fails, nothing is committed
+    await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope));
+
+    // Parallel writes to legacy keys for backward-compatibility (non-blocking)
+    AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(normalizedMembers)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(normalizedPayments)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq)).catch(() => {});
     if (mergedSettings) {
-      storageWrites.push(AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(mergedSettings)));
+      AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(mergedSettings)).catch(() => {});
     }
 
-    await Promise.all(storageWrites);
-
-    // Commit to in-memory state ONLY after all disk writes succeed
+    // Commit to in-memory state ONLY after atomic disk write succeeds
     receiptSeqRef.current = safeReceiptSeq;
     setReceiptSeq(safeReceiptSeq);
     memberSeqRef.current = safeMemberSeq;
@@ -1922,6 +2144,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMemberSeq(nextSafeMemberSeq);
     receiptSeqRef.current = nextSafeReceiptSeq;
     memberSeqRef.current = nextSafeMemberSeq;
+
+    const envelope: DatabaseEnvelope = {
+      version: 3,
+      timestamp: new Date().toISOString(),
+      settings: INITIAL_SETTINGS,
+      members: INITIAL_MEMBERS,
+      payments: INITIAL_PAYMENTS,
+      receiptSeq: nextSafeReceiptSeq,
+      memberSeq: nextSafeMemberSeq,
+    };
+    AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(INITIAL_MEMBERS)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(INITIAL_PAYMENTS)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(INITIAL_SETTINGS)).catch(() => {});
     AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(nextSafeReceiptSeq)).catch(() => {});
     AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(nextSafeMemberSeq)).catch(() => {});
   };
