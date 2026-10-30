@@ -798,9 +798,9 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   headerTitle: {
-    fontSize: 36,
-    fontWeight: '800',
-    letterSpacing: -0.6,
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     color: '#0F172A',
   },
   headerActions: {
@@ -877,7 +877,7 @@ const styles = StyleSheet.create({
   },
   monthText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
     letterSpacing: -0.2,
   },
@@ -910,7 +910,7 @@ const styles = StyleSheet.create({
   },
   metricLabel: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.6,
     color: '#64748B',
     marginBottom: 4,
@@ -921,9 +921,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   totalAmountText: {
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.6,
+    fontSize: 30,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     color: '#0F172A',
   },
   greenTrendBadge: {
@@ -1035,23 +1035,23 @@ const styles = StyleSheet.create({
   },
   subCardTitleBlue: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0066FF',
     letterSpacing: 0.5,
     marginBottom: 2,
   },
   subCardTitleGray: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#64748B',
     letterSpacing: 0.5,
     marginBottom: 2,
   },
   subCardAmount: {
-    fontSize: 19,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '600',
     color: '#0F172A',
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
 
   /* 4. Filter Tabs Row */
@@ -1115,8 +1115,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   sectionHeaderTitle: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 12.5,
+    fontWeight: '600',
     letterSpacing: 0.8,
     color: '#64748B',
   },
@@ -1162,8 +1162,8 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   memberNameText: {
-    fontSize: 16.5,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '600',
     color: '#0F172A',
     letterSpacing: -0.2,
   },
@@ -1175,7 +1175,7 @@ const styles = StyleSheet.create({
   },
   paidBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#15803D',
   },
   partialBadge: {
@@ -1186,7 +1186,7 @@ const styles = StyleSheet.create({
   },
   partialBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#DC2626',
   },
   pastBadge: {
@@ -1197,7 +1197,7 @@ const styles = StyleSheet.create({
   },
   pastBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F766E',
   },
   pastDaysBadge: {
@@ -1208,7 +1208,7 @@ const styles = StyleSheet.create({
   },
   pastDaysBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F766E',
   },
   txnSubtitle: {
@@ -1222,8 +1222,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   txnAmountText: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16.5,
+    fontWeight: '600',
     color: '#0F172A',
     letterSpacing: -0.3,
   },
@@ -1244,7 +1244,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
     marginTop: 10,
     marginBottom: 4,
@@ -1282,8 +1282,8 @@ const styles = StyleSheet.create({
   },
   floatingActionText: {
     color: '#FFFFFF',
-    fontSize: 16.5,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '600',
     letterSpacing: -0.2,
   },
 
@@ -1317,7 +1317,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
   },
   receiptContent: {
@@ -1332,8 +1332,8 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   receiptAmountLarge: {
-    fontSize: 32,
-    fontWeight: '800',
+    fontSize: 30,
+    fontWeight: '700',
     letterSpacing: -0.5,
     color: '#0F172A',
     marginBottom: 4,

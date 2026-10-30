@@ -336,7 +336,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   <View style={styles.divider} />
                   <View style={styles.detailRow}>
                     <Text style={styles.detailLabel}>Special Discount</Text>
-                    <Text style={[styles.detailValue, { color: '#16A34A', fontWeight: '700' }]}>
+                    <Text style={[styles.detailValue, { color: '#16A34A', fontWeight: '600' }]}>
                       -{formatRupees(member.discount)}
                     </Text>
                   </View>
@@ -454,13 +454,13 @@ const styles = StyleSheet.create({
   },
   largeAvatarText: {
     fontSize: 32,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#007AFF',
   },
   memberName: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.4,
+    fontSize: 24,
+    fontWeight: '600',
+    letterSpacing: -0.3,
     color: '#1D1D1F',
     marginBottom: 5,
   },
@@ -470,11 +470,11 @@ const styles = StyleSheet.create({
   },
   dueHighlightText: {
     color: '#DC2626',
-    fontWeight: '700',
+    fontWeight: '600',
   },
   paidHighlightText: {
     color: '#16A34A',
-    fontWeight: '700',
+    fontWeight: '600',
   },
 
   /* Action Circles Row */
@@ -529,7 +529,7 @@ const styles = StyleSheet.create({
   primaryRecordText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   secondaryWaBtn: {
     backgroundColor: '#FFFFFF',
@@ -550,7 +550,7 @@ const styles = StyleSheet.create({
   secondaryWaText: {
     color: '#1D1D1F',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   secondaryWaiveBtn: {
     backgroundColor: '#F0F6FF',
@@ -572,7 +572,7 @@ const styles = StyleSheet.create({
   /* Inset Card */
   sectionHeading: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.8,
     color: '#8E8E93',
     marginBottom: 8,
@@ -615,7 +615,7 @@ const styles = StyleSheet.create({
   },
   paidTextBadge: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#34C759',
   },
   divider: {
@@ -644,7 +644,7 @@ const styles = StyleSheet.create({
   },
   historyAmount: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#16A34A',
   },
 });

@@ -433,14 +433,14 @@ export default function AddMemberScreen() {
           {finalDiscount > 0 && (
             <View style={styles.calcRow}>
               <View style={styles.calcLabelWithPill}>
-                <Text style={[styles.calcLabelText, { color: '#16A34A', fontWeight: '700' }]}>
+                <Text style={[styles.calcLabelText, { color: '#16A34A', fontWeight: '600' }]}>
                   Special Discount Applied
                 </Text>
                 <View style={styles.discountPill}>
                   <Text style={styles.discountPillText}>Savings</Text>
                 </View>
               </View>
-              <Text style={[styles.calcAmountText, { color: '#16A34A', fontWeight: '800' }]}>
+              <Text style={[styles.calcAmountText, { color: '#16A34A', fontWeight: '600' }]}>
                 -{formatRupees(finalDiscount)}
               </Text>
             </View>
@@ -701,7 +701,7 @@ const styles = StyleSheet.create({
   },
   navTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#1C1C1E',
     letterSpacing: -0.3,
   },
@@ -771,7 +771,7 @@ const styles = StyleSheet.create({
   /* Typography */
   sectionHeader: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#636366',
     letterSpacing: 0.8,
     marginBottom: 8,
@@ -779,7 +779,7 @@ const styles = StyleSheet.create({
   },
   microLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#8E8E93',
     letterSpacing: 0.6,
     marginBottom: 2,
@@ -824,7 +824,7 @@ const styles = StyleSheet.create({
   },
   countryCode: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#1C1C1E',
   },
   phoneTextInput: {
@@ -873,7 +873,7 @@ const styles = StyleSheet.create({
   },
   payLaterTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#1C1C1E',
     marginBottom: 2,
   },
@@ -894,7 +894,7 @@ const styles = StyleSheet.create({
   },
   customRateLink: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0066FF',
   },
   planCard: {
@@ -950,7 +950,7 @@ const styles = StyleSheet.create({
   },
   planTitleText: {
     fontSize: 16.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#1C1C1E',
   },
   standardPill: {
@@ -972,7 +972,7 @@ const styles = StyleSheet.create({
   },
   saveGreenPillText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#16A34A',
   },
   bestValuePill: {
@@ -983,7 +983,7 @@ const styles = StyleSheet.create({
   },
   bestValuePillText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0066FF',
   },
   planSubtitleText: {
@@ -994,8 +994,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   planPriceText: {
-    fontSize: 19,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '700',
     color: '#1C1C1E',
   },
   planPricePeriod: {
@@ -1012,7 +1012,7 @@ const styles = StyleSheet.create({
   },
   durationMonthText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0066FF',
   },
   discountCard: {
@@ -1045,14 +1045,14 @@ const styles = StyleSheet.create({
   },
   discountLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#16A34A',
     letterSpacing: 0.6,
     marginBottom: 2,
   },
   discountInput: {
-    fontSize: 16.5,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '600',
     color: '#1C1C1E',
     paddingVertical: 2,
   },
@@ -1072,12 +1072,12 @@ const styles = StyleSheet.create({
   },
   discountPillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#16A34A',
   },
   planSaveYearText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#16A34A',
   },
 
@@ -1123,7 +1123,7 @@ const styles = StyleSheet.create({
   },
   calcAmountText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#1C1C1E',
   },
   totalPayableRow: {
@@ -1134,8 +1134,8 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   totalPayableLabel: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 16.5,
+    fontWeight: '600',
     color: '#1C1C1E',
   },
   totalPayableSublabel: {
@@ -1144,10 +1144,10 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   totalPayableAmount: {
-    fontSize: 32,
-    fontWeight: '800',
+    fontSize: 30,
+    fontWeight: '700',
     color: '#1C1C1E',
-    letterSpacing: -0.6,
+    letterSpacing: -0.5,
   },
 
   /* Payment Mode */
@@ -1159,7 +1159,7 @@ const styles = StyleSheet.create({
   },
   paymentModeHeader: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#8E8E93',
     letterSpacing: 0.6,
     marginBottom: 10,
@@ -1189,7 +1189,7 @@ const styles = StyleSheet.create({
   },
   modeSegmentText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#636366',
   },
   modeSegmentTextActiveBlue: {
@@ -1228,8 +1228,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryButtonText: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16.5,
+    fontWeight: '600',
     color: '#FFFFFF',
     letterSpacing: -0.2,
   },
@@ -1279,7 +1279,7 @@ const styles = StyleSheet.create({
   },
   dialogTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#1C1C1E',
   },
   dialogSub: {
@@ -1324,7 +1324,7 @@ const styles = StyleSheet.create({
   },
   dialogApplyText: {
     fontSize: 14.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
 
@@ -1346,7 +1346,7 @@ const styles = StyleSheet.create({
     color: '#1C1C1E',
   },
   dateOptionTextActive: {
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#007AFF',
   },
 });

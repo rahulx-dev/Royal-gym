@@ -123,14 +123,14 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 19,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.3,
     color: '#0F172A',
     marginBottom: 4,
   },
   amount: {
     fontSize: 28,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.5,
     color: '#10B981',
     marginBottom: 4,

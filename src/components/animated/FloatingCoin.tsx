@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 100,
   },
   symbol: {
-    fontWeight: '700',
+    fontWeight: '600',
     includeFontPadding: false,
     textAlign: 'center',
   },

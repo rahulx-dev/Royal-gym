@@ -244,7 +244,7 @@ export default function Index() {
               )}
             </View>
             <Text style={styles.passcodeGymTitle}>{settings.gymName}</Text>
-            <Text style={[styles.passcodeInstruction, isLocked && { color: '#DC2626', fontWeight: '700' }]}>
+            <Text style={[styles.passcodeInstruction, isLocked && { color: '#DC2626', fontWeight: '600' }]}>
               {isLocked
                 ? `Locked for security: Retry in ${lockoutSeconds}s`
                 : hasError
@@ -392,7 +392,7 @@ export default function Index() {
                   styles.inputField,
                   {
                     fontSize: 20,
-                    fontWeight: '700',
+                    fontWeight: '600',
                     letterSpacing: 6,
                     textAlign: 'center',
                   },
@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
   },
   titleText: {
     fontSize: 26,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#1C1C1E',
     textAlign: 'center',
     letterSpacing: -0.4,
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.8,
     color: '#64748B',
   },
@@ -558,7 +558,7 @@ const styles = StyleSheet.create({
   activateBtnText: {
     color: '#FFFFFF',
     fontSize: 15.5,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   footerRow: {
     flexDirection: 'row',
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
   },
   passcodeGymTitle: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
     letterSpacing: -0.4,
     marginBottom: 6,

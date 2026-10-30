@@ -526,8 +526,8 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -0.6,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     color: '#0F172A',
   },
   headerRight: {
@@ -574,8 +574,8 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   monthLabel: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '600',
     letterSpacing: 0.8,
     color: '#64748B',
     textTransform: 'uppercase',
@@ -672,14 +672,14 @@ const styles = StyleSheet.create({
   },
   collectedTagText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#065F46',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
   pendingTagText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#9F1239',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
@@ -690,14 +690,14 @@ const styles = StyleSheet.create({
   },
   collectedAmountText: {
     fontSize: 25,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.5,
     color: '#0F172A',
     lineHeight: 32,
   },
   pendingAmountText: {
     fontSize: 25,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.5,
     color: '#E11D48',
     lineHeight: 32,
@@ -757,7 +757,7 @@ const styles = StyleSheet.create({
   },
   progressPercentText: {
     fontSize: 12.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
   },
   progressBarTrack: {
@@ -799,11 +799,11 @@ const styles = StyleSheet.create({
   },
   breakdownBoldPrimary: {
     color: '#0066FF',
-    fontWeight: '700',
+    fontWeight: '600',
   },
   breakdownBold: {
     color: '#1E293B',
-    fontWeight: '700',
+    fontWeight: '600',
   },
   dotGreenSolid: {
     width: 6,
@@ -842,7 +842,7 @@ const styles = StyleSheet.create({
   recordActionText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.2,
   },
   addActionBtn: {
@@ -865,7 +865,7 @@ const styles = StyleSheet.create({
   addActionText: {
     color: '#0066FF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.2,
   },
 
@@ -1004,7 +1004,7 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0066FF',
   },
   dueItemDetails: {
@@ -1012,7 +1012,7 @@ const styles = StyleSheet.create({
   },
   dueItemName: {
     fontSize: 16.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
     marginBottom: 3,
     letterSpacing: -0.2,
@@ -1032,8 +1032,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   dueAmount: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16.5,
+    fontWeight: '600',
     color: '#0F172A',
   },
   actionButtonsRow: {

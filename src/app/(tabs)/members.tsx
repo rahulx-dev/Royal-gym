@@ -367,9 +367,9 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   brandText: {
-    fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: -0.4,
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.3,
     color: '#007AFF',
   },
   addRoundBtn: {
@@ -395,14 +395,14 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   largeTitle: {
-    fontSize: 36,
-    fontWeight: '800',
-    letterSpacing: -0.7,
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     color: '#1C1C1E',
   },
   totalBadge: {
-    fontSize: 17,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '500',
     color: '#636366',
   },
 
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     color: '#636366',
   },
   filterTabTextBold: {
-    fontWeight: '700',
+    fontWeight: '600',
   },
   filterCountNumber: {
     fontSize: 13.5,
@@ -539,7 +539,7 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0066FF',
   },
   memberInfo: {
@@ -547,8 +547,8 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   memberName: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16.5,
+    fontWeight: '600',
     letterSpacing: -0.3,
     color: '#1C1C1E',
   },
@@ -572,8 +572,8 @@ const styles = StyleSheet.create({
     color: '#DC2626',
   },
   dueAmountText: {
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16.5,
+    fontWeight: '600',
     color: '#1C1C1E',
     letterSpacing: -0.3,
   },

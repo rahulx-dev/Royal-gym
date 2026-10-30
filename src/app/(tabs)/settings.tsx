@@ -995,7 +995,7 @@ export default function SettingsScreen() {
                 styles.textInput,
                 {
                   fontSize: 24,
-                  fontWeight: '700',
+                  fontWeight: '600',
                   textAlign: 'center',
                   letterSpacing: 8,
                   paddingVertical: 14,
@@ -1093,8 +1093,8 @@ const styles = StyleSheet.create({
   },
   titleText: {
     fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -0.6,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     color: '#000000',
   },
   scrollContent: {
@@ -1136,7 +1136,7 @@ const styles = StyleSheet.create({
   avatarText: {
     color: '#FFFFFF',
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.2,
   },
   profileInfo: {
@@ -1144,8 +1144,8 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   gymName: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 17.5,
+    fontWeight: '600',
     color: '#0F172A',
     marginBottom: 3,
     letterSpacing: -0.3,
@@ -1159,7 +1159,7 @@ const styles = StyleSheet.create({
   /* Section Header */
   sectionHeader: {
     fontSize: 12.5,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.8,
     color: '#64748B',
     marginBottom: 10,
@@ -1282,7 +1282,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.3,
     color: '#0F172A',
   },
@@ -1332,7 +1332,7 @@ const styles = StyleSheet.create({
   },
   planEditNumber: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#007AFF',
     letterSpacing: 0.8,
   },
@@ -1354,7 +1354,7 @@ const styles = StyleSheet.create({
   },
   addPlanBtnText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#007AFF',
   },
   saveActionBtn: {

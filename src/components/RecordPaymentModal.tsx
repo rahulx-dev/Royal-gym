@@ -578,8 +578,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sheetTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 19,
+    fontWeight: '600',
     color: '#0F172A',
   },
   closeBtn: {
@@ -601,13 +601,13 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#64748B',
     letterSpacing: 0.8,
   },
   searchAllLink: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#007AFF',
   },
 
@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
   },
   selectedAvatarText: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#007AFF',
   },
   selectedMemberInfo: {
@@ -646,8 +646,8 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   selectedMemberName: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 16.5,
+    fontWeight: '600',
     color: '#0F172A',
     marginBottom: 2,
   },
@@ -671,7 +671,7 @@ const styles = StyleSheet.create({
   },
   dueAlertBadgeText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#DC2626',
   },
   paidBadge: {
@@ -685,7 +685,7 @@ const styles = StyleSheet.create({
   },
   paidBadgeText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#16A34A',
   },
   changeActionPill: {
@@ -701,7 +701,7 @@ const styles = StyleSheet.create({
   },
   changeActionText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#007AFF',
   },
 
@@ -711,7 +711,7 @@ const styles = StyleSheet.create({
   },
   quickSelectHeader: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#94A3B8',
     letterSpacing: 0.6,
     marginBottom: 6,
@@ -751,7 +751,7 @@ const styles = StyleSheet.create({
   },
   quickAvatarText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#475569',
   },
   quickAvatarTextActive: {
@@ -764,11 +764,11 @@ const styles = StyleSheet.create({
   },
   quickChipNameActive: {
     color: '#007AFF',
-    fontWeight: '700',
+    fontWeight: '600',
   },
   quickChipDue: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#EF4444',
   },
   quickChipDueActive: {
@@ -784,7 +784,7 @@ const styles = StyleSheet.create({
   },
   moreMembersText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#64748B',
   },
 
@@ -803,12 +803,12 @@ const styles = StyleSheet.create({
   dueBannerLabel: {
     fontSize: 11,
     color: '#9F1239',
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.6,
   },
   dueBannerAmount: {
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '600',
     color: '#BE123C',
     marginTop: 2,
   },
@@ -821,7 +821,7 @@ const styles = StyleSheet.create({
   fillFullBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 
   /* Amount Input */
@@ -837,14 +837,14 @@ const styles = StyleSheet.create({
   },
   rupeePrefix: {
     fontSize: 26,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#64748B',
     marginRight: 8,
   },
   amountInput: {
     flex: 1,
     fontSize: 26,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#0F172A',
     paddingVertical: 14,
   },
@@ -871,7 +871,7 @@ const styles = StyleSheet.create({
   },
   amtChipHighlightText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#16A34A',
   },
 
@@ -902,7 +902,7 @@ const styles = StyleSheet.create({
   },
   modeCardText: {
     fontSize: 14.5,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#64748B',
   },
   modeCardTextSelectedUpi: {
@@ -943,8 +943,8 @@ const styles = StyleSheet.create({
   },
   submitBtnText: {
     color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: '700',
+    fontSize: 16.5,
+    fontWeight: '600',
   },
 
   /* ====================================================
@@ -971,8 +971,8 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   pickerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 19,
+    fontWeight: '600',
     color: '#0F172A',
   },
   pickerSubtitle: {
@@ -1024,11 +1024,11 @@ const styles = StyleSheet.create({
   },
   pickerFilterTextActiveRed: {
     color: '#DC2626',
-    fontWeight: '700',
+    fontWeight: '600',
   },
   pickerFilterTextActiveBlue: {
     color: '#007AFF',
-    fontWeight: '700',
+    fontWeight: '600',
   },
   pickerListContent: {
     paddingBottom: 20,
@@ -1062,7 +1062,7 @@ const styles = StyleSheet.create({
   },
   rowAvatarText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#334155',
   },
   rowAvatarTextSelected: {
@@ -1074,7 +1074,7 @@ const styles = StyleSheet.create({
   },
   rowMemberName: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
     marginBottom: 2,
   },
@@ -1095,7 +1095,7 @@ const styles = StyleSheet.create({
   },
   rowDueText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#DC2626',
   },
   rowPaidBadge: {
@@ -1106,7 +1106,7 @@ const styles = StyleSheet.create({
   },
   rowPaidText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#16A34A',
   },
   checkIconCircle: {
@@ -1125,7 +1125,7 @@ const styles = StyleSheet.create({
   },
   emptyStateTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#475569',
   },
   emptyStateSub: {
