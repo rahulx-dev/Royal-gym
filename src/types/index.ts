@@ -1,4 +1,5 @@
-export type TabType = 'overview' | 'members' | 'payments' | 'settings';
+export type PaymentStatus = 'PENDING' | 'PAID' | 'PARTIAL';
+export type PaymentMode = 'UPI' | 'CASH';
 
 export interface MemberHistoryItem {
   id: string;
@@ -15,34 +16,49 @@ export interface Member {
   fullName: string;
   phone: string;
   initials: string;
-  status: 'PAID' | 'PENDING';
+  status: PaymentStatus;
   dueAmount: number;
   dueStatusText: string;
   plan: string;
   planFee: number;
   totalPaid: number;
-  joinedDate: string; // e.g. "12 Jan 2024"
+  joinedDate: string;
   admissionFee: number;
-  admissionStatus: 'Paid' | 'Pending';
+  admissionStatus: 'Paid' | 'Waived' | 'Pending';
   history: MemberHistoryItem[];
 }
 
 export interface PaymentTransaction {
   id: string;
-  receiptNumber: string; // Sequential e.g. "KF-2026-1001"
+  receiptNumber: string;
   memberId: string;
   memberName: string;
   memberPhone: string;
   memberInitials: string;
   amount: number;
-  mode: 'UPI' | 'CASH';
-  subMode: string;
-  dateGroup: 'TODAY' | 'YESTERDAY' | 'EARLIER';
-  dateStr: string; // e.g. "29 Oct 2026"
-  time: string; // e.g. "10:30 AM"
-  status: 'PAID' | 'PARTIAL';
-  remainingBalance: number;
-  note?: string;
+  mode: PaymentMode;
+  subMode?: string;
+  dateGroup: 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'EARLIER';
+  dateStr: string;
+  time: string;
+  status: 'Completed' | 'Pending' | 'Refunded';
+  remainingBalance?: number;
+}
+
+export interface PaymentReceipt {
+  receiptNumber: string;
+  date: string;
+  time: string;
+  memberName: string;
+  phone: string;
+  memberId: string;
+  amount: number;
+  mode: PaymentMode;
+  subMode?: string;
+  plan: string;
+  gymName: string;
+  location: string;
+  remainingDue: number;
 }
 
 export interface GymSettings {
@@ -53,24 +69,19 @@ export interface GymSettings {
   monthlyFee: number;
   quarterlyFee: number;
   admissionFee: number;
-  dueDatePolicy: string; // e.g. "5th of month"
+  dueDatePolicy: string;
   absentMonthPolicy: boolean;
   notificationReminders: boolean;
-  autoWhatsApp: boolean;
   dailySummaryTime: string;
-  lastSynced: string;
   whatsAppTemplate: string;
+  lastSynced?: string;
 }
 
-export interface PaymentReceipt {
-  receiptNumber: string;
-  memberId: string;
-  memberName: string;
-  memberPhone: string;
-  amount: number;
-  mode: 'UPI' | 'CASH';
-  date: string;
-  time: string;
-  remainingDue: number;
-  gymName: string;
+export interface FinancialStats {
+  totalCollected: number;
+  totalPending: number;
+  settlementRatio: number; // 0 to 100
+  activeCount: number;
+  paidCount: number;
+  pendingCount: number;
 }

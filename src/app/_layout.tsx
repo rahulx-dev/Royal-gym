@@ -1,0 +1,42 @@
+import React, { useEffect } from 'react';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as SplashScreen from 'expo-splash-screen';
+import * as Sentry from '@sentry/react-native';
+import { GymProvider } from '../context/GymContext';
+
+// Sentry configuration for org: arise-r1, project: royal-gym
+Sentry.init({
+  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN || '',
+  debug: false,
+  tracesSampleRate: 1.0,
+  _experiments: {
+    profilesSampleRate: 1.0,
+  },
+});
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function RootLayout() {
+  useEffect(() => {
+    // Hide splash once the app is loaded
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#F8F9FA' }}>
+      <SafeAreaProvider>
+        <GymProvider>
+          <StatusBar style="dark" />
+          <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          </Stack>
+        </GymProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+export default Sentry.wrap(RootLayout);

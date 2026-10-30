@@ -1,94 +1,83 @@
-/**
- * Standard Indian Rupee Currency Formatter
- * Output: ₹1,300 / ₹38,400 / ₹500
- */
+import { PaymentReceipt } from '../types';
+
 export function formatRupees(amount: number): string {
-  if (isNaN(amount) || amount === null || amount === undefined) {
-    return '₹0';
-  }
-  return `₹${Math.round(amount).toLocaleString('en-IN')}`;
+  if (isNaN(amount)) return '₹0';
+  return `₹${amount.toLocaleString('en-IN')}`;
 }
 
-/**
- * Standard Date Formatter
- * Output: "29 Oct 2026" or "05 Aug"
- */
-export function formatDate(d: Date = new Date(), includeYear: boolean = true): string {
-  const day = String(d.getDate()).padStart(2, '0');
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const month = monthNames[d.getMonth()];
-  return includeYear ? `${day} ${month} ${d.getFullYear()}` : `${day} ${month}`;
+export function formatDate(d: Date = new Date()): string {
+  const day = d.getDate().toString().padStart(2, '0');
+  const month = d.toLocaleString('en-US', { month: 'short' });
+  return `${day} ${month}`;
 }
 
-/**
- * Standard Time Formatter
- * Output: "10:30 AM"
- */
 export function formatTime(d: Date = new Date()): string {
   let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const minutes = d.getMinutes().toString().padStart(2, '0');
   const ampm = hours >= 12 ? 'PM' : 'AM';
   hours = hours % 12;
-  hours = hours ? hours : 12; // '0' becomes '12'
-  const hoursStr = String(hours).padStart(2, '0');
-  return `${hoursStr}:${minutes} ${ampm}`;
+  hours = hours ? hours : 12;
+  return `${hours}:${minutes} ${ampm}`;
 }
 
-/**
- * Clean phone number helper (digits only)
- */
 export function cleanPhoneNumber(phone: string): string {
-  if (!phone) return '';
-  return phone.replace(/[^0-9]/g, '');
+  return phone.replace(/[^\d]/g, '');
 }
 
 /**
- * International format for WhatsApp links
+ * Validates Indian Mobile Number:
+ * - Optional (empty string is valid)
+ * - If entered, must be 10 digits starting with 6, 7, 8, or 9
  */
-export function getWhatsAppPhone(phone: string): string {
+export function isValidIndianPhone(phone: string): boolean {
   const digits = cleanPhoneNumber(phone);
+  if (!digits) return true; // Optional
+  return /^[6-9]\d{9}$/.test(digits);
+}
+
+export function getWhatsAppPhone(rawPhone: string): string {
+  const digits = cleanPhoneNumber(rawPhone);
   if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return digits;
   return digits;
 }
 
-/**
- * Validate Indian Phone Number:
- * - Phone is OPTIONAL (empty = valid).
- * - If provided, must be exactly 10 digits and start with 6, 7, 8, or 9.
- */
-export function validateIndianPhone(phone: string): {
-  isValid: boolean;
-  normalized: string;
-  error?: string;
-} {
-  const trimmed = (phone || '').trim();
-  if (!trimmed) {
-    return { isValid: true, normalized: '' };
-  }
+export function generateReceiptNumber(seq: number, gymInitials: string = 'RG'): string {
+  const year = new Date().getFullYear();
+  return `${gymInitials}-${year}-${seq.toString().padStart(4, '0')}`;
+}
 
-  // Strip non-digits and leading +91 or 0
-  let digits = cleanPhoneNumber(trimmed);
-  if (digits.startsWith('91') && digits.length === 12) {
-    digits = digits.slice(2);
-  } else if (digits.startsWith('0') && digits.length === 11) {
-    digits = digits.slice(1);
+export function getWhatsAppReminderMessage(
+  memberName: string,
+  amount: number,
+  gymName: string = 'Royal Gym',
+  template?: string
+): string {
+  if (template) {
+    return template
+      .replace(/{name}/g, memberName)
+      .replace(/{amount}/g, formatRupees(amount))
+      .replace(/{gym}/g, gymName);
   }
+  return `Hello ${memberName}, this is a gentle reminder from ${gymName} regarding your pending membership fee of ${formatRupees(
+    amount
+  )}. Kindly clear it via UPI or cash at the desk. Thank you!`;
+}
 
-  if (digits.length !== 10) {
-    return {
-      isValid: false,
-      normalized: digits,
-      error: 'Phone number must be exactly 10 digits (or leave blank).',
-    };
-  }
+export function getWhatsAppReceiptUrl(receipt: PaymentReceipt): string {
+  const phone = getWhatsAppPhone(receipt.phone);
+  const msg = `*RECEIPT: ${receipt.gymName}*
+-----------------------------
+Receipt No: ${receipt.receiptNumber}
+Date: ${receipt.date} • ${receipt.time}
+Member: ${receipt.memberName} (ID: ${receipt.memberId})
+Amount Paid: ${formatRupees(receipt.amount)}
+Mode: ${receipt.mode}
+Plan: ${receipt.plan}
+Remaining Due: ${formatRupees(receipt.remainingDue)}
+Location: ${receipt.location}
+-----------------------------
+Thank you for training with Royal Gym!`;
 
-  if (!/^[6-9]/.test(digits)) {
-    return {
-      isValid: false,
-      normalized: digits,
-      error: 'Phone number must start with 6, 7, 8, or 9.',
-    };
-  }
-
-  return { isValid: true, normalized: digits };
+  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
 }
