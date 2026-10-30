@@ -15,7 +15,6 @@ import {
   MapPin,
   ChevronRight,
   RotateCcw,
-  Bell,
   Clock,
   TrendingUp,
   User,
@@ -122,20 +121,6 @@ export default function OverviewScreen() {
 
             {/* Right Action Icons */}
             <View style={styles.headerRight}>
-              <ScalePressable
-                style={styles.iconCircleBtn}
-                onPress={() => {
-                  playTaptic('selection');
-                  if (pendingMembers.length > 0) {
-                    router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
-                  }
-                }}
-                haptic="selection"
-              >
-                <Bell size={18} color="#475569" strokeWidth={1.8} />
-                {pendingMembers.length > 0 && <View style={styles.badgeNotification} />}
-              </ScalePressable>
-
               <ScalePressable
                 style={styles.profileCircleBtn}
                 onPress={() => {
@@ -579,25 +564,6 @@ const styles = StyleSheet.create({
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  iconCircleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#EEF2F6',
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  badgeNotification: {
-    position: 'absolute',
-    top: 7,
-    right: 7,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#EF4444',
   },
   profileCircleBtn: {
     width: 36,
