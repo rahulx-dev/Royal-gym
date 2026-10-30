@@ -8,10 +8,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Plus,
   Check,
-  Sparkles,
   MapPin,
   ChevronRight,
   RotateCcw,
@@ -19,6 +19,7 @@ import {
   Clock,
   TrendingUp,
   User,
+  Sparkles,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
@@ -27,6 +28,11 @@ import { AddMemberModal } from '../../components/AddMemberModal';
 import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import { FloatingCoin } from '../../components/animated/FloatingCoin';
+import { WaveBackground } from '../../components/animated/WaveBackground';
+import { AnimatedCircularProgress } from '../../components/animated/AnimatedCircularProgress';
+import { NumberTicker } from '../../components/animated/NumberTicker';
+import { AmbientParticles } from '../../components/animated/AmbientParticles';
 import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { Member } from '../../types';
@@ -97,6 +103,7 @@ export default function OverviewScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.responsiveContainer}>
           {/* Top Bar Header */}
@@ -105,7 +112,7 @@ export default function OverviewScreen() {
               <Text style={styles.headerTitle}>Overview</Text>
               {/* Location Pill */}
               <View style={styles.locationPill}>
-                <MapPin size={12} color="#0066FF" strokeWidth={2.5} />
+                <MapPin size={11} color="#0066FF" strokeWidth={2.2} />
                 <Text style={styles.locationText} numberOfLines={1}>
                   {locationLabel}
                 </Text>
@@ -125,7 +132,7 @@ export default function OverviewScreen() {
                 }}
                 haptic="selection"
               >
-                <Bell size={18} color="#475569" strokeWidth={2} />
+                <Bell size={18} color="#475569" strokeWidth={1.8} />
                 {pendingMembers.length > 0 && <View style={styles.badgeNotification} />}
               </ScalePressable>
 
@@ -137,78 +144,155 @@ export default function OverviewScreen() {
                 }}
                 haptic="selection"
               >
-                <User size={18} color="#0066FF" strokeWidth={2.2} />
+                <User size={18} color="#0066FF" strokeWidth={2} />
               </ScalePressable>
             </View>
           </View>
 
-          {/* Unified Overview Metrics Card */}
+          {/* ========================================================
+              MAIN PRIORITY: PREMIUM FINTECH FINANCIAL OVERVIEW CARD
+              ======================================================== */}
           <View style={styles.overviewCard}>
-            {/* Card Header: Month & Settlement % Pill */}
+            {/* Ambient Floating Sparks */}
+            <AmbientParticles />
+
+            {/* Header Row: Month Label & Circular Progress Indicator */}
             <View style={styles.cardHeaderRow}>
-              <Text style={styles.monthLabel}>{currentMonthName} OVERVIEW</Text>
-              <View style={styles.ratioPill}>
-                <Sparkles size={12} color="#0070F3" strokeWidth={2.5} />
-                <Text style={styles.ratioPillText}>{stats.settlementRatio}%</Text>
+              <View>
+                <Text style={styles.monthLabel}>{currentMonthName} SUMMARY</Text>
+                <Text style={styles.monthSublabel}>Financial Health &amp; Dues Ledger</Text>
+              </View>
+
+              {/* Circular Settlement Progress Gauge */}
+              <View style={styles.settlementGaugePill}>
+                <Text style={styles.settlementGaugeLabel}>Settlement</Text>
+                <AnimatedCircularProgress value={stats.settlementRatio} size={36} strokeWidth={3.5} />
               </View>
             </View>
 
-            {/* Metric Columns */}
-            <View style={styles.metricsRow}>
-              {/* Collected Column */}
-              <View style={styles.metricColumn}>
-                <Text style={styles.metricLabel}>Collected</Text>
-                <Text style={styles.metricValuePrimary}>
-                  {formatRupees(stats.totalCollected)}
-                </Text>
-                <View style={styles.trendBadge}>
-                  <View style={styles.trendIconBox}>
-                    <TrendingUp size={11} color="#16A34A" strokeWidth={2.5} />
+            {/* DUAL FINTECH FINANCIAL CARDS (Collected & Pending) */}
+            <View style={styles.dualCardsRow}>
+              {/* =====================================
+                  CARD A: COLLECTED (Green Fintech Theme)
+                  ===================================== */}
+              <View style={styles.greenCardWrapper}>
+                <LinearGradient
+                  colors={['rgba(16, 185, 129, 0.08)', 'rgba(5, 150, 105, 0.03)', '#FFFFFF']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.greenCardGradient}
+                >
+                  {/* Animated Wave at Bottom */}
+                  <WaveBackground color="#10B981" />
+
+                  {/* Card Top: Label & Floating Rupee Coin */}
+                  <View style={styles.cardTopRow}>
+                    <View style={styles.cardTagRow}>
+                      <View style={styles.dotGreen} />
+                      <Text style={styles.collectedTagText}>Collected</Text>
+                    </View>
+                    <FloatingCoin theme="green" size={32} />
                   </View>
-                  <Text style={styles.trendText}>+12% vs last month</Text>
-                </View>
+
+                  {/* Card Center: Animated Number Ticker */}
+                  <View style={styles.cardNumberBox}>
+                    <NumberTicker
+                      value={stats.totalCollected}
+                      isCurrency={true}
+                      style={styles.collectedAmountText}
+                    />
+                  </View>
+
+                  {/* Card Bottom: Micro Trend Indicator */}
+                  <View style={styles.trendRow}>
+                    <View style={styles.trendIconBox}>
+                      <TrendingUp size={10} color="#16A34A" strokeWidth={2.4} />
+                    </View>
+                    <Text style={styles.trendText}>+12% vs last month</Text>
+                  </View>
+                </LinearGradient>
               </View>
 
-              {/* Pending Column */}
-              <View style={[styles.metricColumn, styles.metricColumnRight]}>
-                <Text style={styles.metricLabel}>Pending</Text>
-                <Text style={styles.metricValueSecondary}>
-                  {formatRupees(stats.totalPending)}
+              {/* =====================================
+                  CARD B: PENDING (Pink/Red Fintech Theme)
+                  ===================================== */}
+              <View style={styles.pinkCardWrapper}>
+                <LinearGradient
+                  colors={['rgba(244, 63, 94, 0.08)', 'rgba(225, 29, 72, 0.03)', '#FFFFFF']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.pinkCardGradient}
+                >
+                  {/* Animated Wave at Bottom */}
+                  <WaveBackground color="#F43F5E" />
+
+                  {/* Card Top: Label & Floating Rupee Coin */}
+                  <View style={styles.cardTopRow}>
+                    <View style={styles.cardTagRow}>
+                      <View style={styles.dotRosePulse} />
+                      <Text style={styles.pendingTagText}>Pending Dues</Text>
+                    </View>
+                    <FloatingCoin theme="pink" size={32} delay={0.6} />
+                  </View>
+
+                  {/* Card Center: Animated Number Ticker */}
+                  <View style={styles.cardNumberBox}>
+                    <NumberTicker
+                      value={stats.totalPending}
+                      isCurrency={true}
+                      style={styles.pendingAmountText}
+                    />
+                  </View>
+
+                  {/* Card Bottom: Pending Members Count Badge */}
+                  <View style={styles.pendingMembersRow}>
+                    <View style={styles.pendingDotSmall} />
+                    <Text style={styles.pendingMembersText}>
+                      {stats.pendingCount} dues pending
+                    </Text>
+                  </View>
+                </LinearGradient>
+              </View>
+            </View>
+
+            {/* SETTLEMENT PROGRESS BAR */}
+            <View style={styles.progressSection}>
+              <View style={styles.progressLabelRow}>
+                <Text style={styles.progressTitle}>Settlement Progress</Text>
+                <Text style={styles.progressPercentText}>
+                  {stats.settlementRatio}% Settled
                 </Text>
-                <View style={styles.pendingBadge}>
-                  <View style={styles.pendingDot} />
-                  <Text style={styles.pendingBadgeText}>
-                    {stats.pendingCount} dues pending
-                  </Text>
-                </View>
+              </View>
+
+              {/* Glowing Gradient Track */}
+              <View style={styles.progressBarTrack}>
+                <LinearGradient
+                  colors={['#007AFF', '#6366F1', '#10B981']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[
+                    styles.progressBarFill,
+                    { width: `${Math.min(100, Math.max(4, stats.settlementRatio))}%` },
+                  ]}
+                />
               </View>
             </View>
 
-            {/* Progress Bar */}
-            <View style={styles.progressBarTrack}>
-              <View
-                style={[
-                  styles.progressBarFill,
-                  { width: `${Math.min(100, Math.max(0, stats.settlementRatio))}%` },
-                ]}
-              />
-            </View>
-
-            {/* Stats Breakdown Row */}
+            {/* STATS BREAKDOWN FOOTER */}
             <View style={styles.statsBreakdownRow}>
               <Text style={styles.breakdownItem}>
                 <Text style={styles.breakdownBoldPrimary}>{stats.activeCount}</Text> Active
               </Text>
               <Text style={styles.breakdownDot}>•</Text>
               <View style={styles.breakdownGroup}>
-                <View style={styles.dotGreen} />
+                <View style={styles.dotGreenSolid} />
                 <Text style={styles.breakdownItem}>
                   <Text style={styles.breakdownBold}>{stats.paidCount}</Text> paid
                 </Text>
               </View>
               <Text style={styles.breakdownDot}>•</Text>
               <View style={styles.breakdownGroup}>
-                <View style={styles.dotRose} />
+                <View style={styles.dotRoseSolid} />
                 <Text style={styles.breakdownItem}>
                   <Text style={styles.breakdownBold}>{stats.pendingCount}</Text> pending
                 </Text>
@@ -227,8 +311,8 @@ export default function OverviewScreen() {
               }}
               haptic="light"
             >
-              <Plus size={18} color="#FFFFFF" strokeWidth={2.8} />
-              <Text style={styles.recordActionText}>Record</Text>
+              <Plus size={16} color="#FFFFFF" strokeWidth={2.4} />
+              <Text style={styles.recordActionText}>Record Payment</Text>
             </ScalePressable>
 
             {/* Add Member Button */}
@@ -239,8 +323,8 @@ export default function OverviewScreen() {
               }}
               haptic="light"
             >
-              <Plus size={18} color="#0066FF" strokeWidth={2.8} />
-              <Text style={styles.addActionText}>Add</Text>
+              <Plus size={16} color="#0066FF" strokeWidth={2.4} />
+              <Text style={styles.addActionText}>Add Member</Text>
             </ScalePressable>
           </View>
 
@@ -255,7 +339,7 @@ export default function OverviewScreen() {
                   undoDeleteMember();
                 }}
               >
-                <RotateCcw size={14} color="#007AFF" />
+                <RotateCcw size={13} color="#007AFF" />
                 <Text style={styles.undoBtnText}>Undo</Text>
               </TouchableOpacity>
             </View>
@@ -280,7 +364,7 @@ export default function OverviewScreen() {
               }}
             >
               <Text style={styles.seeAllText}>See all</Text>
-              <ChevronRight size={15} color="#0066FF" strokeWidth={2.5} />
+              <ChevronRight size={14} color="#0066FF" strokeWidth={2.2} />
             </TouchableOpacity>
           </View>
 
@@ -288,7 +372,7 @@ export default function OverviewScreen() {
           {pendingMembers.length === 0 ? (
             <View style={styles.allClearedCard}>
               <View style={styles.clearedIconCircle}>
-                <Sparkles size={22} color="#16A34A" strokeWidth={2.5} />
+                <Sparkles size={20} color="#16A34A" strokeWidth={2.2} />
               </View>
               <Text style={styles.allClearedTitle}>All Fees Cleared</Text>
               <Text style={styles.allClearedSubtitle}>
@@ -315,10 +399,10 @@ export default function OverviewScreen() {
                         {member.fullName}
                       </Text>
                       <View style={styles.dueMetaRow}>
+                        <Clock size={11} color="#E11D48" strokeWidth={1.8} />
                         <Text style={styles.dueMetaText}>
                           {member.dueStatusText || 'Overdue'}
                         </Text>
-                        <Clock size={11} color="#DC2626" strokeWidth={2} />
                       </View>
                     </View>
                   </View>
@@ -352,7 +436,7 @@ export default function OverviewScreen() {
                         }}
                         haptic="none"
                       >
-                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                        <Check size={14} color="#FFFFFF" strokeWidth={2.6} />
                       </ScalePressable>
                     </View>
                   </View>
@@ -439,7 +523,7 @@ export default function OverviewScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F6F8FC',
+    backgroundColor: '#F8F9FA',
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -457,18 +541,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
     paddingTop: 4,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   headerTitle: {
-    fontSize: 28,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontSize: 26,
+    fontWeight: '600',
+    letterSpacing: -0.4,
     color: '#0F172A',
   },
   locationPill: {
@@ -476,20 +560,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: '#EEF2F6',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 16,
   },
   locationText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#334155',
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: '#475569',
     maxWidth: 120,
   },
   liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: '#10B981',
   },
   headerRight: {
@@ -498,9 +582,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconCircleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#EEF2F6',
     justifyContent: 'center',
     alignItems: 'center',
@@ -510,168 +594,129 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 7,
     right: 7,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: '#EF4444',
   },
   profileCircleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#E5F0FF',
     justifyContent: 'center',
     alignItems: 'center',
   },
 
-  /* Overview Card */
+  /* =====================================
+     MAIN OVERVIEW CARD CONTAINER
+     ===================================== */
   overviewCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 20,
+    borderRadius: 26,
+    padding: 18,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: 'rgba(241, 245, 249, 0.9)',
-    shadowColor: '#94A3B8',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
+    borderColor: 'rgba(226, 232, 240, 0.8)',
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
     elevation: 2,
+    position: 'relative',
+    overflow: 'hidden',
   },
   cardHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 14,
+    zIndex: 2,
   },
   monthLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.8,
     color: '#64748B',
     textTransform: 'uppercase',
   },
-  ratioPill: {
+  monthSublabel: {
+    fontSize: 11.5,
+    fontWeight: '400',
+    color: '#94A3B8',
+    marginTop: 1,
+  },
+  settlementGaugePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#E8F4FD',
-    paddingHorizontal: 8,
+    gap: 8,
+    backgroundColor: '#F8FAFC',
+    paddingLeft: 10,
+    paddingRight: 4,
     paddingVertical: 3,
-    borderRadius: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(226, 232, 240, 0.8)',
   },
-  ratioPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0070F3',
-  },
-  metricsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 18,
-  },
-  metricColumn: {
-    flex: 1,
-  },
-  metricColumnRight: {
-    alignItems: 'flex-end',
-  },
-  metricLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#64748B',
-    marginBottom: 3,
-  },
-  metricValuePrimary: {
-    fontSize: 26,
-    fontWeight: '700',
-    letterSpacing: -0.4,
-    color: '#0F172A',
-    lineHeight: 32,
-  },
-  metricValueSecondary: {
-    fontSize: 26,
-    fontWeight: '700',
-    letterSpacing: -0.4,
-    color: '#0F172A',
-    lineHeight: 32,
-  },
-  trendBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 4,
-  },
-  trendIconBox: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#DCFCE7',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  trendText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#16A34A',
-  },
-  pendingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 4,
-  },
-  pendingDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#DC2626',
-  },
-  pendingBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#DC2626',
-  },
-  progressBarTrack: {
-    width: '100%',
-    height: 8,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 4,
-    overflow: 'hidden',
-    marginBottom: 14,
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#0066FF',
-    borderRadius: 4,
-  },
-  statsBreakdownRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 10,
-  },
-  breakdownGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  breakdownDot: {
-    fontSize: 12,
-    color: '#CBD5E1',
-  },
-  breakdownItem: {
-    fontSize: 13,
+  settlementGaugeLabel: {
+    fontSize: 11,
     fontWeight: '500',
     color: '#475569',
   },
-  breakdownBoldPrimary: {
-    color: '#0066FF',
-    fontWeight: '700',
+
+  /* Dual Fintech Cards Row */
+  dualCardsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 16,
+    zIndex: 2,
   },
-  breakdownBold: {
-    color: '#0F172A',
-    fontWeight: '700',
+  greenCardWrapper: {
+    flex: 1,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.25)',
+    overflow: 'hidden',
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 1,
+  },
+  greenCardGradient: {
+    padding: 12,
+    minHeight: 124,
+    justifyContent: 'space-between',
+    position: 'relative',
+  },
+  pinkCardWrapper: {
+    flex: 1,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(244, 63, 94, 0.25)',
+    overflow: 'hidden',
+    shadowColor: '#F43F5E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 1,
+  },
+  pinkCardGradient: {
+    padding: 12,
+    minHeight: 124,
+    justifyContent: 'space-between',
+    position: 'relative',
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    zIndex: 2,
+  },
+  cardTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   dotGreen: {
     width: 6,
@@ -679,17 +724,164 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#10B981',
   },
-  dotRose: {
+  dotRosePulse: {
     width: 6,
     height: 6,
     borderRadius: 3,
+    backgroundColor: '#F43F5E',
+  },
+  collectedTagText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#065F46',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+  },
+  pendingTagText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#9F1239',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+  },
+  cardNumberBox: {
+    marginVertical: 4,
+    zIndex: 2,
+  },
+  collectedAmountText: {
+    fontSize: 22,
+    fontWeight: '600',
+    letterSpacing: -0.5,
+    color: '#0F172A',
+    lineHeight: 28,
+  },
+  pendingAmountText: {
+    fontSize: 22,
+    fontWeight: '600',
+    letterSpacing: -0.5,
+    color: '#E11D48',
+    lineHeight: 28,
+  },
+  trendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    zIndex: 2,
+  },
+  trendIconBox: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#DCFCE7',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  trendText: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: '#15803D',
+  },
+  pendingMembersRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    zIndex: 2,
+  },
+  pendingDotSmall: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#E11D48',
+  },
+  pendingMembersText: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: '#BE123C',
+  },
+
+  /* Settlement Progress Section */
+  progressSection: {
+    marginBottom: 14,
+    zIndex: 2,
+  },
+  progressLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  progressTitle: {
+    fontSize: 11.5,
+    fontWeight: '400',
+    color: '#64748B',
+  },
+  progressPercentText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  progressBarTrack: {
+    width: '100%',
+    height: 7,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+
+  /* Stats Breakdown Footer */
+  statsBreakdownRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(241, 245, 249, 0.9)',
+    zIndex: 2,
+  },
+  breakdownGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  breakdownDot: {
+    fontSize: 11,
+    color: '#CBD5E1',
+  },
+  breakdownItem: {
+    fontSize: 12,
+    fontWeight: '400',
+    color: '#64748B',
+  },
+  breakdownBoldPrimary: {
+    color: '#0066FF',
+    fontWeight: '600',
+  },
+  breakdownBold: {
+    color: '#1E293B',
+    fontWeight: '600',
+  },
+  dotGreenSolid: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#10B981',
+  },
+  dotRoseSolid: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: '#F43F5E',
   },
 
   /* Quick Actions */
   quickActionsRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     marginBottom: 20,
   },
   recordActionBtn: {
@@ -698,41 +890,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 13,
+    gap: 6,
+    paddingVertical: 12,
     borderRadius: 16,
     shadowColor: '#0066FF',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
+    shadowOpacity: 0.2,
     shadowRadius: 8,
     elevation: 3,
   },
   recordActionText: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: -0.2,
   },
   addActionBtn: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: '#0066FF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 13,
+    gap: 6,
+    paddingVertical: 12,
     borderRadius: 16,
     shadowColor: '#94A3B8',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.05,
     shadowRadius: 6,
     elevation: 1,
   },
   addActionText: {
     color: '#0066FF',
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: -0.2,
   },
 
   /* Global Undo Toast */
@@ -748,8 +942,8 @@ const styles = StyleSheet.create({
   },
   undoText: {
     color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: 12.5,
+    fontWeight: '400',
   },
   undoBtn: {
     flexDirection: 'row',
@@ -761,8 +955,8 @@ const styles = StyleSheet.create({
   },
   undoBtnText: {
     color: '#007AFF',
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '600',
   },
 
   /* Pending Dues Section */
@@ -770,32 +964,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
     paddingHorizontal: 2,
   },
   sectionHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   sectionHeading: {
-    fontSize: 19,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '600',
     letterSpacing: -0.3,
     color: '#0F172A',
   },
   duesCountBadge: {
-    backgroundColor: '#DC2626',
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    backgroundColor: '#E11D48',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     justifyContent: 'center',
     alignItems: 'center',
   },
   duesCountText: {
     color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 10.5,
+    fontWeight: '600',
   },
   seeAllBtn: {
     flexDirection: 'row',
@@ -803,8 +997,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   seeAllText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '500',
     color: '#0066FF',
   },
   allClearedCard: {
@@ -816,32 +1010,33 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   clearedIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#DCFCE7',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   allClearedTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
     color: '#0F172A',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   allClearedSubtitle: {
-    fontSize: 13,
+    fontSize: 12.5,
+    fontWeight: '400',
     color: '#64748B',
     textAlign: 'center',
   },
   duesList: {
-    gap: 10,
+    gap: 9,
   },
   dueItemCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
-    padding: 13,
+    padding: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -849,37 +1044,38 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(241, 245, 249, 0.9)',
     shadowColor: '#94A3B8',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.06,
     shadowRadius: 8,
     elevation: 1,
   },
   dueItemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     flex: 1,
   },
   avatarCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#DCEBFF',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#E5F0FF',
     justifyContent: 'center',
     alignItems: 'center',
   },
   avatarText: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     color: '#0066FF',
   },
   dueItemDetails: {
     flex: 1,
   },
   dueItemName: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14.5,
+    fontWeight: '500',
     color: '#0F172A',
     marginBottom: 2,
+    letterSpacing: -0.2,
   },
   dueMetaRow: {
     flexDirection: 'row',
@@ -887,28 +1083,28 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   dueMetaText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#DC2626',
+    fontSize: 11.5,
+    fontWeight: '400',
+    color: '#E11D48',
   },
   dueItemRight: {
     alignItems: 'flex-end',
-    gap: 6,
+    gap: 5,
   },
   dueAmount: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 14.5,
+    fontWeight: '600',
     color: '#0F172A',
   },
   actionButtonsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   whatsappRoundBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     backgroundColor: '#25D366',
     justifyContent: 'center',
     alignItems: 'center',
@@ -918,12 +1114,12 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
   },
   whatsappIconGlyph: {
-    fontSize: 13,
+    fontSize: 12,
   },
   markPaidRoundBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     backgroundColor: '#0066FF',
     justifyContent: 'center',
     alignItems: 'center',

@@ -434,8 +434,8 @@ const styles = StyleSheet.create({
     borderColor: '#188038',
   },
   filterTabText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '500',
   },
   filterTabTextActive: {
     color: '#FFFFFF',
@@ -444,12 +444,12 @@ const styles = StyleSheet.create({
     color: '#636366',
   },
   filterTabTextBold: {
-    fontWeight: '700',
+    fontWeight: '600',
   },
   tabCount: {
-    fontSize: 12,
-    fontWeight: '500',
-    opacity: 0.85,
+    fontSize: 11.5,
+    fontWeight: '400',
+    opacity: 0.9,
   },
   pendingColorText: {
     color: '#D93025',
@@ -507,8 +507,8 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   avatarText: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     color: '#007AFF',
   },
   memberInfo: {
@@ -516,16 +516,16 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   memberName: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14.5,
+    fontWeight: '500',
     letterSpacing: -0.2,
-    color: '#1C1C1E',
+    color: '#0F172A',
     marginBottom: 2,
   },
   memberSub: {
     fontSize: 12,
     fontWeight: '400',
-    color: '#8E8E93',
+    color: '#64748B',
   },
   memberRight: {
     flexDirection: 'row',
@@ -535,23 +535,23 @@ const styles = StyleSheet.create({
   dueBadge: {
     backgroundColor: '#FDECEB',
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
+    paddingVertical: 3.5,
+    borderRadius: 8,
   },
   dueBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '500',
     color: '#D93025',
   },
   paidBadge: {
     backgroundColor: '#EAF7ED',
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
+    paddingVertical: 3.5,
+    borderRadius: 8,
   },
   paidBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '500',
     color: '#188038',
   },
 

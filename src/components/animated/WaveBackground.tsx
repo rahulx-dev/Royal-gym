@@ -1,0 +1,121 @@
+import React, { useEffect } from 'react';
+import { View, StyleSheet, Dimensions } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
+
+interface WaveBackgroundProps {
+  color?: string;
+  duration?: number;
+}
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const WAVE_WIDTH = Math.max(SCREEN_WIDTH, 400);
+
+export const WaveBackground: React.FC<WaveBackgroundProps> = ({
+  color = '#10B981',
+  duration = 8000,
+}) => {
+  const translateX1 = useSharedValue(0);
+  const translateX2 = useSharedValue(-WAVE_WIDTH / 2);
+
+  useEffect(() => {
+    translateX1.value = withRepeat(
+      withTiming(-WAVE_WIDTH, {
+        duration,
+        easing: Easing.linear,
+      }),
+      -1,
+      false
+    );
+
+    translateX2.value = withRepeat(
+      withTiming(0, {
+        duration: duration * 1.3,
+        easing: Easing.linear,
+      }),
+      -1,
+      false
+    );
+  }, [duration, translateX1, translateX2]);
+
+  const wave1Style = useAnimatedStyle(() => {
+    return {
+      transform: [{ translateX: translateX1.value }],
+    };
+  });
+
+  const wave2Style = useAnimatedStyle(() => {
+    return {
+      transform: [{ translateX: translateX2.value }],
+    };
+  });
+
+  return (
+    <View style={styles.container} pointerEvents="none">
+      {/* Wave Layer 1 */}
+      <Animated.View style={[styles.waveRow, wave1Style]}>
+        <Svg
+          width={WAVE_WIDTH * 2}
+          height={48}
+          viewBox="0 0 1000 60"
+          preserveAspectRatio="none"
+          style={styles.svg}
+        >
+          <Path
+            d="M0,25 C150,55 350,-5 500,25 C650,55 850,-5 1000,25 L1000,60 L0,60 Z"
+            fill={color}
+            opacity={0.16}
+          />
+        </Svg>
+      </Animated.View>
+
+      {/* Wave Layer 2 (Opposite flow, higher frequency) */}
+      <Animated.View style={[styles.waveRow, wave2Style]}>
+        <Svg
+          width={WAVE_WIDTH * 2}
+          height={40}
+          viewBox="0 0 1000 60"
+          preserveAspectRatio="none"
+          style={styles.svg}
+        >
+          <Path
+            d="M0,15 C200,45 300,5 500,20 C700,45 800,5 1000,20 L1000,60 L0,60 Z"
+            fill={color}
+            opacity={0.11}
+          />
+        </Svg>
+      </Animated.View>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 48,
+    overflow: 'hidden',
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
+  },
+  waveRow: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    width: WAVE_WIDTH * 2,
+    height: 48,
+  },
+  svg: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+  },
+});

@@ -395,9 +395,9 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   monthDisplay: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1C1C1E',
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: '#0F172A',
     paddingHorizontal: 8,
   },
   recordRoundBtn: {
@@ -422,7 +422,7 @@ const styles = StyleSheet.create({
   /* Financial Summary Card */
   financialCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 22,
+    borderRadius: 24,
     padding: 18,
     marginBottom: 16,
     borderWidth: 1,
@@ -440,9 +440,9 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   finLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontSize: 10.5,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     color: '#64748B',
     marginBottom: 4,
   },
@@ -452,9 +452,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   finAmount: {
-    fontSize: 28,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontSize: 26,
+    fontWeight: '600',
+    letterSpacing: -0.4,
     color: '#0F172A',
   },
   greenPill: {
@@ -467,8 +467,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   greenPillText: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 10.5,
+    fontWeight: '600',
     color: '#16A34A',
   },
   outstandingCol: {
@@ -482,8 +482,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   rosePillText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '500',
     color: '#D93025',
   },
 
