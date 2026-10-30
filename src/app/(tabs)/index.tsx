@@ -5,9 +5,9 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import {
   Plus,
   Check,
@@ -25,6 +25,8 @@ import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
 import { MemberDetailModal } from '../../components/MemberDetailModal';
+import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
+import { ScalePressable } from '../../components/animated/ScalePressable';
 import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { Member } from '../../types';
@@ -50,11 +52,29 @@ export default function OverviewScreen() {
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
 
+  const [celebration, setCelebration] = useState<{
+    visible: boolean;
+    amount: number;
+    memberName: string;
+    receiptNumber?: string;
+  }>({
+    visible: false,
+    amount: 0,
+    memberName: '',
+  });
+
   const pendingMembers = members.filter((m) => m.dueAmount > 0);
 
   const handleQuickMarkPaid = (member: Member) => {
-    playTaptic('success');
-    markMemberPaid(member.id, 'UPI');
+    const receipt = markMemberPaid(member.id, 'UPI');
+    if (receipt) {
+      setCelebration({
+        visible: true,
+        amount: receipt.amount,
+        memberName: receipt.memberName,
+        receiptNumber: receipt.receiptNumber,
+      });
+    }
   };
 
   const handleOpenReminder = (member: Member) => {
@@ -95,22 +115,30 @@ export default function OverviewScreen() {
 
             {/* Right Action Icons */}
             <View style={styles.headerRight}>
-              <TouchableOpacity
+              <ScalePressable
                 style={styles.iconCircleBtn}
-                onPress={() => playTaptic('selection')}
-                activeOpacity={0.7}
+                onPress={() => {
+                  playTaptic('selection');
+                  if (pendingMembers.length > 0) {
+                    router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
+                  }
+                }}
+                haptic="selection"
               >
                 <Bell size={18} color="#475569" strokeWidth={2} />
                 {pendingMembers.length > 0 && <View style={styles.badgeNotification} />}
-              </TouchableOpacity>
+              </ScalePressable>
 
-              <TouchableOpacity
+              <ScalePressable
                 style={styles.profileCircleBtn}
-                onPress={() => playTaptic('selection')}
-                activeOpacity={0.7}
+                onPress={() => {
+                  playTaptic('selection');
+                  router.push('/(tabs)/settings');
+                }}
+                haptic="selection"
               >
                 <User size={18} color="#0066FF" strokeWidth={2.2} />
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
           </View>
 
@@ -188,34 +216,32 @@ export default function OverviewScreen() {
             </View>
           </View>
 
-          {/* Quick Action Buttons */}
+          {/* Quick Action Buttons (Spring Scale-on-Press) */}
           <View style={styles.quickActionsRow}>
             {/* Record Payment Button */}
-            <TouchableOpacity
+            <ScalePressable
               style={styles.recordActionBtn}
               onPress={() => {
-                playTaptic('light');
                 setRecordMemberId(undefined);
                 setIsRecordOpen(true);
               }}
-              activeOpacity={0.85}
+              haptic="light"
             >
               <Plus size={18} color="#FFFFFF" strokeWidth={2.8} />
               <Text style={styles.recordActionText}>Record</Text>
-            </TouchableOpacity>
+            </ScalePressable>
 
             {/* Add Member Button */}
-            <TouchableOpacity
+            <ScalePressable
               style={styles.addActionBtn}
               onPress={() => {
-                playTaptic('light');
                 setIsAddOpen(true);
               }}
-              activeOpacity={0.85}
+              haptic="light"
             >
               <Plus size={18} color="#0066FF" strokeWidth={2.8} />
               <Text style={styles.addActionText}>Add</Text>
-            </TouchableOpacity>
+            </ScalePressable>
           </View>
 
           {/* Global Undo Toast */}
@@ -248,7 +274,10 @@ export default function OverviewScreen() {
 
             <TouchableOpacity
               style={styles.seeAllBtn}
-              onPress={() => playTaptic('selection')}
+              onPress={() => {
+                playTaptic('selection');
+                router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
+              }}
             >
               <Text style={styles.seeAllText}>See all</Text>
               <ChevronRight size={15} color="#0066FF" strokeWidth={2.5} />
@@ -269,10 +298,11 @@ export default function OverviewScreen() {
           ) : (
             <View style={styles.duesList}>
               {pendingMembers.map((member) => (
-                <Pressable
+                <ScalePressable
                   key={member.id}
                   style={styles.dueItemCard}
                   onPress={() => handleOpenMemberDetail(member)}
+                  haptic="none"
                 >
                   <View style={styles.dueItemLeft}>
                     {/* Circle Avatar with Initials */}
@@ -301,32 +331,32 @@ export default function OverviewScreen() {
                     <View style={styles.actionButtonsRow}>
                       {/* WhatsApp Reminder Button */}
                       {member.phone ? (
-                        <TouchableOpacity
+                        <ScalePressable
                           style={styles.whatsappRoundBtn}
                           onPress={(e) => {
                             e.stopPropagation();
                             handleOpenReminder(member);
                           }}
-                          activeOpacity={0.8}
+                          haptic="light"
                         >
                           <Text style={styles.whatsappIconGlyph}>💬</Text>
-                        </TouchableOpacity>
+                        </ScalePressable>
                       ) : null}
 
                       {/* Quick Mark Paid Checkmark Button */}
-                      <TouchableOpacity
+                      <ScalePressable
                         style={styles.markPaidRoundBtn}
                         onPress={(e) => {
                           e.stopPropagation();
                           handleQuickMarkPaid(member);
                         }}
-                        activeOpacity={0.8}
+                        haptic="none"
                       >
                         <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                      </TouchableOpacity>
+                      </ScalePressable>
                     </View>
                   </View>
-                </Pressable>
+                </ScalePressable>
               ))}
             </View>
           )}
@@ -351,7 +381,15 @@ export default function OverviewScreen() {
         members={members}
         preSelectedMemberId={recordMemberId}
         onRecord={(id, amt, m, note) => {
-          recordCustomPayment(id, amt, m, note);
+          const receipt = recordCustomPayment(id, amt, m, note);
+          if (receipt) {
+            setCelebration({
+              visible: true,
+              amount: receipt.amount,
+              memberName: receipt.memberName,
+              receiptNumber: receipt.receiptNumber,
+            });
+          }
         }}
       />
 
@@ -385,6 +423,15 @@ export default function OverviewScreen() {
           deleteMember(id);
         }}
       />
+
+      {/* Apple Pay Style Success Celebration Burst */}
+      <SuccessCelebrationModal
+        visible={celebration.visible}
+        amount={celebration.amount}
+        memberName={celebration.memberName}
+        receiptNumber={celebration.receiptNumber}
+        onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
+      />
     </SafeAreaView>
   );
 }
@@ -397,7 +444,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 36,
+    paddingBottom: 96,
   },
   responsiveContainer: {
     width: '100%',

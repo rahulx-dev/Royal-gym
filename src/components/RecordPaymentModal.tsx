@@ -14,6 +14,7 @@ import { IndianRupee, X, Check, CreditCard, Banknote } from 'lucide-react-native
 import { Member, PaymentMode } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
+import { ScalePressable } from './animated/ScalePressable';
 
 interface RecordPaymentModalProps {
   visible: boolean;
@@ -99,16 +100,16 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               {members.map((m) => {
                 const isSelected = m.id === selectedMemberId;
                 return (
-                  <TouchableOpacity
+                  <ScalePressable
                     key={m.id}
                     onPress={() => {
-                      playTaptic('light');
                       setSelectedMemberId(m.id);
                       if (m.dueAmount > 0) {
                         setAmountStr(m.dueAmount.toString());
                       }
                     }}
                     style={[styles.memberChip, isSelected && styles.memberChipSelected]}
+                    haptic="light"
                   >
                     <Text style={[styles.memberChipText, isSelected && styles.memberChipTextSelected]}>
                       {m.fullName}
@@ -120,7 +121,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         </Text>
                       </View>
                     )}
-                  </TouchableOpacity>
+                  </ScalePressable>
                 );
               })}
             </ScrollView>
@@ -133,15 +134,15 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   <Text style={styles.dueBannerAmount}>{formatRupees(selectedMember.dueAmount)}</Text>
                 </View>
                 {selectedMember.dueAmount > 0 && (
-                  <TouchableOpacity
+                  <ScalePressable
                     style={styles.fillFullBtn}
                     onPress={() => {
-                      playTaptic('light');
                       setAmountStr(selectedMember.dueAmount.toString());
                     }}
+                    haptic="light"
                   >
                     <Text style={styles.fillFullBtnText}>Pay Full</Text>
-                  </TouchableOpacity>
+                  </ScalePressable>
                 )}
               </View>
             )}
@@ -160,34 +161,34 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               />
             </View>
 
-            {/* Payment Mode Selector */}
+            {/* Payment Method Selector */}
             <Text style={styles.label}>PAYMENT METHOD</Text>
             <View style={styles.modeRow}>
-              <TouchableOpacity
+              <ScalePressable
                 style={[styles.modeCard, mode === 'UPI' && styles.modeCardSelectedUpi]}
                 onPress={() => {
-                  playTaptic('selection');
                   setMode('UPI');
                 }}
+                haptic="selection"
               >
                 <CreditCard size={18} color={mode === 'UPI' ? '#007AFF' : '#64748B'} />
                 <Text style={[styles.modeCardText, mode === 'UPI' && styles.modeCardTextSelectedUpi]}>
                   UPI
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
 
-              <TouchableOpacity
+              <ScalePressable
                 style={[styles.modeCard, mode === 'CASH' && styles.modeCardSelectedCash]}
                 onPress={() => {
-                  playTaptic('selection');
                   setMode('CASH');
                 }}
+                haptic="selection"
               >
                 <Banknote size={18} color={mode === 'CASH' ? '#10B981' : '#64748B'} />
                 <Text style={[styles.modeCardText, mode === 'CASH' && styles.modeCardTextSelectedCash]}>
                   Cash Desk
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
 
             {/* Optional Note */}
@@ -201,10 +202,10 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             />
 
             {/* Submit Button */}
-            <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} activeOpacity={0.85}>
+            <ScalePressable style={styles.submitBtn} onPress={handleSubmit} haptic="success">
               <Check size={18} color="#FFFFFF" strokeWidth={3} />
               <Text style={styles.submitBtnText}>Confirm & Issue Receipt</Text>
-            </TouchableOpacity>
+            </ScalePressable>
           </ScrollView>
         </Pressable>
       </Pressable>

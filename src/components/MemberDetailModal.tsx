@@ -22,6 +22,7 @@ import {
 import { Member } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
+import { ScalePressable } from './animated/ScalePressable';
 
 interface MemberDetailModalProps {
   member: Member | null;
@@ -131,90 +132,87 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             {/* Quick Action Circle Buttons (Call, WhatsApp, SMS, Remove) */}
             <View style={styles.actionCirclesRow}>
               {/* Call */}
-              <TouchableOpacity
+              <ScalePressable
                 style={styles.actionCircleItem}
                 onPress={handleCall}
-                activeOpacity={0.7}
+                haptic="light"
               >
                 <View style={styles.actionCircle}>
                   <Phone size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.actionCircleLabel}>Call</Text>
-              </TouchableOpacity>
+              </ScalePressable>
 
               {/* WhatsApp */}
-              <TouchableOpacity
+              <ScalePressable
                 style={styles.actionCircleItem}
                 onPress={() => {
-                  playTaptic('light');
                   onClose();
                   onOpenReminder(member);
                 }}
-                activeOpacity={0.7}
+                haptic="light"
               >
                 <View style={styles.actionCircle}>
                   <MessageCircle size={20} color="#34C759" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.actionCircleLabel}>WhatsApp</Text>
-              </TouchableOpacity>
+              </ScalePressable>
 
               {/* Message */}
-              <TouchableOpacity
+              <ScalePressable
                 style={styles.actionCircleItem}
                 onPress={handleSMS}
-                activeOpacity={0.7}
+                haptic="light"
               >
                 <View style={styles.actionCircle}>
                   <MessageSquare size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.actionCircleLabel}>Message</Text>
-              </TouchableOpacity>
+              </ScalePressable>
 
               {/* Delete / Remove */}
-              <TouchableOpacity
+              <ScalePressable
                 style={styles.actionCircleItem}
                 onPress={handleDelete}
-                activeOpacity={0.7}
+                haptic="warning"
               >
                 <View style={styles.actionCircle}>
                   <Trash2 size={20} color="#DC2626" strokeWidth={2.2} />
                 </View>
                 <Text style={[styles.actionCircleLabel, { color: '#DC2626' }]}>Remove</Text>
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
 
             {/* Primary Action Buttons */}
             <View style={styles.ctasGroup}>
               {hasDue && (
-                <TouchableOpacity
+                <ScalePressable
                   style={styles.primaryRecordBtn}
                   onPress={() => {
-                    playTaptic('light');
                     onClose();
                     onOpenRecord(member.id);
                   }}
-                  activeOpacity={0.85}
+                  haptic="light"
                 >
                   <CreditCard size={18} color="#FFFFFF" strokeWidth={2.2} />
                   <Text style={styles.primaryRecordText}>
                     Record Payment ({formatRupees(member.dueAmount)})
                   </Text>
-                </TouchableOpacity>
+                </ScalePressable>
               )}
 
               {member.phone && hasDue && (
-                <TouchableOpacity
+                <ScalePressable
                   style={styles.secondaryWaBtn}
                   onPress={() => {
-                    playTaptic('light');
                     onClose();
                     onOpenReminder(member);
                   }}
-                  activeOpacity={0.85}
+                  haptic="light"
                 >
                   <MessageCircle size={18} color="#34C759" strokeWidth={2.2} />
                   <Text style={styles.secondaryWaText}>Send WhatsApp Reminder</Text>
-                </TouchableOpacity>
+                </ScalePressable>
               )}
             </View>
 

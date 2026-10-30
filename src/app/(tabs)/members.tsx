@@ -9,6 +9,7 @@ import {
   Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams } from 'expo-router';
 import {
   Search,
   Plus,
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
+import { ScalePressable } from '../../components/animated/ScalePressable';
 import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
@@ -33,8 +35,17 @@ export default function MembersScreen() {
     deleteMember,
   } = useGym();
 
+  const { filter } = useLocalSearchParams<{ filter?: string }>();
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<'ALL' | 'PENDING' | 'PAID'>('ALL');
+  const [userSelectedFilter, setUserSelectedFilter] = useState<'ALL' | 'PENDING' | 'PAID' | null>(null);
+
+  const filterType =
+    userSelectedFilter ??
+    (filter === 'pending' ? 'PENDING' : filter === 'paid' ? 'PAID' : 'ALL');
+
+  const setFilterType = (type: 'ALL' | 'PENDING' | 'PAID') => {
+    setUserSelectedFilter(type);
+  };
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -78,16 +89,15 @@ export default function MembersScreen() {
         {/* Top Navigation Bar */}
         <View style={styles.topNav}>
           <Text style={styles.brandText}>Gym</Text>
-          <TouchableOpacity
+          <ScalePressable
             style={styles.addRoundBtn}
             onPress={() => {
-              playTaptic('light');
               setIsAddOpen(true);
             }}
-            activeOpacity={0.85}
+            haptic="light"
           >
             <Plus size={20} color="#FFFFFF" strokeWidth={2.6} />
-          </TouchableOpacity>
+          </ScalePressable>
         </View>
 
         {/* Title & Total Section */}
@@ -462,7 +472,7 @@ const styles = StyleSheet.create({
 
   /* Members Grouped List */
   listScrollContent: {
-    paddingBottom: 40,
+    paddingBottom: 96,
   },
   membersGroupedCard: {
     backgroundColor: '#FFFFFF',

@@ -19,6 +19,8 @@ import {
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
+import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
+import { ScalePressable } from '../../components/animated/ScalePressable';
 import { formatRupees, getWhatsAppReceiptUrl } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentTransaction, PaymentMode } from '../../types';
@@ -27,6 +29,17 @@ export default function PaymentsScreen() {
   const { payments, members, settings, stats, recordCustomPayment } = useGym();
   const [modeFilter, setModeFilter] = useState<'ALL' | PaymentMode>('ALL');
   const [isRecordOpen, setIsRecordOpen] = useState(false);
+
+  const [celebration, setCelebration] = useState<{
+    visible: boolean;
+    amount: number;
+    memberName: string;
+    receiptNumber?: string;
+  }>({
+    visible: false,
+    amount: 0,
+    memberName: '',
+  });
 
   const filteredPayments = useMemo(() => {
     if (modeFilter === 'ALL') return payments;
@@ -105,16 +118,15 @@ export default function PaymentsScreen() {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
+          <ScalePressable
             style={styles.recordRoundBtn}
             onPress={() => {
-              playTaptic('light');
               setIsRecordOpen(true);
             }}
-            activeOpacity={0.85}
+            haptic="light"
           >
             <Plus size={18} color="#FFFFFF" strokeWidth={2.6} />
-          </TouchableOpacity>
+          </ScalePressable>
         </View>
 
         {/* Scrollable Container */}
@@ -151,38 +163,36 @@ export default function PaymentsScreen() {
             {/* Split Subcards (UPI vs Cash) */}
             <View style={styles.subcardsRow}>
               {/* UPI Subcard */}
-              <TouchableOpacity
+              <ScalePressable
                 style={[
                   styles.subCard,
                   modeFilter === 'UPI' && styles.subCardActiveUpi,
                 ]}
                 onPress={() => {
-                  playTaptic('selection');
                   setModeFilter(modeFilter === 'UPI' ? 'ALL' : 'UPI');
                 }}
-                activeOpacity={0.8}
+                haptic="selection"
               >
                 <Text style={styles.subCardLabel}>UPI</Text>
                 <Text style={styles.subCardAmount}>{formatRupees(upiTotal)}</Text>
                 <Text style={styles.subCardTxnCount}>{upiCount} txns</Text>
-              </TouchableOpacity>
+              </ScalePressable>
 
               {/* Cash Subcard */}
-              <TouchableOpacity
+              <ScalePressable
                 style={[
                   styles.subCard,
                   modeFilter === 'CASH' && styles.subCardActiveCash,
                 ]}
                 onPress={() => {
-                  playTaptic('selection');
                   setModeFilter(modeFilter === 'CASH' ? 'ALL' : 'CASH');
                 }}
-                activeOpacity={0.8}
+                haptic="selection"
               >
                 <Text style={styles.subCardLabel}>Cash</Text>
                 <Text style={styles.subCardAmount}>{formatRupees(cashTotal)}</Text>
                 <Text style={styles.subCardTxnCount}>{cashCount} txns</Text>
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
           </View>
 
@@ -298,14 +308,14 @@ export default function PaymentsScreen() {
                       {/* Right: Amount & Share Receipt */}
                       <View style={styles.txnRight}>
                         <Text style={styles.txnAmount}>+{formatRupees(txn.amount)}</Text>
-                        <TouchableOpacity
+                        <ScalePressable
                           style={styles.shareReceiptBtn}
                           onPress={() => handleShareReceipt(txn)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          haptic="light"
                         >
                           <Share2 size={13} color="#0066FF" strokeWidth={2.2} />
                           <Text style={styles.shareText}>Receipt</Text>
-                        </TouchableOpacity>
+                        </ScalePressable>
                       </View>
                     </View>
                     {!isLast && <View style={styles.rowDivider} />}
@@ -322,8 +332,24 @@ export default function PaymentsScreen() {
         onClose={() => setIsRecordOpen(false)}
         members={members}
         onRecord={(id, amt, m, note) => {
-          recordCustomPayment(id, amt, m, note);
+          const receipt = recordCustomPayment(id, amt, m, note);
+          if (receipt) {
+            setCelebration({
+              visible: true,
+              amount: receipt.amount,
+              memberName: receipt.memberName,
+              receiptNumber: receipt.receiptNumber,
+            });
+          }
         }}
+      />
+
+      <SuccessCelebrationModal
+        visible={celebration.visible}
+        amount={celebration.amount}
+        memberName={celebration.memberName}
+        receiptNumber={celebration.receiptNumber}
+        onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
       />
     </SafeAreaView>
   );
@@ -390,7 +416,7 @@ const styles = StyleSheet.create({
 
   /* Scroll Content */
   scrollContent: {
-    paddingBottom: 40,
+    paddingBottom: 96,
   },
 
   /* Financial Summary Card */

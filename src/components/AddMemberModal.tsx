@@ -13,6 +13,7 @@ import {
 import { UserPlus, X, Check } from 'lucide-react-native';
 import { isValidIndianPhone, formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
+import { ScalePressable } from './animated/ScalePressable';
 
 interface AddMemberModalProps {
   visible: boolean;
@@ -103,19 +104,19 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             <Text style={styles.label}>FULL NAME *</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g. Rahul Kumar"
+              placeholder="e.g. Rahul Sharma"
               placeholderTextColor="#94A3B8"
               value={fullName}
               onChangeText={setFullName}
             />
 
-            {/* Mobile Number */}
-            <Text style={[styles.label, { marginTop: 14 }]}>
-              MOBILE NUMBER <Text style={styles.optionalText}>(OPTIONAL)</Text>
+            {/* Phone (Optional, but strictly validated if entered) */}
+            <Text style={styles.label}>
+              PHONE NUMBER <Text style={styles.optionalText}>(Optional)</Text>
             </Text>
             <TextInput
               style={styles.input}
-              placeholder="10 digits starting with 6-9"
+              placeholder="e.g. 9826012345"
               placeholderTextColor="#94A3B8"
               keyboardType="phone-pad"
               maxLength={10}
@@ -124,40 +125,66 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             />
 
             {/* Membership Plan Selection */}
-            <Text style={[styles.label, { marginTop: 14 }]}>MEMBERSHIP PLAN</Text>
+            <Text style={styles.label}>SELECT MEMBERSHIP PLAN</Text>
             <View style={styles.planRow}>
-              <TouchableOpacity
-                style={[styles.planCard, planType === 'Monthly' && styles.planCardActive]}
+              <ScalePressable
+                style={[
+                  styles.planCard,
+                  planType === 'Monthly' && styles.planCardActive,
+                ]}
                 onPress={() => {
-                  playTaptic('light');
                   setPlanType('Monthly');
                 }}
+                haptic="selection"
               >
-                <Text style={[styles.planCardTitle, planType === 'Monthly' && styles.planCardTitleActive]}>
-                  Monthly Plan
+                <Text
+                  style={[
+                    styles.planCardTitle,
+                    planType === 'Monthly' && styles.planCardTitleActive,
+                  ]}
+                >
+                  Monthly
                 </Text>
-                <Text style={[styles.planCardFee, planType === 'Monthly' && styles.planCardFeeActive]}>
+                <Text
+                  style={[
+                    styles.planCardFee,
+                    planType === 'Monthly' && styles.planCardFeeActive,
+                  ]}
+                >
                   {formatRupees(defaultMonthlyFee)} / mo
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
 
-              <TouchableOpacity
-                style={[styles.planCard, planType === 'Quarterly' && styles.planCardActive]}
+              <ScalePressable
+                style={[
+                  styles.planCard,
+                  planType === 'Quarterly' && styles.planCardActive,
+                ]}
                 onPress={() => {
-                  playTaptic('light');
                   setPlanType('Quarterly');
                 }}
+                haptic="selection"
               >
-                <Text style={[styles.planCardTitle, planType === 'Quarterly' && styles.planCardTitleActive]}>
-                  Quarterly Plan
+                <Text
+                  style={[
+                    styles.planCardTitle,
+                    planType === 'Quarterly' && styles.planCardTitleActive,
+                  ]}
+                >
+                  Quarterly
                 </Text>
-                <Text style={[styles.planCardFee, planType === 'Quarterly' && styles.planCardFeeActive]}>
+                <Text
+                  style={[
+                    styles.planCardFee,
+                    planType === 'Quarterly' && styles.planCardFeeActive,
+                  ]}
+                >
                   {formatRupees(defaultQuarterlyFee)} / 3mo
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
 
-            {/* Admission Fee & Initial Paid */}
+            {/* Admission Fee & Initial Payment */}
             <View style={styles.twoColRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>ADMISSION FEE (₹)</Text>
@@ -166,15 +193,20 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                   keyboardType="numeric"
                   value={admissionFeeStr}
                   onChangeText={setAdmissionFeeStr}
+                  placeholder="800"
+                  placeholderTextColor="#94A3B8"
                 />
               </View>
+
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>INITIAL PAID (₹)</Text>
+                <Text style={styles.label}>PAID TODAY (₹)</Text>
                 <TextInput
                   style={styles.input}
                   keyboardType="numeric"
                   value={initialPaidStr}
                   onChangeText={setInitialPaidStr}
+                  placeholder="0"
+                  placeholderTextColor="#94A3B8"
                 />
               </View>
             </View>
@@ -195,10 +227,10 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             </View>
 
             {/* Submit Button */}
-            <TouchableOpacity style={styles.submitBtn} onPress={handleSave} activeOpacity={0.85}>
+            <ScalePressable style={styles.submitBtn} onPress={handleSave} haptic="success">
               <Check size={18} color="#FFFFFF" strokeWidth={2.5} />
               <Text style={styles.submitBtnText}>Create Member Pass</Text>
-            </TouchableOpacity>
+            </ScalePressable>
           </ScrollView>
         </Pressable>
       </Pressable>
@@ -330,6 +362,11 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderRadius: 16,
     marginTop: 20,
+    shadowColor: '#007AFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
   },
   submitBtnText: {
     color: '#FFFFFF',

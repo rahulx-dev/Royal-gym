@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TextInput,
-  TouchableOpacity,
   Switch,
   Alert,
 } from 'react-native';
@@ -21,6 +20,7 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
+import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
 
 export default function SettingsScreen() {
@@ -78,9 +78,9 @@ export default function SettingsScreen() {
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Settings</Text>
-          <TouchableOpacity style={styles.saveBtn} onPress={handleSave} activeOpacity={0.8}>
+          <ScalePressable style={styles.saveBtn} onPress={handleSave} haptic="success">
             <Text style={styles.saveBtnText}>Save</Text>
-          </TouchableOpacity>
+          </ScalePressable>
         </View>
 
         {savedSuccess && (
@@ -250,13 +250,13 @@ export default function SettingsScreen() {
           {/* Section: Data & Backup */}
           <Text style={styles.sectionHeader}>DATA & BACKUP</Text>
           <View style={styles.insetCard}>
-            <TouchableOpacity style={styles.actionRow} onPress={handleReset} activeOpacity={0.7}>
+            <ScalePressable style={styles.actionRow} onPress={handleReset} haptic="warning">
               <View style={styles.rowLabelGroup}>
                 <RotateCcw size={15} color="#DC2626" />
                 <Text style={[styles.rowLabel, { color: '#DC2626' }]}>Reset Sample Data</Text>
               </View>
               <ChevronRight size={16} color="#CBD5E1" />
-            </TouchableOpacity>
+            </ScalePressable>
           </View>
         </ScrollView>
       </View>
@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
     color: '#16A34A',
   },
   scrollContent: {
-    paddingBottom: 40,
+    paddingBottom: 96,
   },
 
   /* Profile Summary Card */

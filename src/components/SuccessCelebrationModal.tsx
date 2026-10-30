@@ -1,0 +1,155 @@
+import React, { useEffect } from 'react';
+import { Modal, View, Text, StyleSheet, Pressable } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  runOnJS,
+} from 'react-native-reanimated';
+import { Check } from 'lucide-react-native';
+import { formatRupees } from '../utils/format';
+import { playTaptic } from '../utils/haptics';
+
+interface SuccessCelebrationModalProps {
+  visible: boolean;
+  amount: number;
+  memberName: string;
+  receiptNumber?: string;
+  onClose: () => void;
+}
+
+export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = ({
+  visible,
+  amount,
+  memberName,
+  receiptNumber,
+  onClose,
+}) => {
+  const scale = useSharedValue(0.4);
+  const opacity = useSharedValue(0);
+
+  useEffect(() => {
+    if (visible) {
+      playTaptic('success');
+      scale.value = withSpring(1, {
+        damping: 14,
+        stiffness: 220,
+        mass: 0.8,
+      });
+      opacity.value = withTiming(1, { duration: 180 });
+
+      const timer = setTimeout(() => {
+        scale.value = withTiming(0.8, { duration: 150 });
+        opacity.value = withTiming(0, { duration: 150 }, () => {
+          runOnJS(onClose)();
+        });
+      }, 1600);
+
+      return () => clearTimeout(timer);
+    } else {
+      scale.value = 0.4;
+      opacity.value = 0;
+    }
+  }, [visible, onClose, scale, opacity]);
+
+  const animatedCardStyle = useAnimatedStyle(() => {
+    return {
+      transform: [{ scale: scale.value }],
+      opacity: opacity.value,
+    };
+  });
+
+  if (!visible) return null;
+
+  return (
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <Pressable style={styles.overlay} onPress={onClose}>
+        <Animated.View style={[styles.card, animatedCardStyle]}>
+          <View style={styles.iconCircle}>
+            <Check size={36} color="#FFFFFF" strokeWidth={3.5} />
+          </View>
+          <Text style={styles.title}>Payment Cleared</Text>
+          <Text style={styles.amount}>{formatRupees(amount)}</Text>
+          <Text style={styles.memberName} numberOfLines={1}>
+            {memberName}
+          </Text>
+          {receiptNumber ? (
+            <View style={styles.receiptTag}>
+              <Text style={styles.receiptText}>{receiptNumber}</Text>
+            </View>
+          ) : null}
+        </Animated.View>
+      </Pressable>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.15,
+    shadowRadius: 24,
+    elevation: 8,
+  },
+  iconCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#10B981',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  title: {
+    fontSize: 19,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  amount: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    color: '#10B981',
+    marginBottom: 4,
+  },
+  memberName: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#64748B',
+    marginBottom: 12,
+  },
+  receiptTag: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  receiptText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+});

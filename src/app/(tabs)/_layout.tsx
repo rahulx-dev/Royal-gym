@@ -1,6 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Platform, StyleSheet } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { Home, Users, CreditCard, Settings } from 'lucide-react-native';
 import { playTaptic } from '../../utils/haptics';
 
@@ -10,7 +11,14 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: '#007AFF',
-        tabBarInactiveTintColor: '#94A3B8',
+        tabBarInactiveTintColor: '#8E8E93',
+        tabBarBackground: () => (
+          <BlurView
+            tint="light"
+            intensity={95}
+            style={StyleSheet.absoluteFill}
+          />
+        ),
         tabBarStyle: styles.tabBar,
         tabBarLabelStyle: styles.tabBarLabel,
         animation: 'none',
@@ -19,8 +27,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
-          tabBarIcon: ({ color, size }) => <Home size={22} color={color} strokeWidth={2} />,
+          title: 'Overview',
+          tabBarIcon: ({ color }) => <Home size={22} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -30,7 +38,7 @@ export default function TabsLayout() {
         name="members"
         options={{
           title: 'Members',
-          tabBarIcon: ({ color, size }) => <Users size={22} color={color} strokeWidth={2} />,
+          tabBarIcon: ({ color }) => <Users size={22} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -40,7 +48,7 @@ export default function TabsLayout() {
         name="payments"
         options={{
           title: 'Payments',
-          tabBarIcon: ({ color, size }) => <CreditCard size={22} color={color} strokeWidth={2} />,
+          tabBarIcon: ({ color }) => <CreditCard size={22} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -50,7 +58,7 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color, size }) => <Settings size={22} color={color} strokeWidth={2} />,
+          tabBarIcon: ({ color }) => <Settings size={22} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
           tabPress: () => playTaptic('selection'),
@@ -62,20 +70,20 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   tabBar: {
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    height: Platform.OS === 'ios' ? 86 : 64,
-    paddingTop: 8,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 10,
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: Platform.OS === 'ios' ? 'transparent' : 'rgba(255, 255, 255, 0.94)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(0, 0, 0, 0.08)',
+    height: Platform.OS === 'ios' ? 84 : 64,
+    paddingTop: 6,
+    paddingBottom: Platform.OS === 'ios' ? 24 : 10,
+    elevation: 0,
   },
   tabBarLabel: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '600',
     marginTop: 2,
   },
