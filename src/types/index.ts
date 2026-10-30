@@ -39,6 +39,13 @@ export interface Member {
   advanceCredit?: number;
   isArchived?: boolean;
   isAbsent?: boolean;
+  absentFrom?: string;
+  absentUntil?: string;
+  waivedPeriods?: string[];
+  billingStartDate?: string;
+  nextDueDate?: string;
+  planDurationMonths?: number;
+  lastBilledPeriod?: string;
   history: MemberHistoryItem[];
 }
 
@@ -58,6 +65,7 @@ export interface PaymentTransaction {
   status: 'Completed' | 'Pending' | 'Refunded';
   remainingBalance?: number;
   createdAt?: string;
+  dateConfidence?: 'exact' | 'legacy' | 'unknown';
 }
 
 export interface PaymentReceipt {

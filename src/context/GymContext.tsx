@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Member,
+  MemberHistoryItem,
   PaymentTransaction,
   GymSettings,
   GymPlanConfig,
@@ -15,6 +16,7 @@ import {
   formatTime,
   generateReceiptNumber,
 } from '../utils/format';
+import { migrateToV3, calculateNextDueDate } from '../utils/migrations';
 
 const STORAGE_KEY_MEMBERS = '@royal_gym_members_v2';
 const STORAGE_KEY_PAYMENTS = '@royal_gym_payments_v2';
@@ -792,14 +794,32 @@ const INITIAL_SETTINGS: GymSettings = {
 export const computeMemberDueStatus = (
   member: Member,
   settings: GymSettings
-): { dueStatusText: string; status: 'PAID' | 'PENDING' | 'PARTIAL'; dueAmount: number } => {
+): {
+  dueStatusText: string;
+  status: 'PAID' | 'PENDING' | 'PARTIAL';
+  dueAmount: number;
+  isOverdue: boolean;
+  daysRemainingOrOverdue: number;
+} => {
   if (member.isArchived) {
-    return { dueStatusText: 'Archived Member', status: 'PAID', dueAmount: 0 };
+    return {
+      dueStatusText: 'Archived Member',
+      status: 'PAID',
+      dueAmount: 0,
+      isOverdue: false,
+      daysRemainingOrOverdue: 0,
+    };
   }
 
-  // Absent Month Policy
+  // Absent Month Policy: freeze dues when member is marked absent
   if (settings.absentMonthPolicy && member.isAbsent) {
-    return { dueStatusText: 'Absent (Fee Paused by Policy)', status: 'PAID', dueAmount: 0 };
+    return {
+      dueStatusText: 'Absent (Fee Paused by Policy)',
+      status: 'PAID',
+      dueAmount: 0,
+      isOverdue: false,
+      daysRemainingOrOverdue: 0,
+    };
   }
 
   if (member.dueAmount === 0) {
@@ -808,57 +828,83 @@ export const computeMemberDueStatus = (
         (member.advanceCredit || 0) > 0 ? `Advance: ₹${member.advanceCredit}` : 'Fees Cleared',
       status: 'PAID',
       dueAmount: 0,
+      isOverdue: false,
+      daysRemainingOrOverdue: 0,
     };
   }
 
-  let dueDay = 1;
-  const policyLower = (settings.dueDatePolicy || '').toLowerCase();
-  if (policyLower.includes('joining')) {
-    const parsedJoined = new Date(member.joinedDate);
-    if (!isNaN(parsedJoined.getDate())) {
-      dueDay = parsedJoined.getDate();
-    } else {
-      const matchJoined = member.joinedDate.match(/\b(\d{1,2})\b/);
-      dueDay = matchJoined ? parseInt(matchJoined[1], 10) : 1;
+  // Canonical calculation based on member.nextDueDate or settings.dueDatePolicy
+  const now = new Date();
+  const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  let targetDueDate: Date;
+  if (member.nextDueDate) {
+    targetDueDate = new Date(member.nextDueDate);
+    if (isNaN(targetDueDate.getTime())) {
+      targetDueDate = new Date(now.getFullYear(), now.getMonth(), 1);
     }
   } else {
-    const match = settings.dueDatePolicy.match(/\d+/);
-    dueDay = match ? parseInt(match[0], 10) : 1;
+    let dueDay = 1;
+    const policyLower = (settings.dueDatePolicy || '').toLowerCase();
+    if (policyLower.includes('joining')) {
+      const parsedJoined = new Date(member.joinedDate);
+      dueDay = !isNaN(parsedJoined.getDate()) ? parsedJoined.getDate() : 1;
+    } else {
+      const match = settings.dueDatePolicy.match(/\d+/);
+      dueDay = match ? parseInt(match[0], 10) : 1;
+    }
+    const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    targetDueDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dueDay, daysInThisMonth));
   }
 
-  const todayDay = new Date().getDate();
+  const targetZero = new Date(targetDueDate.getFullYear(), targetDueDate.getMonth(), targetDueDate.getDate());
+  const diffTime = todayZero.getTime() - targetZero.getTime();
+  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
-  if (todayDay > dueDay) {
-    const daysOverdue = todayDay - dueDay;
+  if (diffDays > 0) {
     return {
-      dueStatusText: `Overdue by ${daysOverdue} day${daysOverdue > 1 ? 's' : ''}`,
+      dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
       status: 'PENDING',
       dueAmount: member.dueAmount,
+      isOverdue: true,
+      daysRemainingOrOverdue: diffDays,
     };
-  } else if (todayDay === dueDay) {
+  } else if (diffDays === 0) {
     return {
       dueStatusText: 'Due today',
       status: 'PENDING',
       dueAmount: member.dueAmount,
+      isOverdue: false,
+      daysRemainingOrOverdue: 0,
     };
   } else {
-    const daysLeft = dueDay - todayDay;
+    const daysLeft = Math.abs(diffDays);
     return {
       dueStatusText: `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
       status: 'PENDING',
       dueAmount: member.dueAmount,
+      isOverdue: false,
+      daysRemainingOrOverdue: daysLeft,
     };
   }
 };
 
-export const parsePaymentDate = (p: PaymentTransaction): Date => {
+export const parsePaymentDate = (
+  p: PaymentTransaction
+): { date: Date; confidence: 'exact' | 'legacy' | 'unknown' } => {
   if (p.createdAt) {
     const d = new Date(p.createdAt);
-    if (!isNaN(d.getTime())) return d;
+    if (!isNaN(d.getTime())) {
+      return { date: d, confidence: 'exact' };
+    }
   }
+
   if (p.dateStr) {
     const parsed = new Date(p.dateStr);
-    if (!isNaN(parsed.getTime())) return parsed;
+    if (!isNaN(parsed.getTime())) {
+      return { date: parsed, confidence: 'legacy' };
+    }
+
     const monthMap: Record<string, number> = {
       jan: 0,
       feb: 1,
@@ -880,19 +926,21 @@ export const parsePaymentDate = (p: PaymentTransaction): Date => {
         const y = yMatch ? parseInt(yMatch[1], 10) : 2024;
         const dMatch = lower.match(/\b(\d{1,2})\b/);
         const d = dMatch ? parseInt(dMatch[1], 10) : 1;
-        return new Date(y, mIdx, d);
+        return { date: new Date(y, mIdx, d), confidence: 'legacy' };
       }
     }
   }
+
   if (p.dateStr === 'Today' || p.dateGroup === 'TODAY') {
-    return new Date();
+    return { date: new Date(), confidence: 'legacy' };
   }
   if (p.dateStr === 'Yesterday' || p.dateGroup === 'YESTERDAY') {
     const d = new Date();
     d.setDate(d.getDate() - 1);
-    return d;
+    return { date: d, confidence: 'legacy' };
   }
-  return new Date(2024, 7, 1);
+
+  return { date: new Date(1970, 0, 1), confidence: 'unknown' };
 };
 
 interface GymContextType {
@@ -993,29 +1041,44 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           AsyncStorage.getItem(STORAGE_KEY_MEMBER_SEQ),
         ]);
 
+        let rawMembers = INITIAL_MEMBERS;
+        let rawPayments = INITIAL_PAYMENTS;
+        let rawSettings = INITIAL_SETTINGS;
+
         if (storedMembers) {
           const parsed = JSON.parse(storedMembers);
           if (Array.isArray(parsed)) {
-            setMembers(parsed);
+            rawMembers = parsed;
           }
         }
         if (storedPayments) {
           const parsedP = JSON.parse(storedPayments);
           if (Array.isArray(parsedP)) {
-            setPayments(parsedP);
+            rawPayments = parsedP;
           }
         }
         if (storedSettings) {
           const parsed = JSON.parse(storedSettings);
-          setSettings({
+          rawSettings = {
             ...INITIAL_SETTINGS,
             ...parsed,
             plans:
               parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
                 ? parsed.plans
                 : DEFAULT_PLANS,
-          });
+          };
         }
+
+        // Run safe versioned migration
+        const migrated = migrateToV3({
+          members: rawMembers,
+          payments: rawPayments,
+          settings: rawSettings,
+        });
+
+        setMembers(migrated.members);
+        setPayments(migrated.payments);
+        setSettings(rawSettings);
         if (storedReceiptSeq) {
           const num = parseInt(storedReceiptSeq, 10);
           if (!isNaN(num) && num > 0) {
@@ -1093,15 +1156,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const thisMonthTotal = payments
       .filter((p) => {
-        const d = parsePaymentDate(p);
-        return d.getMonth() === thisMonth && d.getFullYear() === thisYear;
+        const parsed = parsePaymentDate(p);
+        if (parsed.confidence === 'unknown') return false;
+        return parsed.date.getMonth() === thisMonth && parsed.date.getFullYear() === thisYear;
       })
       .reduce((acc, c) => acc + c.amount, 0);
 
     const prevMonthTotal = payments
       .filter((p) => {
-        const d = parsePaymentDate(p);
-        return d.getMonth() === prevMonth && d.getFullYear() === prevYear;
+        const parsed = parsePaymentDate(p);
+        if (parsed.confidence === 'unknown') return false;
+        return parsed.date.getMonth() === prevMonth && parsed.date.getFullYear() === prevYear;
       })
       .reduce((acc, c) => acc + c.amount, 0);
 
@@ -1329,6 +1394,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const finalJoinDate = joiningDate || formatDate(new Date());
 
+    let durationMonths = 1;
+    const lowerPlan = plan.toLowerCase();
+    if (lowerPlan.includes('annual') || lowerPlan.includes('12 month') || lowerPlan.includes('year')) {
+      durationMonths = 12;
+    } else if (lowerPlan.includes('quarter') || lowerPlan.includes('3 month')) {
+      durationMonths = 3;
+    }
+
+    const nextDueDate = calculateNextDueDate(
+      finalJoinDate,
+      durationMonths,
+      settings.dueDatePolicy
+    );
+
     const newMember: Member = {
       id,
       fullName: name,
@@ -1346,6 +1425,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       planFee,
       totalPaid: initialPaid,
       joinedDate: finalJoinDate,
+      billingStartDate: finalJoinDate,
+      nextDueDate,
+      planDurationMonths: durationMonths,
+      isAbsent: false,
+      waivedPeriods: [],
       admissionFee,
       admissionStatus: initialPaid >= admissionFee ? 'Paid' : 'Pending',
       photoUri,
@@ -1451,30 +1535,47 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Waive Member Fee under Absent Month Policy
+  // Waive Member Fee under Absent Month Policy (Prevents duplicate waivers)
   const waiveMemberFee = (memberId: string, reason = 'Absent Month Policy Waiver'): boolean => {
     const member = members.find((m) => m.id === memberId);
     if (!member || member.dueAmount <= 0) return false;
 
-    const waivedAmount = member.dueAmount;
     const now = new Date();
-    const historyItem = {
+    const currentPeriod = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+
+    // Prevent double-waivers for the same period
+    if (member.waivedPeriods && member.waivedPeriods.includes(currentPeriod)) {
+      return false;
+    }
+
+    const waivedAmount = member.dueAmount;
+    const historyItem: MemberHistoryItem = {
       id: `H-${Date.now()}`,
-      monthYear: now.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+      monthYear: currentPeriod,
       date: formatDate(now),
-      status: 'Waived' as const,
-      details: `${formatDate(now)} • ${reason} • Waived ₹${waivedAmount}`,
+      status: 'Waived',
+      details: `${formatDate(now)} • ${reason} • Waived ₹${waivedAmount} (${currentPeriod})`,
       amount: 0,
     };
+
+    const nextDueDate = calculateNextDueDate(
+      now.toISOString().slice(0, 10),
+      member.planDurationMonths || 1,
+      settings.dueDatePolicy
+    );
 
     setMembers((prev) =>
       prev.map((m) => {
         if (m.id === memberId) {
+          const updatedPeriods = [...(m.waivedPeriods || []), currentPeriod];
           return {
             ...m,
             dueAmount: 0,
             status: 'PAID',
             isAbsent: true,
+            absentFrom: m.absentFrom || now.toISOString().slice(0, 10),
+            waivedPeriods: updatedPeriods,
+            nextDueDate,
             dueStatusText: 'Fees Cleared (Waived)',
             history: [historyItem, ...m.history],
           };
@@ -1487,6 +1588,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Toggle Member Absent Flag for Automatic Fee Pause
   const toggleMemberAbsent = (memberId: string): boolean => {
+    const now = new Date();
     setMembers((prev) =>
       prev.map((m) => {
         if (m.id === memberId) {
@@ -1494,6 +1596,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return {
             ...m,
             isAbsent: nextAbsent,
+            absentFrom: nextAbsent ? now.toISOString().slice(0, 10) : undefined,
+            absentUntil: nextAbsent ? undefined : now.toISOString().slice(0, 10),
             dueStatusText: nextAbsent ? 'Absent (Fees Paused)' : 'Active Member',
           };
         }
@@ -1506,11 +1610,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Real Database Backup & Restore with Strict Schema Validation
   const exportBackup = async (): Promise<GymBackupData> => {
     const now = new Date().toISOString();
+    // Exclude ownerPasscode from exported backup for security
+    const { ownerPasscode: _, ...safeSettings } = settings;
     const backup: GymBackupData = {
       app: 'RoyalGym',
-      version: '2.0',
+      version: '3.0',
       exportedAt: now,
-      settings: { ...settings, lastSynced: now },
+      settings: safeSettings as GymSettings,
       members,
       payments,
       receiptSeq: receiptSeqRef.current,
@@ -1527,76 +1633,143 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       throw new Error('Invalid Royal Gym backup file: root structure is missing or malformed.');
     }
 
-    // Validate members schema
+    const memberIdSet = new Set<string>();
+    const txnIdSet = new Set<string>();
+    const receiptNumSet = new Set<string>();
+
+    // 1. Transactional validation & normalization of members
+    const normalizedMembers: Member[] = [];
     for (const m of data.members) {
-      if (
-        !m ||
-        typeof m !== 'object' ||
-        typeof m.id !== 'string' ||
-        !m.id.trim() ||
-        typeof m.fullName !== 'string' ||
-        !m.fullName.trim() ||
-        typeof m.dueAmount !== 'number' ||
-        isNaN(m.dueAmount) ||
-        m.dueAmount < 0
-      ) {
-        throw new Error(`Corrupted member record in backup: ${m?.fullName || m?.id || 'Unknown'}`);
+      if (!m || typeof m !== 'object') {
+        throw new Error('Backup contains an invalid member entry.');
       }
+      if (typeof m.id !== 'string' || !m.id.trim()) {
+        throw new Error('Member record missing valid ID.');
+      }
+      if (memberIdSet.has(m.id)) {
+        throw new Error(`Duplicate member ID found in backup: ${m.id}`);
+      }
+      memberIdSet.add(m.id);
+
+      if (typeof m.fullName !== 'string' || !m.fullName.trim()) {
+        throw new Error(`Member ${m.id} has invalid full name.`);
+      }
+      if (typeof m.dueAmount !== 'number' || isNaN(m.dueAmount) || m.dueAmount < 0) {
+        throw new Error(`Member ${m.fullName} has invalid due amount.`);
+      }
+      if (typeof m.totalPaid !== 'number' || isNaN(m.totalPaid) || m.totalPaid < 0) {
+        throw new Error(`Member ${m.fullName} has invalid total paid amount.`);
+      }
+      if (
+        m.advanceCredit !== undefined &&
+        (typeof m.advanceCredit !== 'number' || isNaN(m.advanceCredit) || m.advanceCredit < 0)
+      ) {
+        throw new Error(`Member ${m.fullName} has invalid advance credit value.`);
+      }
+
+      normalizedMembers.push({
+        ...m,
+        phone: typeof m.phone === 'string' ? m.phone.trim() : '',
+        initials: m.initials || m.fullName.slice(0, 2).toUpperCase(),
+        plan: m.plan || '1 Month Plan',
+        planFee: typeof m.planFee === 'number' && m.planFee >= 0 ? m.planFee : 500,
+        admissionFee: typeof m.admissionFee === 'number' && m.admissionFee >= 0 ? m.admissionFee : 800,
+        admissionStatus: m.admissionStatus || 'Paid',
+        status: m.dueAmount === 0 ? 'PAID' : 'PENDING',
+        dueStatusText: m.dueStatusText || (m.dueAmount === 0 ? 'Fees Cleared' : `Due ₹${m.dueAmount}`),
+        history: Array.isArray(m.history) ? m.history : [],
+        isArchived: Boolean(m.isArchived),
+        isAbsent: Boolean(m.isAbsent),
+        waivedPeriods: Array.isArray(m.waivedPeriods) ? m.waivedPeriods : [],
+      });
     }
 
-    // Validate payments schema
+    // 2. Transactional validation & normalization of payments
+    const normalizedPayments: PaymentTransaction[] = [];
     for (const p of data.payments) {
-      if (
-        !p ||
-        typeof p !== 'object' ||
-        typeof p.id !== 'string' ||
-        !p.id.trim() ||
-        typeof p.receiptNumber !== 'string' ||
-        !p.receiptNumber.trim() ||
-        typeof p.amount !== 'number' ||
-        isNaN(p.amount) ||
-        p.amount <= 0 ||
-        (p.mode !== 'UPI' && p.mode !== 'CASH')
-      ) {
-        throw new Error(`Corrupted payment transaction in backup: ${p?.receiptNumber || p?.id || 'Unknown'}`);
+      if (!p || typeof p !== 'object') {
+        throw new Error('Backup contains an invalid payment transaction.');
       }
+      if (typeof p.id !== 'string' || !p.id.trim()) {
+        throw new Error('Payment transaction missing valid ID.');
+      }
+      if (txnIdSet.has(p.id)) {
+        throw new Error(`Duplicate transaction ID found in backup: ${p.id}`);
+      }
+      txnIdSet.add(p.id);
+
+      if (typeof p.receiptNumber !== 'string' || !p.receiptNumber.trim()) {
+        throw new Error(`Transaction ${p.id} missing valid receipt number.`);
+      }
+      if (receiptNumSet.has(p.receiptNumber)) {
+        throw new Error(`Duplicate receipt number in backup: ${p.receiptNumber}`);
+      }
+      receiptNumSet.add(p.receiptNumber);
+
+      if (typeof p.amount !== 'number' || isNaN(p.amount) || p.amount <= 0 || !isFinite(p.amount)) {
+        throw new Error(`Transaction ${p.receiptNumber} has invalid payment amount.`);
+      }
+      if (p.mode !== 'UPI' && p.mode !== 'CASH') {
+        throw new Error(`Transaction ${p.receiptNumber} has unsupported mode: ${p.mode}`);
+      }
+
+      // Referential integrity check: payment must belong to an existing member
+      if (!memberIdSet.has(p.memberId)) {
+        throw new Error(`Payment ${p.receiptNumber} references non-existent member ID: ${p.memberId}`);
+      }
+
+      normalizedPayments.push({
+        ...p,
+        memberName: p.memberName || 'Member',
+        memberPhone: p.memberPhone || '',
+        memberInitials: p.memberInitials || 'M',
+        dateGroup: p.dateGroup || 'EARLIER',
+        dateStr: p.dateStr || 'Recent',
+        time: p.time || '12:00 PM',
+        status: p.status || 'Completed',
+        remainingBalance:
+          typeof p.remainingBalance === 'number' && p.remainingBalance >= 0 ? p.remainingBalance : 0,
+      });
     }
 
-    // Monotonic sequences: guarantee imported backup never rolls back counters
+    // 3. Monotonic sequences: guarantee imported backup never rolls back counters
     let maxImportedReceipt = data.receiptSeq || 0;
-    for (const p of data.payments) {
-      const match = p.receiptNumber?.match(/\d+$/);
+    for (const p of normalizedPayments) {
+      const match = p.receiptNumber.match(/\d+$/);
       if (match) {
         const num = parseInt(match[0], 10);
         if (!isNaN(num) && num > maxImportedReceipt) maxImportedReceipt = num;
       }
     }
-    const safeReceiptSeq = Math.max(receiptSeqRef.current, maxImportedReceipt + 1);
-    receiptSeqRef.current = safeReceiptSeq;
-    setReceiptSeq(safeReceiptSeq);
+    const safeReceiptSeq = Math.max(receiptSeqRef.current, maxImportedReceipt + 1, 1050);
 
     let maxImportedMember = data.memberSeq || 0;
-    for (const m of data.members) {
-      const match = m.id?.match(/\d+$/);
+    for (const m of normalizedMembers) {
+      const match = m.id.match(/\d+$/);
       if (match) {
         const num = parseInt(match[0], 10);
         if (!isNaN(num) && num > maxImportedMember) maxImportedMember = num;
       }
     }
-    const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1);
+    const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1, 183);
+
+    // 4. Atomic Commit
+    receiptSeqRef.current = safeReceiptSeq;
+    setReceiptSeq(safeReceiptSeq);
     memberSeqRef.current = safeMemberSeq;
     setMemberSeq(safeMemberSeq);
 
-    setMembers(data.members);
-    setPayments(data.payments);
+    setMembers(normalizedMembers);
+    setPayments(normalizedPayments);
+
     if (data.settings && typeof data.settings === 'object' && data.settings.gymName) {
-      setSettings(data.settings);
+      const { ownerPasscode: _, ...safeSettings } = data.settings;
+      setSettings((prev) => ({ ...prev, ...safeSettings }));
     }
 
     await Promise.all([
-      AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(data.members)),
-      AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(data.payments)),
-      AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(data.settings || settings)),
+      AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(normalizedMembers)),
+      AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(normalizedPayments)),
       AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq)),
       AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq)),
     ]);

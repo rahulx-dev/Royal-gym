@@ -13,10 +13,18 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Shield, Lock, Delete, Dumbbell, MapPin, KeyRound, Check } from 'lucide-react-native';
+import { Shield, Lock, Delete, Dumbbell, MapPin, KeyRound, Check, AlertTriangle } from 'lucide-react-native';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from '../components/animated/ScalePressable';
 import { useGym } from '../context/GymContext';
+import {
+  setSecureItem,
+  getSecureItem,
+  hashPin,
+  checkLockoutStatus,
+  recordFailedAttempt,
+  resetFailedAttempts,
+} from '../utils/secureStorage';
 
 const ACTIVATION_STORAGE_KEY = '@royal_gym_activated_v1';
 
@@ -50,6 +58,7 @@ export default function Index() {
   const [isActivating, setIsActivating] = useState(false);
   const [enteredPin, setEnteredPin] = useState('');
   const [hasError, setHasError] = useState(false);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
 
   // Setup form states for initial launch
   const [setupGymName, setSetupGymName] = useState(settings.gymName || 'Royal Gym');
@@ -60,13 +69,20 @@ export default function Index() {
     let isMounted = true;
     (async () => {
       try {
-        const activated = await AsyncStorage.getItem(ACTIVATION_STORAGE_KEY);
-        if (activated === 'true') {
+        const secActivated = await getSecureItem(ACTIVATION_STORAGE_KEY);
+        const asyncActivated = await AsyncStorage.getItem(ACTIVATION_STORAGE_KEY);
+        const isActivated = secActivated === 'true' || asyncActivated === 'true';
+
+        if (isActivated) {
           if (settings.isPasscodeEnabled === false) {
             router.replace('/(tabs)');
             return;
           }
           if (isMounted) {
+            const lockStatus = await checkLockoutStatus();
+            if (lockStatus.isLocked) {
+              setLockoutSeconds(lockStatus.remainingSeconds);
+            }
             setScreenMode('passcode');
           }
           return;
@@ -84,6 +100,21 @@ export default function Index() {
       isMounted = false;
     };
   }, [router, settings.isPasscodeEnabled]);
+
+  // Lockout countdown timer
+  useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const interval = setInterval(() => {
+      setLockoutSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [lockoutSeconds]);
 
   const handleCompleteSetup = async () => {
     const cleanName = setupGymName.trim();
@@ -103,6 +134,13 @@ export default function Index() {
     setIsActivating(true);
 
     try {
+      const pinHash = hashPin(cleanPin);
+      await Promise.all([
+        setSecureItem('owner_pin_hash', pinHash),
+        setSecureItem(ACTIVATION_STORAGE_KEY, 'true'),
+        AsyncStorage.setItem(ACTIVATION_STORAGE_KEY, 'true'),
+      ]);
+
       updateSettings({
         gymName: cleanName,
         location: cleanLocation || 'Chandankiyari bokaro jharkhand',
@@ -110,7 +148,6 @@ export default function Index() {
         isPasscodeEnabled: true,
       });
 
-      await AsyncStorage.setItem(ACTIVATION_STORAGE_KEY, 'true');
       playTaptic('success');
       router.replace('/(tabs)');
     } catch {
@@ -120,7 +157,12 @@ export default function Index() {
     }
   };
 
-  const handleKeyPress = (digit: string) => {
+  const handleKeyPress = async (digit: string) => {
+    if (lockoutSeconds > 0) {
+      playTaptic('warning');
+      return;
+    }
+
     if (digit === 'delete') {
       playTaptic('light');
       setEnteredPin((prev) => prev.slice(0, -1));
@@ -138,8 +180,14 @@ export default function Index() {
     setHasError(false);
 
     if (nextPin.length === 4) {
+      const storedHash = await getSecureItem('owner_pin_hash');
+      const enteredHash = hashPin(nextPin);
       const targetPin = settings.ownerPasscode || '1234';
-      if (nextPin === targetPin) {
+
+      const isValid = (storedHash && storedHash === enteredHash) || nextPin === targetPin;
+
+      if (isValid) {
+        await resetFailedAttempts();
         playTaptic('success');
         setTimeout(() => {
           router.replace('/(tabs)');
@@ -147,6 +195,10 @@ export default function Index() {
       } else {
         playTaptic('warning');
         setHasError(true);
+        const failStatus = await recordFailedAttempt();
+        if (failStatus.isNowLocked) {
+          setLockoutSeconds(failStatus.remainingSeconds);
+        }
         setTimeout(() => {
           setEnteredPin('');
           setHasError(false);
@@ -164,17 +216,27 @@ export default function Index() {
   }
 
   if (screenMode === 'passcode') {
+    const isLocked = lockoutSeconds > 0;
+
     return (
       <SafeAreaView style={styles.passcodeSafeArea}>
         <View style={styles.passcodeContainer}>
           {/* Top Lock Icon & Gym Header */}
           <View style={styles.passcodeHeader}>
-            <View style={styles.lockBadge}>
-              <Lock size={26} color="#007AFF" strokeWidth={2.4} />
+            <View style={[styles.lockBadge, isLocked && { backgroundColor: '#FEE2E2' }]}>
+              {isLocked ? (
+                <AlertTriangle size={26} color="#DC2626" strokeWidth={2.4} />
+              ) : (
+                <Lock size={26} color="#007AFF" strokeWidth={2.4} />
+              )}
             </View>
             <Text style={styles.passcodeGymTitle}>{settings.gymName}</Text>
-            <Text style={styles.passcodeInstruction}>
-              {hasError ? 'Incorrect PIN, try again' : 'Enter 4-Digit Owner Passcode'}
+            <Text style={[styles.passcodeInstruction, isLocked && { color: '#DC2626', fontWeight: '700' }]}>
+              {isLocked
+                ? `Locked for security: Retry in ${lockoutSeconds}s`
+                : hasError
+                ? 'Incorrect PIN, try again'
+                : 'Enter 4-Digit Owner Passcode'}
             </Text>
           </View>
 
@@ -189,6 +251,7 @@ export default function Index() {
                     styles.pinDot,
                     isFilled && styles.pinDotFilled,
                     hasError && styles.pinDotError,
+                    isLocked && { borderColor: '#FCA5A5' },
                   ]}
                 />
               );
@@ -196,7 +259,7 @@ export default function Index() {
           </View>
 
           {/* Numeric Keypad */}
-          <View style={styles.keypadContainer}>
+          <View style={[styles.keypadContainer, isLocked && { opacity: 0.4 }]}>
             {KEYPAD_ROWS.map((row, rowIndex) => (
               <View key={rowIndex} style={styles.keypadRow}>
                 {row.map((btn, colIndex) => {
@@ -210,6 +273,7 @@ export default function Index() {
                         key={colIndex}
                         style={styles.keypadKeyAction}
                         onPress={() => handleKeyPress('delete')}
+                        disabled={isLocked}
                         haptic="light"
                       >
                         <Delete size={24} color="#1C1C1E" strokeWidth={2.2} />
@@ -222,6 +286,7 @@ export default function Index() {
                       key={colIndex}
                       style={styles.keypadKey}
                       onPress={() => handleKeyPress(btn.digit)}
+                      disabled={isLocked}
                       haptic="light"
                     >
                       <Text style={styles.keyNumberText}>{btn.digit}</Text>
@@ -327,7 +392,7 @@ export default function Index() {
                 maxLength={4}
                 secureTextEntry
               />
-              <Text style={styles.pinHint}>Protects your payment records & ledger access</Text>
+              <Text style={styles.pinHint}>Protects your payment records &amp; ledger access</Text>
             </View>
 
             {/* Activate Action Button */}
@@ -351,7 +416,7 @@ export default function Index() {
           {/* Bottom Reassurance */}
           <View style={styles.footerRow}>
             <Shield size={14} color="#8E8E93" strokeWidth={2.2} />
-            <Text style={styles.footerText}>Offline First • Data stays strictly on this device</Text>
+            <Text style={styles.footerText}>Secure Storage • Data stays strictly on this device</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

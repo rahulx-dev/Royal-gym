@@ -41,7 +41,8 @@
           "organization": "arise-r1",
           "project": "royal-gym"
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

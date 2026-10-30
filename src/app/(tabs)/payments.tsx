@@ -77,8 +77,9 @@ export default function PaymentsScreen() {
     const targetYear = targetDate.getFullYear();
 
     return payments.filter((p) => {
-      const d = parsePaymentDate(p);
-      return d.getMonth() === targetMonth && d.getFullYear() === targetYear;
+      const parsed = parsePaymentDate(p);
+      if (parsed.confidence === 'unknown') return false;
+      return parsed.date.getMonth() === targetMonth && parsed.date.getFullYear() === targetYear;
     });
   }, [payments, targetDate]);
 

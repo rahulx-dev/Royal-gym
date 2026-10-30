@@ -38,6 +38,7 @@ import { useGym } from '../../context/GymContext';
 import { GymPlanConfig } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
+import { setSecureItem, hashPin } from '../../utils/secureStorage';
 
 export default function SettingsScreen() {
   const {
@@ -277,12 +278,13 @@ export default function SettingsScreen() {
     }
   };
 
-  const handleSavePasscode = () => {
-    const cleanPin = passcodeInput.trim();
-    if (cleanPin.length < 4) {
-      Alert.alert('Invalid PIN', 'Please enter a 4-digit passcode.');
+  const handleSavePasscode = async () => {
+    const cleanPin = passcodeInput.trim().replace(/[^0-9]/g, '');
+    if (cleanPin.length !== 4) {
+      Alert.alert('Invalid PIN', 'Please enter a 4-digit numeric passcode.');
       return;
     }
+    await setSecureItem('owner_pin_hash', hashPin(cleanPin));
     updateSettings({ ownerPasscode: cleanPin, isPasscodeEnabled: true });
     playTaptic('success');
     setActiveModal(null);
