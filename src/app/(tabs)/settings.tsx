@@ -285,10 +285,10 @@ export default function SettingsScreen() {
       return;
     }
     await setSecureItem('owner_pin_hash', hashPin(cleanPin));
-    updateSettings({ ownerPasscode: cleanPin, isPasscodeEnabled: true });
+    updateSettings({ isPasscodeEnabled: true });
     playTaptic('success');
     setActiveModal(null);
-    Alert.alert('Passcode Updated', `Your owner passcode is set to ${cleanPin}.`);
+    Alert.alert('Passcode Updated', 'Your owner passcode has been securely hashed and updated.');
   };
 
   const handleExportReport = async () => {
@@ -626,7 +626,7 @@ export default function SettingsScreen() {
               style={styles.cellRow}
               onPress={() => {
                 playTaptic('light');
-                setPasscodeInput(settings.ownerPasscode || '1234');
+                setPasscodeInput('');
                 setActiveModal('passcode');
               }}
               haptic="light"
@@ -638,7 +638,7 @@ export default function SettingsScreen() {
                 <View>
                   <Text style={styles.cellTitle}>Owner Passcode PIN</Text>
                   <Text style={styles.cellSub}>
-                    PIN: {settings.ownerPasscode || '1234'} • Tap to change
+                    Secure Store Active • Tap to change PIN
                   </Text>
                 </View>
                 <Switch

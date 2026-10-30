@@ -41,6 +41,7 @@ export interface Member {
   isAbsent?: boolean;
   absentFrom?: string;
   absentUntil?: string;
+  pausedDueAmount?: number;
   waivedPeriods?: string[];
   billingStartDate?: string;
   nextDueDate?: string;

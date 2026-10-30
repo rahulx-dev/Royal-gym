@@ -1,4 +1,5 @@
 import { Member, PaymentTransaction, GymSettings } from '../types';
+import { toLocalISODate } from './format';
 
 export const CURRENT_DATA_VERSION = 3;
 
@@ -35,7 +36,7 @@ export const calculateNextDueDate = (
     next.setDate(Math.min(policyDay, daysInTargetMonth));
   }
 
-  return next.toISOString().slice(0, 10);
+  return toLocalISODate(next);
 };
 
 // Migrate dataset safely to v3
@@ -48,6 +49,7 @@ export const migrateToV3 = (raw: {
   memberSeq?: number;
 }): MigratedDataset => {
   const dueDatePolicy = raw.settings?.dueDatePolicy || '1st of every month';
+  const todayStr = toLocalISODate(new Date());
 
   // 1. Migrate Members
   const migratedMembers: Member[] = raw.members.map((m) => {
@@ -63,8 +65,22 @@ export const migrateToV3 = (raw: {
       }
     }
 
-    const billingStartDate = m.billingStartDate || m.joinedDate || new Date().toISOString().slice(0, 10);
-    const nextDueDate = m.nextDueDate || calculateNextDueDate(billingStartDate, durationMonths, dueDatePolicy);
+    const billingStartDate =
+      m.billingStartDate ||
+      (m.joinedDate && !isNaN(new Date(m.joinedDate).getTime())
+        ? toLocalISODate(new Date(m.joinedDate))
+        : todayStr);
+
+    let nextDueDate = m.nextDueDate;
+    if (!nextDueDate) {
+      if (m.dueAmount === 0 && m.status === 'PAID') {
+        // Active paid member: fees cleared for current period, next due in next cycle
+        nextDueDate = calculateNextDueDate(todayStr, durationMonths, dueDatePolicy);
+      } else {
+        // Pending member: due date was/is in this cycle
+        nextDueDate = calculateNextDueDate(billingStartDate, durationMonths, dueDatePolicy);
+      }
+    }
 
     return {
       ...m,
@@ -79,12 +95,23 @@ export const migrateToV3 = (raw: {
   });
 
   // 2. Migrate Payments with Date Confidence Classification
+  const VALID_MONTH_REGEX = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i;
+  const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}/;
+
   const migratedPayments: PaymentTransaction[] = raw.payments.map((p) => {
     let confidence: 'exact' | 'legacy' | 'unknown' = 'unknown';
 
     if (p.createdAt && !isNaN(new Date(p.createdAt).getTime())) {
       confidence = 'exact';
-    } else if (p.dateStr && (p.dateStr === 'Today' || p.dateStr === 'Yesterday' || p.dateStr.match(/[a-zA-Z]{3}/))) {
+    } else if (
+      p.dateStr &&
+      (p.dateStr === 'Today' ||
+        p.dateStr === 'Yesterday' ||
+        p.dateGroup === 'TODAY' ||
+        p.dateGroup === 'YESTERDAY' ||
+        VALID_MONTH_REGEX.test(p.dateStr) ||
+        ISO_DATE_REGEX.test(p.dateStr))
+    ) {
       confidence = 'legacy';
     } else {
       confidence = 'unknown';

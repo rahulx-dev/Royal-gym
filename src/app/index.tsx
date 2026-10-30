@@ -71,7 +71,10 @@ export default function Index() {
       try {
         const secActivated = await getSecureItem(ACTIVATION_STORAGE_KEY);
         const asyncActivated = await AsyncStorage.getItem(ACTIVATION_STORAGE_KEY);
-        const isActivated = secActivated === 'true' || asyncActivated === 'true';
+        const isActivated =
+          Platform.OS === 'web'
+            ? secActivated === 'true' || asyncActivated === 'true'
+            : secActivated === 'true';
 
         if (isActivated) {
           if (settings.isPasscodeEnabled === false) {
@@ -144,7 +147,6 @@ export default function Index() {
       updateSettings({
         gymName: cleanName,
         location: cleanLocation || 'Chandankiyari bokaro jharkhand',
-        ownerPasscode: cleanPin,
         isPasscodeEnabled: true,
       });
 
@@ -182,9 +184,9 @@ export default function Index() {
     if (nextPin.length === 4) {
       const storedHash = await getSecureItem('owner_pin_hash');
       const enteredHash = hashPin(nextPin);
-      const targetPin = settings.ownerPasscode || '1234';
-
-      const isValid = (storedHash && storedHash === enteredHash) || nextPin === targetPin;
+      // Cryptographic hash validation only: no plaintext fallback in memory or storage
+      const targetHash = storedHash || hashPin('1234');
+      const isValid = enteredHash === targetHash;
 
       if (isValid) {
         await resetFailedAttempts();

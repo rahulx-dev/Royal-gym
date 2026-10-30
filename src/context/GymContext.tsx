@@ -15,6 +15,7 @@ import {
   formatDate,
   formatTime,
   generateReceiptNumber,
+  toLocalISODate,
 } from '../utils/format';
 import { migrateToV3, calculateNextDueDate } from '../utils/migrations';
 
@@ -822,17 +823,6 @@ export const computeMemberDueStatus = (
     };
   }
 
-  if (member.dueAmount === 0) {
-    return {
-      dueStatusText:
-        (member.advanceCredit || 0) > 0 ? `Advance: ₹${member.advanceCredit}` : 'Fees Cleared',
-      status: 'PAID',
-      dueAmount: 0,
-      isOverdue: false,
-      daysRemainingOrOverdue: 0,
-    };
-  }
-
   // Canonical calculation based on member.nextDueDate or settings.dueDatePolicy
   const now = new Date();
   const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -861,28 +851,83 @@ export const computeMemberDueStatus = (
   const diffTime = todayZero.getTime() - targetZero.getTime();
   const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
+  // If member has explicit outstanding dueAmount > 0
+  if (member.dueAmount > 0) {
+    if (diffDays > 0) {
+      return {
+        dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
+        status: 'PENDING',
+        dueAmount: member.dueAmount,
+        isOverdue: true,
+        daysRemainingOrOverdue: diffDays,
+      };
+    } else if (diffDays === 0) {
+      return {
+        dueStatusText: 'Due today',
+        status: 'PENDING',
+        dueAmount: member.dueAmount,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    } else {
+      const daysLeft = Math.abs(diffDays);
+      return {
+        dueStatusText: `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
+        status: 'PENDING',
+        dueAmount: member.dueAmount,
+        isOverdue: false,
+        daysRemainingOrOverdue: daysLeft,
+      };
+    }
+  }
+
+  // Member dueAmount === 0 (previously cleared)
+  // Check if recurring cycle has passed targetDueDate
   if (diffDays > 0) {
-    return {
-      dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
-      status: 'PENDING',
-      dueAmount: member.dueAmount,
-      isOverdue: true,
-      daysRemainingOrOverdue: diffDays,
-    };
+    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
+    if (effectiveDue > 0) {
+      return {
+        dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
+        status: 'PENDING',
+        dueAmount: effectiveDue,
+        isOverdue: true,
+        daysRemainingOrOverdue: diffDays,
+      };
+    } else {
+      return {
+        dueStatusText: (member.advanceCredit || 0) > 0 ? 'Covered by Advance' : 'Fees Cleared',
+        status: 'PAID',
+        dueAmount: 0,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    }
   } else if (diffDays === 0) {
-    return {
-      dueStatusText: 'Due today',
-      status: 'PENDING',
-      dueAmount: member.dueAmount,
-      isOverdue: false,
-      daysRemainingOrOverdue: 0,
-    };
+    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
+    if (effectiveDue > 0) {
+      return {
+        dueStatusText: 'Due today',
+        status: 'PENDING',
+        dueAmount: effectiveDue,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    } else {
+      return {
+        dueStatusText: (member.advanceCredit || 0) > 0 ? 'Covered by Advance' : 'Fees Cleared',
+        status: 'PAID',
+        dueAmount: 0,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    }
   } else {
     const daysLeft = Math.abs(diffDays);
     return {
-      dueStatusText: `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
-      status: 'PENDING',
-      dueAmount: member.dueAmount,
+      dueStatusText:
+        (member.advanceCredit || 0) > 0 ? `Advance: ₹${member.advanceCredit}` : 'Fees Cleared',
+      status: 'PAID',
+      dueAmount: 0,
       isOverdue: false,
       daysRemainingOrOverdue: daysLeft,
     };
@@ -897,6 +942,15 @@ export const parsePaymentDate = (
     if (!isNaN(d.getTime())) {
       return { date: d, confidence: 'exact' };
     }
+  }
+
+  if (p.dateStr === 'Today' || p.dateGroup === 'TODAY') {
+    return { date: new Date(), confidence: 'legacy' };
+  }
+  if (p.dateStr === 'Yesterday' || p.dateGroup === 'YESTERDAY') {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return { date: d, confidence: 'legacy' };
   }
 
   if (p.dateStr) {
@@ -929,15 +983,6 @@ export const parsePaymentDate = (
         return { date: new Date(y, mIdx, d), confidence: 'legacy' };
       }
     }
-  }
-
-  if (p.dateStr === 'Today' || p.dateGroup === 'TODAY') {
-    return { date: new Date(), confidence: 'legacy' };
-  }
-  if (p.dateStr === 'Yesterday' || p.dateGroup === 'YESTERDAY') {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return { date: d, confidence: 'legacy' };
   }
 
   return { date: new Date(1970, 0, 1), confidence: 'unknown' };
@@ -1128,6 +1173,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const computed = computeMemberDueStatus(m, settings);
       return {
         ...m,
+        dueAmount: computed.dueAmount,
         dueStatusText: computed.dueStatusText,
         status: computed.status,
       };
@@ -1199,6 +1245,21 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const receiptNumber = reserveReceiptNumber();
 
     const now = new Date();
+    const todayStr = toLocalISODate(now);
+    const baseDateStr = member.nextDueDate || todayStr;
+    let nextDueDate = calculateNextDueDate(
+      baseDateStr,
+      member.planDurationMonths || 1,
+      settings.dueDatePolicy
+    );
+    if (new Date(nextDueDate).getTime() <= now.getTime()) {
+      nextDueDate = calculateNextDueDate(
+        todayStr,
+        member.planDurationMonths || 1,
+        settings.dueDatePolicy
+      );
+    }
+
     const historyItem = {
       id: `H-${Date.now()}`,
       monthYear: now.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
@@ -1218,6 +1279,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status: 'PAID',
             dueStatusText: (m.advanceCredit || 0) > 0 ? `Advance: ₹${m.advanceCredit}` : 'Fees Cleared',
             totalPaid: m.totalPaid + amountPaid,
+            nextDueDate,
+            billingStartDate: todayStr,
             history: [historyItem, ...m.history],
           };
         }
@@ -1240,6 +1303,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'Completed',
       remainingBalance: 0,
       createdAt: now.toISOString(),
+      dateConfidence: 'exact',
     };
 
     setPayments((prev) => [newTxn, ...prev]);
@@ -1273,6 +1337,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const receiptNumber = reserveReceiptNumber();
 
     const now = new Date();
+    const todayStr = toLocalISODate(now);
     let remainingDue = 0;
     let newAdvance = member.advanceCredit || 0;
 
@@ -1285,6 +1350,23 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const newStatus = remainingDue === 0 ? ('PAID' as const) : ('PARTIAL' as const);
+
+    let nextDueDate = member.nextDueDate;
+    if (remainingDue === 0) {
+      const baseDateStr = member.nextDueDate || todayStr;
+      nextDueDate = calculateNextDueDate(
+        baseDateStr,
+        member.planDurationMonths || 1,
+        settings.dueDatePolicy
+      );
+      if (new Date(nextDueDate).getTime() <= now.getTime()) {
+        nextDueDate = calculateNextDueDate(
+          todayStr,
+          member.planDurationMonths || 1,
+          settings.dueDatePolicy
+        );
+      }
+    }
 
     const historyItem = {
       id: `H-${Date.now()}`,
@@ -1315,6 +1397,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   : 'Fees Cleared'
                 : `₹${remainingDue} remaining`,
             totalPaid: m.totalPaid + amount,
+            nextDueDate: remainingDue === 0 ? nextDueDate : m.nextDueDate,
+            billingStartDate: remainingDue === 0 ? todayStr : m.billingStartDate,
             history: [historyItem, ...m.history],
           };
         }
@@ -1337,6 +1421,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'Completed',
       remainingBalance: remainingDue,
       createdAt: now.toISOString(),
+      dateConfidence: 'exact',
     };
 
     setPayments((prev) => [newTxn, ...prev]);
@@ -1558,8 +1643,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       amount: 0,
     };
 
+    const todayStr = toLocalISODate(now);
     const nextDueDate = calculateNextDueDate(
-      now.toISOString().slice(0, 10),
+      todayStr,
       member.planDurationMonths || 1,
       settings.dueDatePolicy
     );
@@ -1573,7 +1659,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             dueAmount: 0,
             status: 'PAID',
             isAbsent: true,
-            absentFrom: m.absentFrom || now.toISOString().slice(0, 10),
+            absentFrom: m.absentFrom || todayStr,
             waivedPeriods: updatedPeriods,
             nextDueDate,
             dueStatusText: 'Fees Cleared (Waived)',
@@ -1586,20 +1672,46 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Toggle Member Absent Flag for Automatic Fee Pause
+  // Toggle Member Absent Flag for Automatic Fee Pause & Resume
   const toggleMemberAbsent = (memberId: string): boolean => {
     const now = new Date();
+    const todayStr = toLocalISODate(now);
     setMembers((prev) =>
       prev.map((m) => {
         if (m.id === memberId) {
           const nextAbsent = !m.isAbsent;
-          return {
-            ...m,
-            isAbsent: nextAbsent,
-            absentFrom: nextAbsent ? now.toISOString().slice(0, 10) : undefined,
-            absentUntil: nextAbsent ? undefined : now.toISOString().slice(0, 10),
-            dueStatusText: nextAbsent ? 'Absent (Fees Paused)' : 'Active Member',
-          };
+          if (nextAbsent) {
+            // Pausing: stash dueAmount into pausedDueAmount
+            return {
+              ...m,
+              isAbsent: true,
+              pausedDueAmount: m.dueAmount,
+              dueAmount: 0,
+              absentFrom: todayStr,
+              absentUntil: undefined,
+              status: 'PAID',
+              dueStatusText: 'Absent (Fees Paused)',
+            };
+          } else {
+            // Resuming: restore paused dues, reset billing cycle from today
+            const restoredDue = m.pausedDueAmount !== undefined ? m.pausedDueAmount : m.dueAmount;
+            const newNextDueDate = calculateNextDueDate(
+              todayStr,
+              m.planDurationMonths || 1,
+              settings.dueDatePolicy
+            );
+            return {
+              ...m,
+              isAbsent: false,
+              pausedDueAmount: undefined,
+              dueAmount: restoredDue,
+              status: restoredDue === 0 ? 'PAID' : 'PENDING',
+              absentUntil: todayStr,
+              billingStartDate: todayStr,
+              nextDueDate: newNextDueDate,
+              dueStatusText: restoredDue === 0 ? 'Fees Cleared' : `Due ₹${restoredDue}`,
+            };
+          }
         }
         return m;
       })
@@ -1753,7 +1865,26 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1, 183);
 
-    // 4. Atomic Commit
+    // 4. Atomic Commit: Write to persistent storage FIRST
+    let mergedSettings: GymSettings | undefined;
+    if (data.settings && typeof data.settings === 'object' && data.settings.gymName) {
+      const { ownerPasscode: _, ...safeSettings } = data.settings;
+      mergedSettings = { ...settings, ...safeSettings };
+    }
+
+    const storageWrites: Promise<void>[] = [
+      AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(normalizedMembers)),
+      AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(normalizedPayments)),
+      AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq)),
+      AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq)),
+    ];
+    if (mergedSettings) {
+      storageWrites.push(AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(mergedSettings)));
+    }
+
+    await Promise.all(storageWrites);
+
+    // Commit to in-memory state ONLY after all disk writes succeed
     receiptSeqRef.current = safeReceiptSeq;
     setReceiptSeq(safeReceiptSeq);
     memberSeqRef.current = safeMemberSeq;
@@ -1761,18 +1892,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setMembers(normalizedMembers);
     setPayments(normalizedPayments);
-
-    if (data.settings && typeof data.settings === 'object' && data.settings.gymName) {
-      const { ownerPasscode: _, ...safeSettings } = data.settings;
-      setSettings((prev) => ({ ...prev, ...safeSettings }));
+    if (mergedSettings) {
+      setSettings(mergedSettings);
     }
-
-    await Promise.all([
-      AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(normalizedMembers)),
-      AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(normalizedPayments)),
-      AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq)),
-      AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq)),
-    ]);
 
     return true;
   };

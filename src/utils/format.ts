@@ -11,6 +11,13 @@ export function formatDate(d: Date = new Date()): string {
   return `${day} ${month}`;
 }
 
+export function toLocalISODate(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export function formatTime(d: Date = new Date()): string {
   let hours = d.getHours();
   const minutes = d.getMinutes().toString().padStart(2, '0');
