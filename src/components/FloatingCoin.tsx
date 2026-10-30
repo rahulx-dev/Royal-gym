@@ -40,7 +40,7 @@ export const FloatingCoin: React.FC<FloatingCoinProps> = ({
       -1,
       true
     );
-  }, []);
+  }, [rotate, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => {
     return {

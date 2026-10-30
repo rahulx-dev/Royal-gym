@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   View,
@@ -35,21 +35,20 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [mode, setMode] = useState<PaymentMode>('UPI');
   const [note, setNote] = useState<string>('');
 
-  useEffect(() => {
-    if (preSelectedMemberId) {
-      setSelectedMemberId(preSelectedMemberId);
-      const m = members.find((x) => x.id === preSelectedMemberId);
-      if (m && m.dueAmount > 0) {
-        setAmountStr(m.dueAmount.toString());
-      }
-    } else if (members.length > 0 && !selectedMemberId) {
-      const firstDue = members.find((x) => x.dueAmount > 0) || members[0];
-      setSelectedMemberId(firstDue.id);
-      if (firstDue.dueAmount > 0) {
-        setAmountStr(firstDue.dueAmount.toString());
-      }
+  const handleModalShow = () => {
+    const targetId =
+      preSelectedMemberId ||
+      members.find((x) => x.dueAmount > 0)?.id ||
+      members[0]?.id ||
+      '';
+    setSelectedMemberId(targetId);
+    const m = members.find((x) => x.id === targetId);
+    if (m && m.dueAmount > 0) {
+      setAmountStr(m.dueAmount.toString());
+    } else {
+      setAmountStr('');
     }
-  }, [preSelectedMemberId, visible, members]);
+  };
 
   const selectedMember = members.find((m) => m.id === selectedMemberId);
 
@@ -72,7 +71,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onClose}
+      onShow={handleModalShow}
+    >
       <Pressable style={styles.overlay} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
           <View style={styles.header}>
@@ -99,25 +104,50 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     onPress={() => {
                       playTaptic('light');
                       setSelectedMemberId(m.id);
-                      if (m.dueAmount > 0) setAmountStr(m.dueAmount.toString());
+                      if (m.dueAmount > 0) {
+                        setAmountStr(m.dueAmount.toString());
+                      }
                     }}
-                    style={[styles.memberChip, isSelected && styles.memberChipActive]}
+                    style={[styles.memberChip, isSelected && styles.memberChipSelected]}
                   >
-                    <Text style={[styles.memberChipText, isSelected && styles.memberChipTextActive]}>
+                    <Text style={[styles.memberChipText, isSelected && styles.memberChipTextSelected]}>
                       {m.fullName}
                     </Text>
                     {m.dueAmount > 0 && (
-                      <Text style={[styles.memberDueText, isSelected && styles.memberDueTextActive]}>
-                        (Due {formatRupees(m.dueAmount)})
-                      </Text>
+                      <View style={[styles.chipDueBadge, isSelected && styles.chipDueBadgeSelected]}>
+                        <Text style={[styles.chipDueText, isSelected && styles.chipDueTextSelected]}>
+                          {formatRupees(m.dueAmount)}
+                        </Text>
+                      </View>
                     )}
                   </TouchableOpacity>
                 );
               })}
             </ScrollView>
 
+            {/* Selected Member Due Banner */}
+            {selectedMember && (
+              <View style={styles.dueBanner}>
+                <View>
+                  <Text style={styles.dueBannerLabel}>Current Due Balance</Text>
+                  <Text style={styles.dueBannerAmount}>{formatRupees(selectedMember.dueAmount)}</Text>
+                </View>
+                {selectedMember.dueAmount > 0 && (
+                  <TouchableOpacity
+                    style={styles.fillFullBtn}
+                    onPress={() => {
+                      playTaptic('light');
+                      setAmountStr(selectedMember.dueAmount.toString());
+                    }}
+                  >
+                    <Text style={styles.fillFullBtnText}>Pay Full</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
             {/* Amount Input */}
-            <Text style={[styles.label, { marginTop: 16 }]}>AMOUNT (₹)</Text>
+            <Text style={styles.label}>AMOUNT RECEIVED (₹)</Text>
             <View style={styles.amountInputRow}>
               <Text style={styles.rupeePrefix}>₹</Text>
               <TextInput
@@ -130,73 +160,41 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               />
             </View>
 
-            {/* Quick Amount Chips */}
-            {selectedMember && selectedMember.dueAmount > 0 && (
-              <View style={styles.quickChips}>
-                <TouchableOpacity
-                  style={styles.quickChip}
-                  onPress={() => {
-                    playTaptic('light');
-                    setAmountStr(selectedMember.dueAmount.toString());
-                  }}
-                >
-                  <Text style={styles.quickChipText}>Full ({formatRupees(selectedMember.dueAmount)})</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.quickChip}
-                  onPress={() => {
-                    playTaptic('light');
-                    setAmountStr('500');
-                  }}
-                >
-                  <Text style={styles.quickChipText}>₹500</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.quickChip}
-                  onPress={() => {
-                    playTaptic('light');
-                    setAmountStr('200');
-                  }}
-                >
-                  <Text style={styles.quickChipText}>₹200</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {/* Payment Mode */}
-            <Text style={[styles.label, { marginTop: 16 }]}>PAYMENT MODE</Text>
+            {/* Payment Mode Selector */}
+            <Text style={styles.label}>PAYMENT METHOD</Text>
             <View style={styles.modeRow}>
               <TouchableOpacity
-                style={[styles.modeBtn, mode === 'UPI' && styles.modeBtnActive]}
+                style={[styles.modeCard, mode === 'UPI' && styles.modeCardSelectedUpi]}
                 onPress={() => {
-                  playTaptic('light');
+                  playTaptic('selection');
                   setMode('UPI');
                 }}
               >
                 <CreditCard size={18} color={mode === 'UPI' ? '#007AFF' : '#64748B'} />
-                <Text style={[styles.modeBtnText, mode === 'UPI' && styles.modeBtnTextActive]}>
+                <Text style={[styles.modeCardText, mode === 'UPI' && styles.modeCardTextSelectedUpi]}>
                   UPI
                 </Text>
               </TouchableOpacity>
+
               <TouchableOpacity
-                style={[styles.modeBtn, mode === 'CASH' && styles.modeBtnActive]}
+                style={[styles.modeCard, mode === 'CASH' && styles.modeCardSelectedCash]}
                 onPress={() => {
-                  playTaptic('light');
+                  playTaptic('selection');
                   setMode('CASH');
                 }}
               >
-                <Banknote size={18} color={mode === 'CASH' ? '#007AFF' : '#64748B'} />
-                <Text style={[styles.modeBtnText, mode === 'CASH' && styles.modeBtnTextActive]}>
+                <Banknote size={18} color={mode === 'CASH' ? '#10B981' : '#64748B'} />
+                <Text style={[styles.modeCardText, mode === 'CASH' && styles.modeCardTextSelectedCash]}>
                   Cash Desk
                 </Text>
               </TouchableOpacity>
             </View>
 
-            {/* Note Input */}
-            <Text style={[styles.label, { marginTop: 16 }]}>NOTE (OPTIONAL)</Text>
+            {/* Optional Note */}
+            <Text style={styles.label}>OPTIONAL NOTE</Text>
             <TextInput
               style={styles.noteInput}
-              placeholder="e.g. Received via UPI barcode"
+              placeholder="e.g. Paid for October + partial November"
               placeholderTextColor="#94A3B8"
               value={note}
               onChangeText={setNote}
@@ -204,8 +202,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
             {/* Submit Button */}
             <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} activeOpacity={0.85}>
-              <Check size={18} color="#FFFFFF" strokeWidth={2.5} />
-              <Text style={styles.submitBtnText}>Confirm Payment</Text>
+              <Check size={18} color="#FFFFFF" strokeWidth={3} />
+              <Text style={styles.submitBtnText}>Confirm & Issue Receipt</Text>
             </TouchableOpacity>
           </ScrollView>
         </Pressable>
@@ -224,8 +222,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    padding: 24,
-    paddingBottom: 40,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 36,
     maxHeight: '90%',
   },
   header: {
@@ -240,10 +239,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   iconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(0, 122, 255, 0.12)',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#EFF6FF',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -253,7 +252,12 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   closeBtn: {
-    padding: 6,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   label: {
     fontSize: 11,
@@ -261,57 +265,97 @@ const styles = StyleSheet.create({
     color: '#64748B',
     letterSpacing: 1,
     marginBottom: 8,
+    marginTop: 14,
   },
   memberChips: {
     flexDirection: 'row',
-    marginBottom: 4,
+    marginBottom: 8,
   },
   memberChip: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F1F5F9',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
     marginRight: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    gap: 6,
   },
-  memberChipActive: {
+  memberChipSelected: {
     backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
   },
   memberChipText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#334155',
+    color: '#475569',
   },
-  memberChipTextActive: {
+  memberChipTextSelected: {
     color: '#FFFFFF',
   },
-  memberDueText: {
-    fontSize: 11,
-    color: '#EF4444',
-    marginLeft: 4,
-    fontWeight: '600',
+  chipDueBadge: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
   },
-  memberDueTextActive: {
-    color: 'rgba(255, 255, 255, 0.85)',
+  chipDueBadgeSelected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  chipDueText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#EF4444',
+  },
+  chipDueTextSelected: {
+    color: '#FFFFFF',
+  },
+  dueBanner: {
+    backgroundColor: '#FFF1F2',
+    borderRadius: 16,
+    padding: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+  },
+  dueBannerLabel: {
+    fontSize: 11,
+    color: '#9F1239',
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
+  dueBannerAmount: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#BE123C',
+    marginTop: 2,
+  },
+  fillFullBtn: {
+    backgroundColor: '#E11D48',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  fillFullBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   amountInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F8FAFC',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#E2E8F0',
     borderRadius: 16,
     paddingHorizontal: 16,
-    paddingVertical: 12,
   },
   rupeePrefix: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '700',
-    color: '#0F172A',
+    color: '#64748B',
     marginRight: 8,
   },
   amountInput: {
@@ -319,52 +363,40 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
     color: '#0F172A',
-  },
-  quickChips: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
-  },
-  quickChip: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  quickChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#007AFF',
+    paddingVertical: 12,
   },
   modeRow: {
     flexDirection: 'row',
     gap: 12,
   },
-  modeBtn: {
+  modeCard: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 14,
     backgroundColor: '#F8FAFC',
-    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: 'center',
+    gap: 6,
   },
-  modeBtnActive: {
+  modeCardSelectedUpi: {
     borderColor: '#007AFF',
     backgroundColor: '#EFF6FF',
   },
-  modeBtnText: {
-    fontSize: 14,
+  modeCardSelectedCash: {
+    borderColor: '#10B981',
+    backgroundColor: '#ECFDF5',
+  },
+  modeCardText: {
+    fontSize: 13,
     fontWeight: '600',
     color: '#64748B',
   },
-  modeBtnTextActive: {
+  modeCardTextSelectedUpi: {
     color: '#007AFF',
+  },
+  modeCardTextSelectedCash: {
+    color: '#10B981',
   },
   noteInput: {
     backgroundColor: '#F8FAFC',
@@ -384,7 +416,12 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 16,
     borderRadius: 16,
-    marginTop: 24,
+    marginTop: 20,
+    shadowColor: '#007AFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
   },
   submitBtnText: {
     color: '#FFFFFF',

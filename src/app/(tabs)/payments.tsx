@@ -5,17 +5,17 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Pressable,
   Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  CreditCard,
-  Banknote,
-  Share2,
-  Calendar,
-  CheckCircle2,
   Plus,
+  Share2,
+  ChevronLeft,
+  ChevronRight,
+  TrendingUp,
+  Receipt,
+  CheckCircle2,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
@@ -24,7 +24,7 @@ import { playTaptic } from '../../utils/haptics';
 import { PaymentTransaction, PaymentMode } from '../../types';
 
 export default function PaymentsScreen() {
-  const { payments, members, settings, recordCustomPayment } = useGym();
+  const { payments, members, settings, stats, recordCustomPayment } = useGym();
   const [modeFilter, setModeFilter] = useState<'ALL' | PaymentMode>('ALL');
   const [isRecordOpen, setIsRecordOpen] = useState(false);
 
@@ -34,8 +34,24 @@ export default function PaymentsScreen() {
   }, [payments, modeFilter]);
 
   const totalCollected = useMemo(() => {
-    return filteredPayments.reduce((acc, curr) => acc + curr.amount, 0);
-  }, [filteredPayments]);
+    return payments.reduce((acc, curr) => acc + curr.amount, 0);
+  }, [payments]);
+
+  const upiTotal = useMemo(() => {
+    return payments.filter((p) => p.mode === 'UPI').reduce((acc, c) => acc + c.amount, 0);
+  }, [payments]);
+
+  const upiCount = useMemo(() => {
+    return payments.filter((p) => p.mode === 'UPI').length;
+  }, [payments]);
+
+  const cashTotal = useMemo(() => {
+    return payments.filter((p) => p.mode === 'CASH').reduce((acc, c) => acc + c.amount, 0);
+  }, [payments]);
+
+  const cashCount = useMemo(() => {
+    return payments.filter((p) => p.mode === 'CASH').length;
+  }, [payments]);
 
   const handleShareReceipt = async (txn: PaymentTransaction) => {
     playTaptic('light');
@@ -63,137 +79,244 @@ export default function PaymentsScreen() {
     }
   };
 
+  const currentMonthDisplay = new Date().toLocaleString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headerTitle}>Payments</Text>
-          <Text style={styles.headerSubtitle}>
-            {filteredPayments.length} transactions recorded
-          </Text>
-        </View>
-        <TouchableOpacity
-          style={styles.recordBtn}
-          onPress={() => {
-            playTaptic('light');
-            setIsRecordOpen(true);
-          }}
-        >
-          <Plus size={16} color="#FFFFFF" strokeWidth={2.5} />
-          <Text style={styles.recordBtnText}>Record</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Summary Card */}
-      <View style={styles.summaryCard}>
-        <View>
-          <Text style={styles.summaryLabel}>TOTAL COLLECTED</Text>
-          <Text style={styles.summaryAmount}>{formatRupees(totalCollected)}</Text>
-        </View>
-        <View style={styles.modeSplit}>
-          <View style={styles.modePill}>
-            <CreditCard size={12} color="#007AFF" />
-            <Text style={styles.modePillText}>
-              UPI:{' '}
-              {formatRupees(
-                payments.filter((p) => p.mode === 'UPI').reduce((acc, c) => acc + c.amount, 0)
-              )}
-            </Text>
+      <View style={styles.screenWrapper}>
+        {/* Month Selector Bar & Record Action */}
+        <View style={styles.topBarRow}>
+          <View style={styles.monthSelector}>
+            <TouchableOpacity
+              style={styles.arrowBtn}
+              onPress={() => playTaptic('selection')}
+            >
+              <ChevronLeft size={16} color="#475569" strokeWidth={2.5} />
+            </TouchableOpacity>
+            <Text style={styles.monthDisplay}>{currentMonthDisplay}</Text>
+            <TouchableOpacity
+              style={styles.arrowBtn}
+              onPress={() => playTaptic('selection')}
+            >
+              <ChevronRight size={16} color="#475569" strokeWidth={2.5} />
+            </TouchableOpacity>
           </View>
-          <View style={styles.modePill}>
-            <Banknote size={12} color="#10B981" />
-            <Text style={styles.modePillText}>
-              Cash:{' '}
-              {formatRupees(
-                payments.filter((p) => p.mode === 'CASH').reduce((acc, c) => acc + c.amount, 0)
-              )}
-            </Text>
-          </View>
+
+          <TouchableOpacity
+            style={styles.recordRoundBtn}
+            onPress={() => {
+              playTaptic('light');
+              setIsRecordOpen(true);
+            }}
+            activeOpacity={0.85}
+          >
+            <Plus size={18} color="#FFFFFF" strokeWidth={2.6} />
+          </TouchableOpacity>
         </View>
-      </View>
 
-      {/* Filter Chips */}
-      <View style={styles.filtersRow}>
-        <TouchableOpacity
-          style={[styles.filterChip, modeFilter === 'ALL' && styles.filterChipActive]}
-          onPress={() => {
-            playTaptic('selection');
-            setModeFilter('ALL');
-          }}
+        {/* Scrollable Container */}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
         >
-          <Text style={[styles.filterChipText, modeFilter === 'ALL' && styles.filterChipTextActive]}>
-            All
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.filterChip, modeFilter === 'UPI' && styles.filterChipActive]}
-          onPress={() => {
-            playTaptic('selection');
-            setModeFilter('UPI');
-          }}
-        >
-          <Text style={[styles.filterChipText, modeFilter === 'UPI' && styles.filterChipTextActive]}>
-            UPI Payments
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.filterChip, modeFilter === 'CASH' && styles.filterChipActive]}
-          onPress={() => {
-            playTaptic('selection');
-            setModeFilter('CASH');
-          }}
-        >
-          <Text style={[styles.filterChipText, modeFilter === 'CASH' && styles.filterChipTextActive]}>
-            Cash Desk
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Transactions List */}
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
-        {filteredPayments.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyTitle}>No payments found</Text>
-            <Text style={styles.emptySubtitle}>Payments recorded will appear here chronologically.</Text>
-          </View>
-        ) : (
-          filteredPayments.map((txn) => (
-            <View key={txn.id} style={styles.txnCard}>
-              <View style={styles.txnAvatar}>
-                <Text style={styles.avatarText}>{txn.memberInitials}</Text>
-              </View>
-
-              <View style={styles.txnInfo}>
-                <Text style={styles.txnName}>{txn.memberName}</Text>
-                <Text style={styles.txnReceipt}>
-                  {txn.receiptNumber} • {txn.dateStr} {txn.time}
-                </Text>
-                <View style={styles.modeTag}>
-                  <Text style={styles.modeTagText}>{txn.mode}</Text>
+          {/* Financial Summary Card */}
+          <View style={styles.financialCard}>
+            <View style={styles.finTopRow}>
+              {/* Total Collected */}
+              <View>
+                <Text style={styles.finLabel}>TOTAL COLLECTED</Text>
+                <View style={styles.amountTrendRow}>
+                  <Text style={styles.finAmount}>{formatRupees(totalCollected)}</Text>
+                  <View style={styles.greenPill}>
+                    <TrendingUp size={11} color="#16A34A" strokeWidth={2.5} />
+                    <Text style={styles.greenPillText}>+10%</Text>
+                  </View>
                 </View>
               </View>
 
-              <View style={styles.txnRight}>
-                <Text style={styles.txnAmount}>+{formatRupees(txn.amount)}</Text>
-                {txn.memberPhone ? (
-                  <TouchableOpacity
-                    style={styles.shareBtn}
-                    onPress={() => handleShareReceipt(txn)}
-                  >
-                    <Share2 size={13} color="#007AFF" />
-                    <Text style={styles.shareBtnText}>Receipt</Text>
-                  </TouchableOpacity>
-                ) : null}
+              {/* Outstanding */}
+              <View style={styles.outstandingCol}>
+                <Text style={styles.finLabel}>OUTSTANDING</Text>
+                <View style={styles.rosePill}>
+                  <Text style={styles.rosePillText}>
+                    {formatRupees(stats.totalPending)} Due
+                  </Text>
+                </View>
               </View>
             </View>
-          ))
-        )}
-      </ScrollView>
 
-      {/* Record Payment Sheet */}
+            {/* Split Subcards (UPI vs Cash) */}
+            <View style={styles.subcardsRow}>
+              {/* UPI Subcard */}
+              <TouchableOpacity
+                style={[
+                  styles.subCard,
+                  modeFilter === 'UPI' && styles.subCardActiveUpi,
+                ]}
+                onPress={() => {
+                  playTaptic('selection');
+                  setModeFilter(modeFilter === 'UPI' ? 'ALL' : 'UPI');
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.subCardLabel}>UPI</Text>
+                <Text style={styles.subCardAmount}>{formatRupees(upiTotal)}</Text>
+                <Text style={styles.subCardTxnCount}>{upiCount} txns</Text>
+              </TouchableOpacity>
+
+              {/* Cash Subcard */}
+              <TouchableOpacity
+                style={[
+                  styles.subCard,
+                  modeFilter === 'CASH' && styles.subCardActiveCash,
+                ]}
+                onPress={() => {
+                  playTaptic('selection');
+                  setModeFilter(modeFilter === 'CASH' ? 'ALL' : 'CASH');
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.subCardLabel}>Cash</Text>
+                <Text style={styles.subCardAmount}>{formatRupees(cashTotal)}</Text>
+                <Text style={styles.subCardTxnCount}>{cashCount} txns</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Transactions Header & Filter Pills */}
+          <View style={styles.txnsHeaderRow}>
+            <View>
+              <Text style={styles.txnsTitle}>Transactions</Text>
+              <Text style={styles.txnsSubtitle}>
+                {filteredPayments.length} records found
+              </Text>
+            </View>
+
+            <View style={styles.filterPillsGroup}>
+              <TouchableOpacity
+                style={[styles.filterPill, modeFilter === 'ALL' && styles.filterPillActive]}
+                onPress={() => {
+                  playTaptic('selection');
+                  setModeFilter('ALL');
+                }}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    modeFilter === 'ALL' && styles.filterPillTextActive,
+                  ]}
+                >
+                  All
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.filterPill, modeFilter === 'UPI' && styles.filterPillActive]}
+                onPress={() => {
+                  playTaptic('selection');
+                  setModeFilter('UPI');
+                }}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    modeFilter === 'UPI' && styles.filterPillTextActive,
+                  ]}
+                >
+                  UPI
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.filterPill, modeFilter === 'CASH' && styles.filterPillActive]}
+                onPress={() => {
+                  playTaptic('selection');
+                  setModeFilter('CASH');
+                }}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    modeFilter === 'CASH' && styles.filterPillTextActive,
+                  ]}
+                >
+                  Cash
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Transactions Grouped Card */}
+          {filteredPayments.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <Receipt size={32} color="#CBD5E1" strokeWidth={1.5} />
+              <Text style={styles.emptyTitle}>No transactions recorded</Text>
+              <Text style={styles.emptySubtitle}>
+                Payments will automatically appear here once recorded.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.txnsGroupedCard}>
+              {filteredPayments.map((txn, index) => {
+                const isLast = index === filteredPayments.length - 1;
+
+                return (
+                  <View key={txn.id}>
+                    <View style={styles.txnRow}>
+                      {/* Left: Mode Badge */}
+                      <View
+                        style={[
+                          styles.modeIconCircle,
+                          txn.mode === 'UPI' ? styles.upiCircle : styles.cashCircle,
+                        ]}
+                      >
+                        <CheckCircle2
+                          size={16}
+                          color={txn.mode === 'UPI' ? '#0066FF' : '#16A34A'}
+                          strokeWidth={2.5}
+                        />
+                      </View>
+
+                      {/* Middle: Details */}
+                      <View style={styles.txnDetails}>
+                        <Text style={styles.txnMemberName} numberOfLines={1}>
+                          {txn.memberName}
+                        </Text>
+                        <View style={styles.txnMetaRow}>
+                          <Text style={styles.txnDateText}>
+                            {txn.dateStr} • {txn.time}
+                          </Text>
+                          <View style={styles.receiptPill}>
+                            <Text style={styles.receiptPillText}>{txn.receiptNumber}</Text>
+                          </View>
+                        </View>
+                      </View>
+
+                      {/* Right: Amount & Share Receipt */}
+                      <View style={styles.txnRight}>
+                        <Text style={styles.txnAmount}>+{formatRupees(txn.amount)}</Text>
+                        <TouchableOpacity
+                          style={styles.shareReceiptBtn}
+                          onPress={() => handleShareReceipt(txn)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Share2 size={13} color="#0066FF" strokeWidth={2.2} />
+                          <Text style={styles.shareText}>Receipt</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    {!isLast && <View style={styles.rowDivider} />}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </ScrollView>
+      </View>
+
       <RecordPaymentModal
         visible={isRecordOpen}
         onClose={() => setIsRecordOpen(false)}
@@ -209,204 +332,316 @@ export default function PaymentsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: '#F3F4F8',
   },
-  header: {
+  screenWrapper: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 6,
+  },
+
+  /* Top Bar Month Selector */
+  topBarRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 14,
+    paddingBottom: 10,
   },
-  headerTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.5,
-  },
-  headerSubtitle: {
-    fontSize: 13,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  recordBtn: {
-    backgroundColor: '#007AFF',
+  monthSelector: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 20,
-  },
-  recordBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  summaryCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
-    padding: 18,
-    marginHorizontal: 20,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
-  },
-  summaryLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 1,
-    marginBottom: 4,
-  },
-  summaryAmount: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#10B981',
-  },
-  modeSplit: {
-    gap: 6,
-  },
-  modePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#F8FAFC',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    shadowColor: '#94A3B8',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
   },
-  modePillText: {
-    fontSize: 11,
+  arrowBtn: {
+    padding: 4,
+  },
+  monthDisplay: {
+    fontSize: 14,
     fontWeight: '600',
-    color: '#475569',
+    color: '#1C1C1E',
+    paddingHorizontal: 8,
   },
-  filtersRow: {
+  recordRoundBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#007AFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
+    elevation: 2,
+  },
+
+  /* Scroll Content */
+  scrollContent: {
+    paddingBottom: 40,
+  },
+
+  /* Financial Summary Card */
+  financialCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(241, 245, 249, 0.9)',
+    shadowColor: '#94A3B8',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  finTopRow: {
     flexDirection: 'row',
-    paddingHorizontal: 20,
-    marginBottom: 14,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+  },
+  finLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: '#64748B',
+    marginBottom: 4,
+  },
+  amountTrendRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
     gap: 8,
   },
-  filterChip: {
-    backgroundColor: '#FFFFFF',
+  finAmount: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    color: '#0F172A',
+  },
+  greenPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  greenPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#16A34A',
+  },
+  outstandingCol: {
+    alignItems: 'flex-end',
+  },
+  rosePill: {
+    backgroundColor: '#FDECEB',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    marginTop: 2,
+  },
+  rosePillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#D93025',
+  },
+
+  /* Split Subcards */
+  subcardsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  subCard: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
   },
-  filterChipActive: {
-    backgroundColor: '#0F172A',
-    borderColor: '#0F172A',
+  subCardActiveUpi: {
+    borderColor: '#0066FF',
+    backgroundColor: '#EFF6FF',
   },
-  filterChipText: {
+  subCardActiveCash: {
+    borderColor: '#16A34A',
+    backgroundColor: '#F0FDF4',
+  },
+  subCardLabel: {
     fontSize: 12,
     fontWeight: '600',
     color: '#64748B',
+    marginBottom: 2,
   },
-  filterChipTextActive: {
-    color: '#FFFFFF',
-  },
-  listContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 40,
-    gap: 10,
-  },
-  txnCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  txnAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#ECFDF5',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  avatarText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#10B981',
-  },
-  txnInfo: {
-    flex: 1,
-  },
-  txnName: {
-    fontSize: 15,
+  subCardAmount: {
+    fontSize: 18,
     fontWeight: '700',
     color: '#0F172A',
     marginBottom: 2,
   },
-  txnReceipt: {
+  subCardTxnCount: {
     fontSize: 11,
-    color: '#64748B',
-    marginBottom: 4,
+    fontWeight: '500',
+    color: '#94A3B8',
   },
-  modeTag: {
-    backgroundColor: '#F1F5F9',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+
+  /* Transactions Section */
+  txnsHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+    paddingHorizontal: 2,
   },
-  modeTagText: {
-    fontSize: 10,
+  txnsTitle: {
+    fontSize: 18,
     fontWeight: '700',
-    color: '#475569',
+    letterSpacing: -0.3,
+    color: '#0F172A',
+  },
+  txnsSubtitle: {
+    fontSize: 12,
+    color: '#8E8E93',
+  },
+  filterPillsGroup: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  filterPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: '#EAEAEE',
+  },
+  filterPillActive: {
+    backgroundColor: '#007AFF',
+  },
+  filterPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#636366',
+  },
+  filterPillTextActive: {
+    color: '#FFFFFF',
+  },
+
+  /* Grouped Transactions Card */
+  txnsGroupedCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    overflow: 'hidden',
+    shadowColor: '#94A3B8',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(241, 245, 249, 0.9)',
+  },
+  txnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#F1F5F9',
+    marginLeft: 62,
+  },
+  modeIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  upiCircle: {
+    backgroundColor: '#EFF6FF',
+  },
+  cashCircle: {
+    backgroundColor: '#ECFDF5',
+  },
+  txnDetails: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  txnMemberName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0F172A',
+    marginBottom: 2,
+  },
+  txnMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  txnDateText: {
+    fontSize: 11,
+    color: '#8E8E93',
+  },
+  receiptPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  receiptPillText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#64748B',
   },
   txnRight: {
     alignItems: 'flex-end',
-    gap: 6,
+    gap: 4,
   },
   txnAmount: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#10B981',
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#16A34A',
   },
-  shareBtn: {
+  shareReceiptBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    gap: 3,
   },
-  shareBtnText: {
+  shareText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#007AFF',
+    color: '#0066FF',
   },
+
+  /* Empty state */
   emptyContainer: {
+    padding: 36,
     alignItems: 'center',
-    paddingVertical: 40,
+    gap: 8,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 4,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1C1C1E',
   },
   emptySubtitle: {
     fontSize: 13,
-    color: '#64748B',
+    color: '#8E8E93',
+    textAlign: 'center',
   },
 });
