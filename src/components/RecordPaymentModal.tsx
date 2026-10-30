@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -10,7 +10,17 @@ import {
   ScrollView,
   Alert,
 } from 'react-native';
-import { IndianRupee, X, Check, CreditCard, Banknote } from 'lucide-react-native';
+import {
+  IndianRupee,
+  X,
+  Check,
+  CreditCard,
+  Banknote,
+  Search,
+  ChevronDown,
+  User,
+  AlertCircle,
+} from 'lucide-react-native';
 import { Member, PaymentMode } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
@@ -36,6 +46,15 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [mode, setMode] = useState<PaymentMode>('UPI');
   const [note, setNote] = useState<string>('');
 
+  // Search & Picker Sheet State
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [pickerFilter, setPickerFilter] = useState<'PENDING' | 'ALL'>('PENDING');
+
+  const pendingMembers = useMemo(() => {
+    return members.filter((m) => m.dueAmount > 0);
+  }, [members]);
+
   const handleModalShow = () => {
     const targetId =
       preSelectedMemberId ||
@@ -49,9 +68,38 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     } else {
       setAmountStr('');
     }
+    setSearchQuery('');
+    setPickerFilter('PENDING');
   };
 
-  const selectedMember = members.find((m) => m.id === selectedMemberId);
+  const selectedMember = useMemo(() => {
+    return members.find((m) => m.id === selectedMemberId) || members[0];
+  }, [members, selectedMemberId]);
+
+  const filteredMembers = useMemo(() => {
+    let list = pickerFilter === 'PENDING' ? pendingMembers : members;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = members.filter(
+        (m) =>
+          m.fullName.toLowerCase().includes(q) ||
+          m.phone.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [members, pendingMembers, pickerFilter, searchQuery]);
+
+  const handleSelectMember = (member: Member) => {
+    playTaptic('selection');
+    setSelectedMemberId(member.id);
+    if (member.dueAmount > 0) {
+      setAmountStr(member.dueAmount.toString());
+    } else {
+      setAmountStr('500');
+    }
+    setIsPickerOpen(false);
+    setSearchQuery('');
+  };
 
   const handleSubmit = () => {
     const amount = Number(amountStr);
@@ -81,73 +129,147 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     >
       <Pressable style={styles.overlay} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          {/* Sheet Header Handle */}
+          <View style={styles.sheetHandle} />
+
+          {/* Header Row */}
           <View style={styles.header}>
             <View style={styles.titleRow}>
               <View style={styles.iconCircle}>
-                <IndianRupee size={18} color="#007AFF" />
+                <IndianRupee size={18} color="#007AFF" strokeWidth={2.5} />
               </View>
               <Text style={styles.sheetTitle}>Record Fee Payment</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <X size={20} color="#64748B" />
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <X size={18} color="#64748B" />
             </TouchableOpacity>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Member Selector Chips */}
-            <Text style={styles.label}>SELECT MEMBER</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.memberChips}>
-              {members.map((m) => {
-                const isSelected = m.id === selectedMemberId;
-                return (
-                  <ScalePressable
-                    key={m.id}
-                    onPress={() => {
-                      setSelectedMemberId(m.id);
-                      if (m.dueAmount > 0) {
-                        setAmountStr(m.dueAmount.toString());
-                      }
-                    }}
-                    style={[styles.memberChip, isSelected && styles.memberChipSelected]}
-                    haptic="light"
-                  >
-                    <Text style={[styles.memberChipText, isSelected && styles.memberChipTextSelected]}>
-                      {m.fullName}
-                    </Text>
-                    {m.dueAmount > 0 && (
-                      <View style={[styles.chipDueBadge, isSelected && styles.chipDueBadgeSelected]}>
-                        <Text style={[styles.chipDueText, isSelected && styles.chipDueTextSelected]}>
-                          {formatRupees(m.dueAmount)}
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {/* ====================================================
+                1. USER-FRIENDLY MEMBER SELECTOR CARD
+                ==================================================== */}
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.label}>SELECTED MEMBER</Text>
+              <TouchableOpacity onPress={() => setIsPickerOpen(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Text style={styles.searchAllLink}>Search All ({members.length})</Text>
+              </TouchableOpacity>
+            </View>
+
+            {selectedMember ? (
+              <ScalePressable
+                style={styles.selectedMemberCard}
+                onPress={() => {
+                  playTaptic('selection');
+                  setIsPickerOpen(true);
+                }}
+                haptic="selection"
+              >
+                {/* 48px Avatar */}
+                <View style={styles.selectedAvatar}>
+                  <Text style={styles.selectedAvatarText}>{selectedMember.initials}</Text>
+                </View>
+
+                {/* Member Info */}
+                <View style={styles.selectedMemberInfo}>
+                  <Text style={styles.selectedMemberName} numberOfLines={1}>
+                    {selectedMember.fullName}
+                  </Text>
+                  <Text style={styles.selectedMemberSub} numberOfLines={1}>
+                    +91 {selectedMember.phone || 'No phone'} • {selectedMember.plan || 'Standard'}
+                  </Text>
+                  <View style={styles.dueBadgeRow}>
+                    {selectedMember.dueAmount > 0 ? (
+                      <View style={styles.dueAlertBadge}>
+                        <AlertCircle size={12} color="#DC2626" strokeWidth={2.5} />
+                        <Text style={styles.dueAlertBadgeText}>
+                          {formatRupees(selectedMember.dueAmount)} Due
                         </Text>
                       </View>
+                    ) : (
+                      <View style={styles.paidBadge}>
+                        <Check size={12} color="#16A34A" strokeWidth={3} />
+                        <Text style={styles.paidBadgeText}>Fees Cleared</Text>
+                      </View>
                     )}
-                  </ScalePressable>
-                );
-              })}
-            </ScrollView>
-
-            {/* Selected Member Due Banner */}
-            {selectedMember && (
-              <View style={styles.dueBanner}>
-                <View>
-                  <Text style={styles.dueBannerLabel}>Current Due Balance</Text>
-                  <Text style={styles.dueBannerAmount}>{formatRupees(selectedMember.dueAmount)}</Text>
+                  </View>
                 </View>
-                {selectedMember.dueAmount > 0 && (
-                  <ScalePressable
-                    style={styles.fillFullBtn}
+
+                {/* Change Button */}
+                <View style={styles.changeActionPill}>
+                  <Search size={14} color="#007AFF" strokeWidth={2.5} />
+                  <Text style={styles.changeActionText}>Change</Text>
+                  <ChevronDown size={14} color="#007AFF" strokeWidth={2.5} />
+                </View>
+              </ScalePressable>
+            ) : null}
+
+            {/* Quick 1-Tap Suggestions for Pending Members */}
+            {pendingMembers.length > 0 && (
+              <View style={styles.quickSelectContainer}>
+                <Text style={styles.quickSelectHeader}>QUICK SELECT PENDING</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickScroll}>
+                  {pendingMembers.slice(0, 5).map((m) => {
+                    const isSelected = m.id === selectedMemberId;
+                    return (
+                      <ScalePressable
+                        key={m.id}
+                        onPress={() => handleSelectMember(m)}
+                        style={[styles.quickChip, isSelected && styles.quickChipActive]}
+                        haptic="light"
+                      >
+                        <View style={[styles.quickAvatarCircle, isSelected && styles.quickAvatarCircleActive]}>
+                          <Text style={[styles.quickAvatarText, isSelected && styles.quickAvatarTextActive]}>
+                            {m.initials}
+                          </Text>
+                        </View>
+                        <Text style={[styles.quickChipName, isSelected && styles.quickChipNameActive]}>
+                          {m.fullName.split(' ')[0]}
+                        </Text>
+                        <Text style={[styles.quickChipDue, isSelected && styles.quickChipDueActive]}>
+                          {formatRupees(m.dueAmount)}
+                        </Text>
+                      </ScalePressable>
+                    );
+                  })}
+                  <TouchableOpacity
+                    style={styles.moreMembersBtn}
                     onPress={() => {
-                      setAmountStr(selectedMember.dueAmount.toString());
+                      playTaptic('selection');
+                      setIsPickerOpen(true);
                     }}
-                    haptic="light"
                   >
-                    <Text style={styles.fillFullBtnText}>Pay Full</Text>
-                  </ScalePressable>
-                )}
+                    <Text style={styles.moreMembersText}>+{members.length - Math.min(5, pendingMembers.length)} More</Text>
+                  </TouchableOpacity>
+                </ScrollView>
               </View>
             )}
 
-            {/* Amount Input */}
+            {/* ====================================================
+                2. CURRENT DUE BALANCE BANNER & PAY FULL SHORTCUT
+                ==================================================== */}
+            {selectedMember && selectedMember.dueAmount > 0 && (
+              <View style={styles.dueBanner}>
+                <View>
+                  <Text style={styles.dueBannerLabel}>PENDING DUE BALANCE</Text>
+                  <Text style={styles.dueBannerAmount}>{formatRupees(selectedMember.dueAmount)}</Text>
+                </View>
+                <ScalePressable
+                  style={styles.fillFullBtn}
+                  onPress={() => {
+                    playTaptic('light');
+                    setAmountStr(selectedMember.dueAmount.toString());
+                  }}
+                  haptic="light"
+                >
+                  <Text style={styles.fillFullBtnText}>Pay Full Amount</Text>
+                </ScalePressable>
+              </View>
+            )}
+
+            {/* ====================================================
+                3. AMOUNT RECEIVED (₹)
+                ==================================================== */}
             <Text style={styles.label}>AMOUNT RECEIVED (₹)</Text>
             <View style={styles.amountInputRow}>
               <Text style={styles.rupeePrefix}>₹</Text>
@@ -161,7 +283,36 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               />
             </View>
 
-            {/* Payment Method Selector */}
+            {/* Quick Amount Suggestion Chips */}
+            <View style={styles.amountChipsRow}>
+              {[500, 1000, 1500].map((amt) => (
+                <TouchableOpacity
+                  key={amt}
+                  style={styles.amtChip}
+                  onPress={() => {
+                    playTaptic('light');
+                    setAmountStr(amt.toString());
+                  }}
+                >
+                  <Text style={styles.amtChipText}>₹{amt}</Text>
+                </TouchableOpacity>
+              ))}
+              {selectedMember && selectedMember.dueAmount > 0 && (
+                <TouchableOpacity
+                  style={[styles.amtChip, styles.amtChipHighlight]}
+                  onPress={() => {
+                    playTaptic('light');
+                    setAmountStr(selectedMember.dueAmount.toString());
+                  }}
+                >
+                  <Text style={styles.amtChipHighlightText}>Clear Due (₹{selectedMember.dueAmount})</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* ====================================================
+                4. PAYMENT METHOD
+                ==================================================== */}
             <Text style={styles.label}>PAYMENT METHOD</Text>
             <View style={styles.modeRow}>
               <ScalePressable
@@ -171,9 +322,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 }}
                 haptic="selection"
               >
-                <CreditCard size={18} color={mode === 'UPI' ? '#007AFF' : '#64748B'} />
+                <CreditCard size={20} color={mode === 'UPI' ? '#007AFF' : '#64748B'} strokeWidth={2.2} />
                 <Text style={[styles.modeCardText, mode === 'UPI' && styles.modeCardTextSelectedUpi]}>
-                  UPI
+                  UPI / Online
                 </Text>
               </ScalePressable>
 
@@ -184,31 +335,182 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 }}
                 haptic="selection"
               >
-                <Banknote size={18} color={mode === 'CASH' ? '#10B981' : '#64748B'} />
+                <Banknote size={20} color={mode === 'CASH' ? '#10B981' : '#64748B'} strokeWidth={2.2} />
                 <Text style={[styles.modeCardText, mode === 'CASH' && styles.modeCardTextSelectedCash]}>
                   Cash Desk
                 </Text>
               </ScalePressable>
             </View>
 
-            {/* Optional Note */}
-            <Text style={styles.label}>OPTIONAL NOTE</Text>
+            {/* ====================================================
+                5. OPTIONAL NOTE
+                ==================================================== */}
+            <Text style={styles.label}>OPTIONAL RECEIPT NOTE</Text>
             <TextInput
               style={styles.noteInput}
-              placeholder="e.g. Paid for October + partial November"
+              placeholder="e.g. Paid for October cycle"
               placeholderTextColor="#94A3B8"
               value={note}
               onChangeText={setNote}
             />
 
-            {/* Submit Button */}
+            {/* ====================================================
+                6. CONFIRM BUTTON
+                ==================================================== */}
             <ScalePressable style={styles.submitBtn} onPress={handleSubmit} haptic="success">
-              <Check size={18} color="#FFFFFF" strokeWidth={3} />
-              <Text style={styles.submitBtnText}>Confirm & Issue Receipt</Text>
+              <Check size={20} color="#FFFFFF" strokeWidth={3} />
+              <Text style={styles.submitBtnText}>
+                Confirm &amp; Issue Receipt {amountStr ? `(${formatRupees(Number(amountStr) || 0)})` : ''}
+              </Text>
             </ScalePressable>
           </ScrollView>
         </Pressable>
       </Pressable>
+
+      {/* ========================================================
+          USER-FRIENDLY SEARCHABLE MEMBER PICKER MODAL
+          ======================================================== */}
+      <Modal
+        visible={isPickerOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIsPickerOpen(false)}
+      >
+        <Pressable style={styles.pickerOverlay} onPress={() => setIsPickerOpen(false)}>
+          <Pressable style={styles.pickerSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.sheetHandle} />
+
+            {/* Picker Header */}
+            <View style={styles.pickerHeader}>
+              <View>
+                <Text style={styles.pickerTitle}>Select Member</Text>
+                <Text style={styles.pickerSubtitle}>Tap a member to record fee payment</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsPickerOpen(false)}
+                style={styles.closeBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Realtime Search Bar */}
+            <View style={styles.searchBar}>
+              <Search size={18} color="#8E8E93" strokeWidth={2.2} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search by name or mobile number..."
+                placeholderTextColor="#8E8E93"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoFocus={false}
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <X size={16} color="#8E8E93" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Segmented Filter Tabs */}
+            <View style={styles.pickerFilterTrack}>
+              <TouchableOpacity
+                style={[styles.pickerFilterTab, pickerFilter === 'PENDING' && styles.pickerFilterTabActive]}
+                onPress={() => {
+                  playTaptic('selection');
+                  setPickerFilter('PENDING');
+                }}
+              >
+                <Text
+                  style={[
+                    styles.pickerFilterText,
+                    pickerFilter === 'PENDING' && styles.pickerFilterTextActiveRed,
+                  ]}
+                >
+                  Pending Dues ({pendingMembers.length})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.pickerFilterTab, pickerFilter === 'ALL' && styles.pickerFilterTabActive]}
+                onPress={() => {
+                  playTaptic('selection');
+                  setPickerFilter('ALL');
+                }}
+              >
+                <Text
+                  style={[
+                    styles.pickerFilterText,
+                    pickerFilter === 'ALL' && styles.pickerFilterTextActiveBlue,
+                  ]}
+                >
+                  All Members ({members.length})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Member List */}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.pickerListContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filteredMembers.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <User size={36} color="#CBD5E1" />
+                  <Text style={styles.emptyStateTitle}>No members found</Text>
+                  <Text style={styles.emptyStateSub}>Try searching with a different name or number</Text>
+                </View>
+              ) : (
+                filteredMembers.map((m) => {
+                  const isSelected = m.id === selectedMemberId;
+                  return (
+                    <ScalePressable
+                      key={m.id}
+                      style={[styles.memberRowItem, isSelected && styles.memberRowItemSelected]}
+                      onPress={() => handleSelectMember(m)}
+                      haptic="light"
+                    >
+                      <View style={[styles.rowAvatar, isSelected && styles.rowAvatarSelected]}>
+                        <Text style={[styles.rowAvatarText, isSelected && styles.rowAvatarTextSelected]}>
+                          {m.initials}
+                        </Text>
+                      </View>
+
+                      <View style={styles.rowMemberInfo}>
+                        <Text style={styles.rowMemberName} numberOfLines={1}>
+                          {m.fullName}
+                        </Text>
+                        <Text style={styles.rowMemberSub}>
+                          +91 {m.phone || 'No phone'} • {m.plan}
+                        </Text>
+                      </View>
+
+                      <View style={styles.rowRight}>
+                        {m.dueAmount > 0 ? (
+                          <View style={styles.rowDueBadge}>
+                            <Text style={styles.rowDueText}>{formatRupees(m.dueAmount)} Due</Text>
+                          </View>
+                        ) : (
+                          <View style={styles.rowPaidBadge}>
+                            <Text style={styles.rowPaidText}>Paid</Text>
+                          </View>
+                        )}
+                        {isSelected && (
+                          <View style={styles.checkIconCircle}>
+                            <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                          </View>
+                        )}
+                      </View>
+                    </ScalePressable>
+                  );
+                })
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Modal>
   );
 };
@@ -224,15 +526,23 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
-    paddingTop: 16,
+    paddingTop: 12,
     paddingBottom: 36,
-    maxHeight: '90%',
+    maxHeight: '92%',
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#D1D5DB',
+    alignSelf: 'center',
+    marginBottom: 12,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   titleRow: {
     flexDirection: 'row',
@@ -253,63 +563,212 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+
+  /* Section Header */
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+    marginBottom: 8,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
     color: '#64748B',
     letterSpacing: 0.8,
-    marginBottom: 8,
-    marginTop: 16,
   },
-  memberChips: {
+  searchAllLink: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#007AFF',
+  },
+
+  /* Selected Member Card */
+  selectedMemberCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 20,
+    padding: 14,
     flexDirection: 'row',
-    marginBottom: 10,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+    marginBottom: 12,
   },
-  memberChip: {
+  selectedAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#D2E9FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  selectedAvatarText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#007AFF',
+  },
+  selectedMemberInfo: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  selectedMemberName: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 2,
+  },
+  selectedMemberSub: {
+    fontSize: 13,
+    color: '#64748B',
+    marginBottom: 4,
+  },
+  dueBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  dueAlertBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 8,
+  },
+  dueAlertBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  paidBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DEF7EC',
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 8,
+  },
+  paidBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#16A34A',
+  },
+  changeActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  changeActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#007AFF',
+  },
+
+  /* Quick Suggestions */
+  quickSelectContainer: {
+    marginBottom: 14,
+  },
+  quickSelectHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#94A3B8',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+    marginLeft: 2,
+  },
+  quickScroll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F1F5F9',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 22,
-    marginRight: 8,
-    gap: 7,
+    borderRadius: 18,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
-  memberChipSelected: {
+  quickChipActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#007AFF',
+  },
+  quickAvatarCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#CBD5E1',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  quickAvatarCircleActive: {
     backgroundColor: '#007AFF',
   },
-  memberChipText: {
-    fontSize: 14.5,
-    fontWeight: '600',
+  quickAvatarText: {
+    fontSize: 10,
+    fontWeight: '700',
     color: '#475569',
   },
-  memberChipTextSelected: {
+  quickAvatarTextActive: {
     color: '#FFFFFF',
   },
-  chipDueBadge: {
-    backgroundColor: '#FEE2E2',
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: 10,
+  quickChipName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
   },
-  chipDueBadgeSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+  quickChipNameActive: {
+    color: '#007AFF',
+    fontWeight: '700',
   },
-  chipDueText: {
+  quickChipDue: {
     fontSize: 12,
     fontWeight: '700',
     color: '#EF4444',
   },
-  chipDueTextSelected: {
-    color: '#FFFFFF',
+  quickChipDueActive: {
+    color: '#007AFF',
   },
+  moreMembersBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 18,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  moreMembersText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+
+  /* Due Banner */
   dueBanner: {
     backgroundColor: '#FFF1F2',
     borderRadius: 18,
@@ -317,15 +776,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 8,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: '#FECDD3',
   },
   dueBannerLabel: {
-    fontSize: 11.5,
+    fontSize: 11,
     color: '#9F1239',
     fontWeight: '700',
-    textTransform: 'uppercase',
+    letterSpacing: 0.6,
   },
   dueBannerAmount: {
     fontSize: 24,
@@ -344,6 +803,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+
+  /* Amount Input */
   amountInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -352,6 +813,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     borderRadius: 18,
     paddingHorizontal: 18,
+    marginTop: 6,
   },
   rupeePrefix: {
     fontSize: 26,
@@ -366,9 +828,39 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     paddingVertical: 14,
   },
+  amountChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+    marginBottom: 14,
+  },
+  amtChip: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  amtChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  amtChipHighlight: {
+    backgroundColor: '#DEF7EC',
+  },
+  amtChipHighlightText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#16A34A',
+  },
+
+  /* Mode Row */
   modeRow: {
     flexDirection: 'row',
     gap: 12,
+    marginTop: 6,
+    marginBottom: 14,
   },
   modeCard: {
     flex: 1,
@@ -399,6 +891,8 @@ const styles = StyleSheet.create({
   modeCardTextSelectedCash: {
     color: '#10B981',
   },
+
+  /* Note Input */
   noteInput: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
@@ -408,7 +902,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     fontSize: 15,
     color: '#0F172A',
+    marginTop: 6,
   },
+
+  /* Submit Button */
   submitBtn: {
     backgroundColor: '#007AFF',
     flexDirection: 'row',
@@ -428,5 +925,191 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 17,
     fontWeight: '700',
+  },
+
+  /* ====================================================
+     SEARCHABLE MEMBER PICKER MODAL STYLES
+     ==================================================== */
+  pickerOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  pickerSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 36,
+    maxHeight: '88%',
+  },
+  pickerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  pickerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  pickerSubtitle: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    height: 46,
+    gap: 8,
+    marginBottom: 12,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    color: '#0F172A',
+  },
+  pickerFilterTrack: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    padding: 3,
+    marginBottom: 12,
+  },
+  pickerFilterTab: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+  },
+  pickerFilterTabActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  pickerFilterText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  pickerFilterTextActiveRed: {
+    color: '#DC2626',
+    fontWeight: '700',
+  },
+  pickerFilterTextActiveBlue: {
+    color: '#007AFF',
+    fontWeight: '700',
+  },
+  pickerListContent: {
+    paddingBottom: 20,
+  },
+  memberRowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    marginBottom: 6,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  memberRowItemSelected: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#007AFF',
+  },
+  rowAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  rowAvatarSelected: {
+    backgroundColor: '#007AFF',
+  },
+  rowAvatarText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  rowAvatarTextSelected: {
+    color: '#FFFFFF',
+  },
+  rowMemberInfo: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  rowMemberName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 2,
+  },
+  rowMemberSub: {
+    fontSize: 12.5,
+    color: '#64748B',
+  },
+  rowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  rowDueBadge: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  rowDueText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  rowPaidBadge: {
+    backgroundColor: '#DEF7EC',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  rowPaidText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#16A34A',
+  },
+  checkIconCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    gap: 8,
+  },
+  emptyStateTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  emptyStateSub: {
+    fontSize: 13,
+    color: '#94A3B8',
   },
 });
