@@ -1,3 +1,17 @@
 {
-  "deepscan.enable": true
+  "deepscan.enable": true,
+  "cSpell.words": [
+    "Pressable",
+    "Taptic",
+    "Cupertino",
+    "Chandankiyari",
+    "Bokaro",
+    "Royalgym",
+    "reanimated",
+    "lucide",
+    "subcards",
+    "subcard",
+    "haptics",
+    "txns"
+  ]
 }
