@@ -7,6 +7,11 @@ const STORAGE_PREFIX = 'royal_gym_sec_';
 const LOCKOUT_KEY = 'lockout_until_v1';
 const ATTEMPTS_KEY = 'failed_attempts_v1';
 const BASE_MAX_ATTEMPTS = 5;
+const MAX_LOCKOUT_MS = 10 * 60 * 1000; // 10 minutes maximum cap
+
+// Dedicated keys for Device Activation rate-limiting
+const ACTIVATION_ATTEMPTS_KEY = 'act_failed_attempts_v1';
+const ACTIVATION_LOCKOUT_KEY = 'act_lockout_until_v1';
 
 const sanitizeSecureKey = (key: string): string => {
   const cleaned = key.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -97,10 +102,16 @@ export const checkLockoutStatus = async (): Promise<LockoutStatus> => {
     const lockedUntil = parseInt(lockedUntilStr, 10);
     const now = Date.now();
     if (!isNaN(lockedUntil) && now < lockedUntil) {
-      const remainingSeconds = Math.ceil((lockedUntil - now) / 1000);
+      const diffMs = lockedUntil - now;
+      // Protection against backward clock drift or manipulation:
+      if (diffMs > MAX_LOCKOUT_MS) {
+        await deleteSecureItem(LOCKOUT_KEY);
+        return { isLocked: false, remainingSeconds: 0 };
+      }
+      const remainingSeconds = Math.min(Math.ceil(diffMs / 1000), 600);
       return { isLocked: true, remainingSeconds };
     }
-    // Lockout window expired: clear lock timestamp, but retain attempts count for progressive backoff until a valid PIN is entered
+    // Lockout window expired: clear lock timestamp, but retain attempts count for progressive backoff
     await deleteSecureItem(LOCKOUT_KEY);
     return { isLocked: false, remainingSeconds: 0 };
   } catch {
@@ -131,6 +142,61 @@ export const resetFailedAttempts = async (): Promise<void> => {
     await Promise.all([
       deleteSecureItem(ATTEMPTS_KEY),
       deleteSecureItem(LOCKOUT_KEY),
+    ]);
+  } catch {
+    // Ignore error
+  }
+};
+
+// ============================================================================
+// ACTIVATION ATTEMPTS RATE LIMITING (Protects against rapid brute-forcing)
+// ============================================================================
+export const checkActivationLockoutStatus = async (): Promise<LockoutStatus> => {
+  try {
+    const lockedUntilStr = await getSecureItem(ACTIVATION_LOCKOUT_KEY);
+    if (!lockedUntilStr) return { isLocked: false, remainingSeconds: 0 };
+
+    const lockedUntil = parseInt(lockedUntilStr, 10);
+    const now = Date.now();
+    if (!isNaN(lockedUntil) && now < lockedUntil) {
+      const diffMs = lockedUntil - now;
+      if (diffMs > MAX_LOCKOUT_MS) {
+        await deleteSecureItem(ACTIVATION_LOCKOUT_KEY);
+        return { isLocked: false, remainingSeconds: 0 };
+      }
+      const remainingSeconds = Math.min(Math.ceil(diffMs / 1000), 600);
+      return { isLocked: true, remainingSeconds };
+    }
+    await deleteSecureItem(ACTIVATION_LOCKOUT_KEY);
+    return { isLocked: false, remainingSeconds: 0 };
+  } catch {
+    return { isLocked: false, remainingSeconds: 0 };
+  }
+};
+
+export const recordFailedActivationAttempt = async (): Promise<{ isNowLocked: boolean; remainingSeconds: number }> => {
+  try {
+    const attemptsStr = await getSecureItem(ACTIVATION_ATTEMPTS_KEY);
+    const currentAttempts = (parseInt(attemptsStr || '0', 10) || 0) + 1;
+    await setSecureItem(ACTIVATION_ATTEMPTS_KEY, String(currentAttempts));
+
+    if (currentAttempts >= 5) {
+      const durationMs = currentAttempts >= 10 ? 10 * 60 * 1000 : 2 * 60 * 1000;
+      const lockUntil = Date.now() + durationMs;
+      await setSecureItem(ACTIVATION_LOCKOUT_KEY, String(lockUntil));
+      return { isNowLocked: true, remainingSeconds: Math.ceil(durationMs / 1000) };
+    }
+    return { isNowLocked: false, remainingSeconds: 0 };
+  } catch {
+    return { isNowLocked: false, remainingSeconds: 0 };
+  }
+};
+
+export const resetActivationAttempts = async (): Promise<void> => {
+  try {
+    await Promise.all([
+      deleteSecureItem(ACTIVATION_ATTEMPTS_KEY),
+      deleteSecureItem(ACTIVATION_LOCKOUT_KEY),
     ]);
   } catch {
     // Ignore error

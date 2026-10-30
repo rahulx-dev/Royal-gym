@@ -30,12 +30,16 @@ import {
   verifyActivationCode,
   markDeviceActivated,
 } from '../utils/activation';
+import { ACTIVATION_CHARSET } from '../constants/activation';
 import {
   getSecureItem,
   hashPin,
   checkLockoutStatus,
   recordFailedAttempt,
   resetFailedAttempts,
+  checkActivationLockoutStatus,
+  recordFailedActivationAttempt,
+  resetActivationAttempts,
 } from '../utils/secureStorage';
 
 const KEYPAD_ROWS = [
@@ -70,6 +74,7 @@ export default function RootIndex() {
   const [activationInput, setActivationInput] = useState<string>('');
   const [isActivating, setIsActivating] = useState<boolean>(false);
   const [activationError, setActivationError] = useState<string>('');
+  const [activationLockoutSeconds, setActivationLockoutSeconds] = useState<number>(0);
   const [copied, setCopied] = useState<boolean>(false);
 
   // Passcode lock states
@@ -77,6 +82,7 @@ export default function RootIndex() {
   const [pinError, setPinError] = useState<boolean>(false);
   const [lockoutSeconds, setLockoutSeconds] = useState<number>(0);
   const lockoutTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const actLockoutTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Initialize and check activation state once context is hydrated
   useEffect(() => {
@@ -93,12 +99,17 @@ export default function RootIndex() {
         if (!isMounted) return;
 
         if (!activated) {
+          const actStatus = await checkActivationLockoutStatus();
+          if (actStatus.isLocked) {
+            setActivationLockoutSeconds(actStatus.remainingSeconds);
+          }
           setScreenMode('activation');
           return;
         }
 
-        // Device is activated. Check if owner passcode is enabled
-        if (settings.isPasscodeEnabled === true) {
+        // Device is activated. Route to passcode ONLY if enabled AND a PIN hash is initialized
+        const existingPinHash = await getSecureItem('owner_pin_hash');
+        if (settings.isPasscodeEnabled === true && existingPinHash) {
           const lockStatus = await checkLockoutStatus();
           if (lockStatus.isLocked) {
             setLockoutSeconds(lockStatus.remainingSeconds);
@@ -115,10 +126,11 @@ export default function RootIndex() {
     return () => {
       isMounted = false;
       if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
+      if (actLockoutTimerRef.current) clearInterval(actLockoutTimerRef.current);
     };
   }, [isHydrated, settings.isPasscodeEnabled, router]);
 
-  // Lockout countdown timer
+  // Lockout countdown timer for PIN
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
     lockoutTimerRef.current = setInterval(() => {
@@ -136,6 +148,24 @@ export default function RootIndex() {
     };
   }, [lockoutSeconds]);
 
+  // Lockout countdown timer for Activation
+  useEffect(() => {
+    if (activationLockoutSeconds <= 0) return;
+    actLockoutTimerRef.current = setInterval(() => {
+      setActivationLockoutSeconds((prev) => {
+        if (prev <= 1) {
+          if (actLockoutTimerRef.current) clearInterval(actLockoutTimerRef.current);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => {
+      if (actLockoutTimerRef.current) clearInterval(actLockoutTimerRef.current);
+    };
+  }, [activationLockoutSeconds]);
+
   // Handle Copy Device Code
   const handleCopyDeviceCode = async () => {
     if (!deviceCode) return;
@@ -145,16 +175,21 @@ export default function RootIndex() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
   };
 
-  // Format activation input (Auto-hyphenate XXXXX-XXXXX)
+  // Format activation input (Exact ACTIVATION_CHARSET filter including 'L')
   const handleActivationChange = (val: string) => {
     setActivationError('');
-    const clean = val.replace(/[^23456789a-km-zA-KM-Z]/g, '').toUpperCase();
+    // Use exact ACTIVATION_CHARSET: omits 0, 1, I, O but fully includes L
+    const clean = val
+      .toUpperCase()
+      .split('')
+      .filter((char) => ACTIVATION_CHARSET.includes(char))
+      .join('');
+
     if (clean.length <= 5) {
       setActivationInput(clean);
     } else {
@@ -164,6 +199,12 @@ export default function RootIndex() {
 
   // Perform Activation Verification
   const handleActivate = async () => {
+    if (activationLockoutSeconds > 0) {
+      playTaptic('warning');
+      setActivationError(`Too many failed attempts. Retry in ${activationLockoutSeconds}s`);
+      return;
+    }
+
     if (!activationInput.trim()) {
       setActivationError('Please enter the 10-character activation code.');
       playTaptic('warning');
@@ -174,19 +215,37 @@ export default function RootIndex() {
     setActivationError('');
 
     try {
+      // Pre-check activation lockout
+      const actLock = await checkActivationLockoutStatus();
+      if (actLock.isLocked) {
+        setActivationLockoutSeconds(actLock.remainingSeconds);
+        setActivationError(`Too many failed attempts. Locked for ${actLock.remainingSeconds}s`);
+        setIsActivating(false);
+        return;
+      }
+
       const isValid = verifyActivationCode(activationInput, deviceCode);
       if (!isValid) {
         playTaptic('warning');
-        setActivationError('Invalid activation code. Please check with Lucky.');
+        const failStatus = await recordFailedActivationAttempt();
+        if (failStatus.isNowLocked) {
+          setActivationLockoutSeconds(failStatus.remainingSeconds);
+          setActivationError(`Too many failed attempts. Locked for ${failStatus.remainingSeconds}s`);
+        } else {
+          setActivationError('Invalid activation code. Please check with Lucky.');
+        }
         setIsActivating(false);
         return;
       }
 
       // Valid activation code!
+      await resetActivationAttempts();
       await markDeviceActivated(activationInput);
       playTaptic('success');
 
-      if (settings.isPasscodeEnabled === true) {
+      // Check if owner passcode has been configured
+      const existingPinHash = await getSecureItem('owner_pin_hash');
+      if (settings.isPasscodeEnabled === true && existingPinHash) {
         setScreenMode('passcode');
       } else {
         router.replace('/(tabs)');
@@ -223,9 +282,18 @@ export default function RootIndex() {
     setPinError(false);
 
     if (nextPin.length === 4) {
+      // Re-verify lockout status directly against SecureStore to prevent bypass
+      const lockCheck = await checkLockoutStatus();
+      if (lockCheck.isLocked) {
+        setLockoutSeconds(lockCheck.remainingSeconds);
+        setEnteredPin('');
+        playTaptic('warning');
+        return;
+      }
+
       const storedHash = await getSecureItem('owner_pin_hash');
       if (!storedHash) {
-        // Passcode enabled but no hash set; let owner in or reset passcode
+        // Passcode enabled but no hash set; reset lockout and enter
         await resetFailedAttempts();
         playTaptic('success');
         router.replace('/(tabs)');
@@ -267,6 +335,8 @@ export default function RootIndex() {
 
   // 2. One-Time Device Activation Screen
   if (screenMode === 'activation') {
+    const isActLocked = activationLockoutSeconds > 0;
+
     return (
       <SafeAreaView style={styles.activationSafeArea}>
         <KeyboardAvoidingView
@@ -320,7 +390,7 @@ export default function RootIndex() {
               <TextInput
                 style={[
                   styles.activationInput,
-                  activationError ? styles.activationInputError : null,
+                  (activationError || isActLocked) ? styles.activationInputError : null,
                 ]}
                 placeholder="XXXXX-XXXXX"
                 placeholderTextColor="#A1A1AA"
@@ -331,18 +401,23 @@ export default function RootIndex() {
                 maxLength={11}
                 keyboardType="ascii-capable"
                 returnKeyType="done"
+                editable={!isActLocked && !isActivating}
                 onSubmitEditing={handleActivate}
               />
               {activationError ? (
                 <Text style={styles.errorMessage}>{activationError}</Text>
+              ) : isActLocked ? (
+                <Text style={styles.errorMessage}>
+                  Locked for security: Retry in {activationLockoutSeconds}s
+                </Text>
               ) : null}
             </View>
 
             {/* Activate Action Button */}
             <ScalePressable
-              style={styles.activateButton}
+              style={[styles.activateButton, isActLocked && styles.activateButtonDisabled]}
               onPress={handleActivate}
-              disabled={isActivating}
+              disabled={isActivating || isActLocked}
               haptic="medium"
             >
               {isActivating ? (
@@ -362,7 +437,7 @@ export default function RootIndex() {
     );
   }
 
-  // 3. Owner Passcode Screen (If owner passcode is enabled in Settings)
+  // 3. Owner Passcode Screen (If owner passcode is enabled and set)
   const isLocked = lockoutSeconds > 0;
 
   return (
@@ -634,6 +709,9 @@ const styles = StyleSheet.create({
         elevation: 3,
       },
     }),
+  },
+  activateButtonDisabled: {
+    opacity: 0.45,
   },
   activateButtonText: {
     fontSize: 15,

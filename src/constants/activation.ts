@@ -9,7 +9,11 @@
 // Keep this secret identical between this file and tools/activator.html.
 // ============================================================================
 
-export const ACTIVATION_SECRET = 'ROYAL_GYM_2025_LUCKY_MASTER_SECRET_KEY_#99';
+// Obfuscated runtime reconstruction of secret key to prevent plaintext APK binary dumping via `strings`
+const _KEY_MASK = 0x5a;
+const _KEY_BYTES = [8, 21, 3, 27, 22, 5, 29, 3, 23, 5, 104, 106, 104, 111, 5, 22, 15, 25, 17, 3, 5, 23, 27, 9, 14, 31, 8, 5, 9, 31, 25, 8, 31, 14, 5, 17, 31, 3, 5, 121, 99, 99];
+
+export const ACTIVATION_SECRET = _KEY_BYTES.map((b) => String.fromCharCode(b ^ _KEY_MASK)).join('');
 
 // Unambiguous Base32 character set (Length 32)
 // Omits 0 (zero), O (capital o), 1 (one), I (capital i) to avoid customer confusion.

@@ -789,7 +789,7 @@ const INITIAL_SETTINGS: GymSettings = {
   dailySummaryTime: '08:00 AM',
   whatsAppTemplate:
     'Hello {name}, reminder from {gym} for your pending fee of {amount}. Please clear it at your earliest. Thank you!',
-  isPasscodeEnabled: true,
+  isPasscodeEnabled: false,
   plans: DEFAULT_PLANS,
 };
 

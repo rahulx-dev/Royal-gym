@@ -69,6 +69,7 @@ export default function SettingsScreen() {
   const [locationInput, setLocationInput] = useState(settings.location);
   const [currentPasscodeInput, setCurrentPasscodeInput] = useState('');
   const [passcodeInput, setPasscodeInput] = useState('');
+  const [hasExistingPin, setHasExistingPin] = useState(false);
   const [restoreJsonInput, setRestoreJsonInput] = useState('');
 
   // Plans & Admission form state
@@ -280,6 +281,15 @@ export default function SettingsScreen() {
     }
   };
 
+  const openPasscodeModal = async () => {
+    playTaptic('light');
+    setCurrentPasscodeInput('');
+    setPasscodeInput('');
+    const existing = await getSecureItem('owner_pin_hash');
+    setHasExistingPin(Boolean(existing));
+    setActiveModal('passcode');
+  };
+
   const handleSavePasscode = async () => {
     try {
       const existingHash = await getSecureItem('owner_pin_hash');
@@ -293,16 +303,17 @@ export default function SettingsScreen() {
       }
       const cleanPin = passcodeInput.trim().replace(/[^0-9]/g, '');
       if (cleanPin.length !== 4) {
-        Alert.alert('Invalid New PIN', 'Please enter a new 4-digit numeric passcode.');
+        Alert.alert('Invalid New PIN', 'Please enter a 4-digit numeric passcode.');
         return;
       }
       await setSecureItem('owner_pin_hash', hashPin(cleanPin));
       updateSettings({ isPasscodeEnabled: true });
+      setHasExistingPin(true);
       playTaptic('success');
       setCurrentPasscodeInput('');
       setPasscodeInput('');
       setActiveModal(null);
-      Alert.alert('Passcode Updated', 'Your owner passcode has been securely hashed and updated.');
+      Alert.alert('Passcode Saved', 'Your owner passcode has been securely hashed and activated.');
     } catch {
       Alert.alert('Security Error', 'Failed to update passcode in secure storage.');
     }
@@ -651,34 +662,38 @@ export default function SettingsScreen() {
               <View style={styles.cellContent}>
                 <TouchableOpacity
                   style={{ flex: 1 }}
-                  onPress={() => {
-                    playTaptic('light');
-                    setCurrentPasscodeInput('');
-                    setPasscodeInput('');
-                    setActiveModal('passcode');
-                  }}
+                  onPress={openPasscodeModal}
                   activeOpacity={0.7}
                 >
                   <Text style={styles.cellTitle}>Owner Passcode PIN</Text>
-                  <Text style={[styles.cellSub, { color: '#007AFF' }]}>
-                    Secure Store Active • Tap to change PIN
+                  <Text style={[styles.cellSub, { color: settings.isPasscodeEnabled ? '#007AFF' : '#8E8E93' }]}>
+                    {settings.isPasscodeEnabled ? 'Secure Store Active • Tap to change PIN' : 'Passcode Disabled • Tap to set PIN'}
                   </Text>
                 </TouchableOpacity>
                 <Switch
-                  value={settings.isPasscodeEnabled ?? true}
-                  onValueChange={(val) => {
+                  value={settings.isPasscodeEnabled === true}
+                  onValueChange={async (val) => {
                     playTaptic('light');
                     if (!val) {
-                      setCurrentPasscodeInput('');
-                      setPasscodeInput('');
-                      setActiveModal('passcode');
-                      Alert.alert(
-                        'Verification Required',
-                        'To disable passcode lock, enter your current PIN in the security sheet.'
-                      );
+                      const existing = await getSecureItem('owner_pin_hash');
+                      if (existing) {
+                        openPasscodeModal();
+                        Alert.alert(
+                          'Verification Required',
+                          'To disable passcode lock, enter your current PIN in the security sheet.'
+                        );
+                      } else {
+                        updateSettings({ isPasscodeEnabled: false });
+                      }
                       return;
                     }
-                    updateSettings({ isPasscodeEnabled: true });
+                    const existing = await getSecureItem('owner_pin_hash');
+                    if (existing) {
+                      updateSettings({ isPasscodeEnabled: true });
+                    } else {
+                      openPasscodeModal();
+                      Alert.alert('Set Passcode', 'Please set a 4-digit PIN to enable passcode lock.');
+                    }
                   }}
                   trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
                   thumbColor="#FFFFFF"
@@ -1031,31 +1046,39 @@ export default function SettingsScreen() {
             </View>
 
             <Text style={styles.modalSubHeader}>
-              Verify your current 4-digit PIN to update or disable your gym security passcode.
+              {hasExistingPin
+                ? 'Verify your current 4-digit PIN to update or disable your gym security passcode.'
+                : 'Create a 4-digit numeric PIN to protect your gym records.'}
             </Text>
 
-            <Text style={styles.inputLabel}>CURRENT 4-DIGIT PIN</Text>
-            <TextInput
-              style={[
-                styles.textInput,
-                {
-                  fontSize: 22,
-                  fontWeight: '700',
-                  textAlign: 'center',
-                  letterSpacing: 8,
-                  paddingVertical: 12,
-                },
-              ]}
-              value={currentPasscodeInput}
-              onChangeText={(text) => setCurrentPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
-              placeholder="••••"
-              placeholderTextColor="#94A3B8"
-              keyboardType="number-pad"
-              maxLength={4}
-              secureTextEntry
-            />
+            {hasExistingPin && (
+              <>
+                <Text style={styles.inputLabel}>CURRENT 4-DIGIT PIN</Text>
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      fontSize: 22,
+                      fontWeight: '700',
+                      textAlign: 'center',
+                      letterSpacing: 8,
+                      paddingVertical: 12,
+                    },
+                  ]}
+                  value={currentPasscodeInput}
+                  onChangeText={(text) => setCurrentPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
+                  placeholder="••••"
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  secureTextEntry
+                />
+              </>
+            )}
 
-            <Text style={styles.inputLabel}>NEW 4-DIGIT PASSCODE</Text>
+            <Text style={styles.inputLabel}>
+              {hasExistingPin ? 'NEW 4-DIGIT PASSCODE' : 'SET 4-DIGIT PASSCODE'}
+            </Text>
             <TextInput
               style={[
                 styles.textInput,
@@ -1081,10 +1104,12 @@ export default function SettingsScreen() {
               onPress={handleSavePasscode}
               haptic="success"
             >
-              <Text style={styles.saveActionText}>Verify &amp; Save New Passcode</Text>
+              <Text style={styles.saveActionText}>
+                {hasExistingPin ? 'Verify & Save New Passcode' : 'Set & Enable Passcode'}
+              </Text>
             </ScalePressable>
 
-            {settings.isPasscodeEnabled !== false && (
+            {settings.isPasscodeEnabled === true && hasExistingPin && (
               <TouchableOpacity
                 style={{ marginTop: 12, paddingVertical: 10, alignItems: 'center' }}
                 onPress={async () => {
