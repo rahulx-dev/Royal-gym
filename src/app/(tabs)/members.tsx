@@ -34,6 +34,7 @@ export default function MembersScreen() {
     recordCustomPayment,
     addMember,
     deleteMember,
+    waiveMemberFee,
   } = useGym();
 
   const { filter } = useLocalSearchParams<{ filter?: string }>();
@@ -56,11 +57,13 @@ export default function MembersScreen() {
   const [reminderMember, setReminderMember] = useState<Member | null>(null);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
 
-  const pendingCount = useMemo(() => members.filter((m) => m.dueAmount > 0).length, [members]);
-  const paidCount = useMemo(() => members.filter((m) => m.dueAmount <= 0).length, [members]);
+  const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
+  const allCount = activeMembers.length;
+  const pendingCount = useMemo(() => activeMembers.filter((m) => m.dueAmount > 0).length, [activeMembers]);
+  const paidCount = useMemo(() => activeMembers.filter((m) => m.dueAmount <= 0).length, [activeMembers]);
 
   const filteredMembers = useMemo(() => {
-    return members.filter((m) => {
+    return activeMembers.filter((m) => {
       // 1. Search Query
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
@@ -77,7 +80,7 @@ export default function MembersScreen() {
 
       return true;
     });
-  }, [members, searchQuery, filterType]);
+  }, [activeMembers, searchQuery, filterType]);
 
   const handleOpenDetail = (member: Member) => {
     playTaptic('light');
@@ -158,7 +161,7 @@ export default function MembersScreen() {
                 filterType === 'ALL' ? styles.filterTabTextActiveWhite : styles.filterTabTextMuted,
               ]}
             >
-              All <Text style={styles.filterCountNumber}>{members.length}</Text>
+              All <Text style={styles.filterCountNumber}>{allCount}</Text>
             </Text>
           </TouchableOpacity>
 
@@ -298,8 +301,11 @@ export default function MembersScreen() {
           setReminderMember(m);
           setIsReminderOpen(true);
         }}
-        onDeleteMember={(id) => {
-          deleteMember(id);
+        onDeleteMember={(id, purgePayments) => {
+          deleteMember(id, purgePayments);
+        }}
+        onWaiveFee={(id) => {
+          waiveMemberFee(id);
         }}
       />
 

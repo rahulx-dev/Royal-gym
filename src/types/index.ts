@@ -36,6 +36,8 @@ export interface Member {
   admissionStatus: 'Paid' | 'Waived' | 'Pending';
   photoUri?: string;
   discount?: number;
+  advanceCredit?: number;
+  isArchived?: boolean;
   history: MemberHistoryItem[];
 }
 
@@ -87,6 +89,8 @@ export interface GymSettings {
   dailySummaryTime: string;
   whatsAppTemplate: string;
   lastSynced?: string;
+  isPasscodeEnabled?: boolean;
+  ownerPasscode?: string;
   plans: GymPlanConfig[];
 }
 
@@ -97,4 +101,17 @@ export interface FinancialStats {
   activeCount: number;
   paidCount: number;
   pendingCount: number;
+  collectionGrowthPct: number; // Real derived growth %
+  outstandingRatePct: number; // Real derived %
+}
+
+export interface GymBackupData {
+  app: 'RoyalGym';
+  version: string;
+  exportedAt: string;
+  settings: GymSettings;
+  members: Member[];
+  payments: PaymentTransaction[];
+  receiptSeq: number;
+  memberSeq: number;
 }

@@ -184,7 +184,9 @@ export default function OverviewScreen() {
                     <View style={styles.trendIconBox}>
                       <TrendingUp size={10} color="#16A34A" strokeWidth={2.4} />
                     </View>
-                    <Text style={styles.trendText}>+12% vs last month</Text>
+                    <Text style={styles.trendText}>
+                      +{stats.collectionGrowthPct}% vs last month
+                    </Text>
                   </View>
                 </LinearGradient>
               </View>

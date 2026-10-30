@@ -8,6 +8,7 @@ import {
   Linking,
   Modal,
   Pressable,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -175,6 +176,15 @@ export default function PaymentsScreen() {
   // Handle WhatsApp Receipt share
   const handleShareReceipt = async (txn: PaymentTransaction) => {
     playTaptic('light');
+    const cleanPhone = (txn.memberPhone || '').replace(/\D/g, '');
+    if (!cleanPhone || cleanPhone.length < 10) {
+      Alert.alert(
+        'No Valid Phone',
+        `Cannot send receipt. Member ${txn.memberName} does not have a valid 10-digit phone number.`
+      );
+      return;
+    }
+
     const member = members.find((m) => m.id === txn.memberId);
     const receiptData = {
       receiptNumber: txn.receiptNumber,
@@ -193,9 +203,14 @@ export default function PaymentsScreen() {
 
     const url = getWhatsAppReceiptUrl(receiptData);
     try {
-      await Linking.openURL(url);
+      const canOpen = await Linking.canOpenURL(url);
+      if (canOpen) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert('Cannot Open WhatsApp', 'WhatsApp application is not installed or available on this device.');
+      }
     } catch {
-      // Fallback
+      Alert.alert('Sharing Error', 'Could not launch WhatsApp.');
     }
   };
 
@@ -327,7 +342,7 @@ export default function PaymentsScreen() {
                   <Text style={styles.totalAmountText}>{formatRupees(monthTotalCollected)}</Text>
                   <View style={styles.greenTrendBadge}>
                     <TrendingUp size={11} color="#15803D" strokeWidth={2.4} />
-                    <Text style={styles.greenTrendText}>+10%</Text>
+                    <Text style={styles.greenTrendText}>+{stats.collectionGrowthPct}%</Text>
                   </View>
                 </View>
               </View>
@@ -338,9 +353,11 @@ export default function PaymentsScreen() {
                 <View style={styles.roseRateBadge}>
                   <TrendingDown size={11} color="#DC2626" strokeWidth={2.4} />
                   <Text style={styles.roseRateText}>
-                    {isCurrentMonth && stats.totalPending > 0
-                      ? formatRupees(stats.totalPending)
-                      : 'Rate -8.4%'}
+                    {isCurrentMonth
+                      ? stats.totalPending > 0
+                        ? formatRupees(stats.totalPending)
+                        : 'Settled'
+                      : `Due ${stats.outstandingRatePct}%`}
                   </Text>
                 </View>
               </View>

@@ -18,6 +18,7 @@ import {
   Trash2,
   CreditCard,
   ChevronLeft,
+  Moon,
 } from 'lucide-react-native';
 import { Member } from '../types';
 import { formatRupees } from '../utils/format';
@@ -30,7 +31,8 @@ interface MemberDetailModalProps {
   onClose: () => void;
   onOpenRecord: (memberId: string) => void;
   onOpenReminder: (member: Member) => void;
-  onDeleteMember: (memberId: string) => void;
+  onDeleteMember: (memberId: string, purgePayments?: boolean) => void;
+  onWaiveFee?: (memberId: string) => void;
 }
 
 export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
@@ -40,6 +42,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onOpenRecord,
   onOpenReminder,
   onDeleteMember,
+  onWaiveFee,
 }) => {
   if (!member) return null;
 
@@ -84,15 +87,23 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   const handleDelete = () => {
     Alert.alert(
       'Remove Member',
-      `Are you sure you want to remove ${member.fullName}? You can undo this immediately from the toast.`,
+      `Choose how you would like to remove ${member.fullName}:`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove',
+          text: 'Archive (Keeps Ledger Valid)',
+          onPress: () => {
+            playTaptic('selection');
+            onDeleteMember(member.id, false);
+            onClose();
+          },
+        },
+        {
+          text: 'Delete & Purge Payments',
           style: 'destructive',
           onPress: () => {
             playTaptic('warning');
-            onDeleteMember(member.id);
+            onDeleteMember(member.id, true);
             onClose();
           },
         },
@@ -139,7 +150,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <Text style={styles.memberName}>{member.fullName}</Text>
               <Text style={styles.memberStatusSubtitle}>
                 Active Member •{' '}
-                {hasDue ? (
+                {(member.advanceCredit || 0) > 0 ? (
+                  <Text style={[styles.paidHighlightText, { color: '#16A34A' }]}>
+                    Advance Credit: {formatRupees(member.advanceCredit || 0)}
+                  </Text>
+                ) : hasDue ? (
                   <Text style={styles.dueHighlightText}>
                     {formatRupees(member.dueAmount)} Due ({member.dueStatusText})
                   </Text>
@@ -232,6 +247,33 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 >
                   <MessageCircle size={18} color="#34C759" strokeWidth={2.2} />
                   <Text style={styles.secondaryWaText}>Send WhatsApp Reminder</Text>
+                </ScalePressable>
+              )}
+
+              {hasDue && onWaiveFee && (
+                <ScalePressable
+                  style={styles.secondaryWaiveBtn}
+                  onPress={() => {
+                    Alert.alert(
+                      'Waive Pending Fee',
+                      `Apply Absent Month policy for ${member.fullName}? This will waive the pending balance of ${formatRupees(member.dueAmount)}.`,
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Waive Fee',
+                          onPress: () => {
+                            playTaptic('success');
+                            onWaiveFee(member.id);
+                            onClose();
+                          },
+                        },
+                      ]
+                    );
+                  }}
+                  haptic="selection"
+                >
+                  <Moon size={18} color="#007AFF" strokeWidth={2.2} />
+                  <Text style={styles.secondaryWaiveText}>Waive Month Fee (Absent)</Text>
                 </ScalePressable>
               )}
             </View>
@@ -483,6 +525,22 @@ const styles = StyleSheet.create({
     color: '#1D1D1F',
     fontSize: 16,
     fontWeight: '700',
+  },
+  secondaryWaiveBtn: {
+    backgroundColor: '#F0F6FF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  secondaryWaiveText: {
+    color: '#007AFF',
+    fontSize: 15,
+    fontWeight: '600',
   },
 
   /* Inset Card */

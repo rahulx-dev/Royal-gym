@@ -31,6 +31,8 @@ import {
   Check,
   Plus,
   Trash2,
+  Lock,
+  Download,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { GymPlanConfig } from '../../types';
@@ -38,7 +40,14 @@ import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
 
 export default function SettingsScreen() {
-  const { settings, updateSettings, payments, resetToSampleData } = useGym();
+  const {
+    settings,
+    updateSettings,
+    payments,
+    resetToSampleData,
+    exportBackup,
+    restoreBackup,
+  } = useGym();
 
   // Modal visibility states
   const [activeModal, setActiveModal] = useState<
@@ -49,11 +58,15 @@ export default function SettingsScreen() {
     | 'dueDate'
     | 'whatsApp'
     | 'summaryTime'
+    | 'passcode'
+    | 'restore'
   >(null);
 
   // Profile form state (Only Gym Name & Location)
   const [gymNameInput, setGymNameInput] = useState(settings.gymName);
   const [locationInput, setLocationInput] = useState(settings.location);
+  const [passcodeInput, setPasscodeInput] = useState(settings.ownerPasscode || '1234');
+  const [restoreJsonInput, setRestoreJsonInput] = useState('');
 
   // Plans & Admission form state
   const [editablePlans, setEditablePlans] = useState<GymPlanConfig[]>(settings.plans || []);
@@ -203,14 +216,77 @@ export default function SettingsScreen() {
     updateSettings({ notificationReminders: val });
   };
 
-  const handleManualSync = () => {
+  const handleManualSync = async () => {
     playTaptic('medium');
-    setSyncStatusText('Syncing...');
-    setTimeout(() => {
-      playTaptic('success');
+    setSyncStatusText('Creating Backup...');
+    try {
+      const backup = await exportBackup();
+      const jsonString = JSON.stringify(backup, null, 2);
+
+      if (Platform.OS === 'web') {
+        const blob = new Blob([jsonString], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute(
+          'download',
+          `royal_gym_backup_${new Date().toISOString().slice(0, 10)}.json`
+        );
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } else {
+        await Share.share({
+          message: jsonString,
+          title: `Royal Gym Database Backup (${backup.members.length} members)`,
+        });
+      }
+
       setSyncStatusText('Synced just now');
-      Alert.alert('Cloud Sync Complete', 'All member records and payment ledgers are synchronized.');
-    }, 600);
+      playTaptic('success');
+      Alert.alert(
+        'Database Backup Complete',
+        `Successfully exported ${backup.members.length} member records and ${backup.payments.length} transactions as a secure backup JSON.`
+      );
+    } catch {
+      setSyncStatusText('Backup failed');
+      Alert.alert('Backup Error', 'Could not create database backup.');
+    }
+  };
+
+  const handlePerformRestore = async () => {
+    if (!restoreJsonInput.trim()) {
+      Alert.alert('Empty Input', 'Please paste your Royal Gym backup JSON string.');
+      return;
+    }
+
+    try {
+      const parsed = JSON.parse(restoreJsonInput.trim());
+      await restoreBackup(parsed);
+      playTaptic('success');
+      setActiveModal(null);
+      setRestoreJsonInput('');
+      Alert.alert(
+        'Restore Complete',
+        `Successfully restored ${parsed.members?.length || 0} members and ${parsed.payments?.length || 0} payment records.`
+      );
+    } catch (err: unknown) {
+      playTaptic('warning');
+      const msg = err instanceof Error ? err.message : 'Invalid Royal Gym backup JSON.';
+      Alert.alert('Restore Failed', msg);
+    }
+  };
+
+  const handleSavePasscode = () => {
+    const cleanPin = passcodeInput.trim();
+    if (cleanPin.length < 4) {
+      Alert.alert('Invalid PIN', 'Please enter a 4-digit passcode.');
+      return;
+    }
+    updateSettings({ ownerPasscode: cleanPin, isPasscodeEnabled: true });
+    playTaptic('success');
+    setActiveModal(null);
+    Alert.alert('Passcode Updated', `Your owner passcode is set to ${cleanPin}.`);
   };
 
   const handleExportReport = async () => {
@@ -491,10 +567,33 @@ export default function SettingsScreen() {
               </View>
               <View style={styles.cellContent}>
                 <View>
-                  <Text style={styles.cellTitle}>Cloud Sync &amp; Backup</Text>
+                  <Text style={styles.cellTitle}>Export Full Database Backup</Text>
                   <Text style={[styles.cellSub, { color: '#16A34A' }]}>{syncStatusText}</Text>
                 </View>
                 <CheckCircle2 size={20} color="#16A34A" strokeWidth={2.5} />
+              </View>
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* Restore Database Backup */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={() => {
+                playTaptic('light');
+                setActiveModal('restore');
+              }}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#10B981' }]}>
+                <Download size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Restore Database Backup</Text>
+                  <Text style={styles.cellSub}>Import records from JSON file</Text>
+                </View>
+                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
             </ScalePressable>
 
@@ -515,6 +614,40 @@ export default function SettingsScreen() {
                   <Text style={styles.cellSub}>PDF / Excel ({payments.length} transactions)</Text>
                 </View>
                 <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+              </View>
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* App Passcode Lock */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={() => {
+                playTaptic('light');
+                setPasscodeInput(settings.ownerPasscode || '1234');
+                setActiveModal('passcode');
+              }}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#5856D6' }]}>
+                <Lock size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Owner Passcode PIN</Text>
+                  <Text style={styles.cellSub}>
+                    PIN: {settings.ownerPasscode || '1234'} • Tap to change
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.isPasscodeEnabled ?? true}
+                  onValueChange={(val) => {
+                    playTaptic('light');
+                    updateSettings({ isPasscodeEnabled: val });
+                  }}
+                  trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
+                  thumbColor="#FFFFFF"
+                />
               </View>
             </ScalePressable>
           </View>
@@ -827,6 +960,113 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               );
             })}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 7: OWNER PASSCODE PIN
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'passcode'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Owner Passcode PIN</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalSubHeader}>
+              Set a 4-digit PIN to secure your gym&apos;s records and payment ledger.
+            </Text>
+
+            <Text style={styles.inputLabel}>4-DIGIT PASSCODE</Text>
+            <TextInput
+              style={[
+                styles.textInput,
+                {
+                  fontSize: 24,
+                  fontWeight: '700',
+                  textAlign: 'center',
+                  letterSpacing: 8,
+                  paddingVertical: 14,
+                },
+              ]}
+              value={passcodeInput}
+              onChangeText={(text) => setPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
+              placeholder="1234"
+              placeholderTextColor="#94A3B8"
+              keyboardType="number-pad"
+              maxLength={4}
+              secureTextEntry
+            />
+
+            <ScalePressable
+              style={styles.saveActionBtn}
+              onPress={handleSavePasscode}
+              haptic="success"
+            >
+              <Text style={styles.saveActionText}>Save Passcode</Text>
+            </ScalePressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 8: RESTORE DATABASE BACKUP
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'restore'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Restore Database Backup</Text>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalSubHeader}>
+              Paste your exported JSON database backup text below. This safely restores your member directory and payment records.
+            </Text>
+
+            <Text style={styles.inputLabel}>BACKUP JSON DATA</Text>
+            <TextInput
+              style={[
+                styles.textInput,
+                {
+                  height: 120,
+                  textAlignVertical: 'top',
+                  fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+                  fontSize: 12,
+                },
+              ]}
+              value={restoreJsonInput}
+              onChangeText={setRestoreJsonInput}
+              placeholder='{"version": 1, "members": [...], "payments": [...] }'
+              placeholderTextColor="#94A3B8"
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+
+            <ScalePressable
+              style={[styles.saveActionBtn, { backgroundColor: '#10B981' }]}
+              onPress={handlePerformRestore}
+              haptic="success"
+            >
+              <Text style={styles.saveActionText}>Restore Records</Text>
+            </ScalePressable>
           </Pressable>
         </Pressable>
       </Modal>
