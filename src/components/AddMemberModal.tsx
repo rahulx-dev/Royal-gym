@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -9,11 +9,29 @@ import {
   TextInput,
   ScrollView,
   Alert,
+  Switch,
+  Image,
 } from 'react-native';
-import { UserPlus, X, Check } from 'lucide-react-native';
-import { isValidIndianPhone, formatRupees } from '../utils/format';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ChevronLeft,
+  User,
+  Phone,
+  Calendar,
+  ChevronRight,
+  Clock,
+  Check,
+  Camera,
+  Plus,
+  QrCode,
+  Banknote,
+  Sparkles,
+  X,
+} from 'lucide-react-native';
+import { isValidIndianPhone, formatRupees, formatDate } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
+import { PaymentMode } from '../types';
 
 interface AddMemberModalProps {
   visible: boolean;
@@ -24,12 +42,17 @@ interface AddMemberModalProps {
     plan: string,
     planFee: number,
     admissionFee: number,
-    initialPaid: number
+    initialPaid: number,
+    mode?: PaymentMode,
+    joiningDate?: string,
+    photoUri?: string
   ) => void;
   defaultMonthlyFee?: number;
   defaultQuarterlyFee?: number;
   defaultAdmissionFee?: number;
 }
+
+type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
 
 export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   visible,
@@ -39,338 +62,1267 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   defaultQuarterlyFee = 1400,
   defaultAdmissionFee = 800,
 }) => {
+  // Form State
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [planType, setPlanType] = useState<'Monthly' | 'Quarterly'>('Monthly');
-  const [admissionFeeStr, setAdmissionFeeStr] = useState(defaultAdmissionFee.toString());
-  const [initialPaidStr, setInitialPaidStr] = useState('0');
+  const [selectedPlan, setSelectedPlan] = useState<PlanKey>('MONTHLY');
+  const [isPayLater, setIsPayLater] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
+  const [selectedPhotoUri, setSelectedPhotoUri] = useState<string | null>(null);
 
-  const currentPlanFee = planType === 'Monthly' ? defaultMonthlyFee : defaultQuarterlyFee;
-  const planName = planType === 'Monthly' ? 'Monthly Plan' : 'Quarterly Plan';
+  // Custom rates overrides (defaults from props)
+  const [customMonthlyFee, setCustomMonthlyFee] = useState(defaultMonthlyFee);
+  const [customQuarterlyFee, setCustomQuarterlyFee] = useState(defaultQuarterlyFee);
+  const [customAnnualFee, setCustomAnnualFee] = useState(5000);
+  const [customAdmissionFee, setCustomAdmissionFee] = useState(defaultAdmissionFee);
 
-  const handleSave = () => {
+  // Modals for Custom Rate & Date
+  const [isCustomRateOpen, setIsCustomRateOpen] = useState(false);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+  const [joiningDateStr, setJoiningDateStr] = useState('24 Oct 2024');
+
+  // Input strings for Custom Rate modal
+  const [inputPlanFee, setInputPlanFee] = useState('500');
+  const [inputAdmissionFee, setInputAdmissionFee] = useState('800');
+
+  // Active Plan Fee Calculation
+  const currentPlanFee = useMemo(() => {
+    switch (selectedPlan) {
+      case 'MONTHLY':
+        return customMonthlyFee;
+      case 'QUARTERLY':
+        return customQuarterlyFee;
+      case 'ANNUAL':
+        return customAnnualFee;
+    }
+  }, [selectedPlan, customMonthlyFee, customQuarterlyFee, customAnnualFee]);
+
+  const currentPlanName = useMemo(() => {
+    switch (selectedPlan) {
+      case 'MONTHLY':
+        return 'Monthly Plan';
+      case 'QUARTERLY':
+        return 'Quarterly';
+      case 'ANNUAL':
+        return 'Annual Plan';
+    }
+  }, [selectedPlan]);
+
+  const totalRequired = customAdmissionFee + currentPlanFee;
+  const payableNow = isPayLater ? 0 : totalRequired;
+
+  // Toggle simulated demo avatar photos on tap
+  const sampleAvatars = [
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
+    'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80',
+  ];
+
+  const handlePickPhoto = () => {
+    playTaptic('selection');
+    if (!selectedPhotoUri) {
+      setSelectedPhotoUri(sampleAvatars[0]);
+    } else {
+      const idx = sampleAvatars.indexOf(selectedPhotoUri);
+      if (idx === sampleAvatars.length - 1) {
+        setSelectedPhotoUri(null);
+      } else {
+        setSelectedPhotoUri(sampleAvatars[idx + 1]);
+      }
+    }
+  };
+
+  const handleOpenCustomRate = () => {
+    playTaptic('selection');
+    setInputPlanFee(currentPlanFee.toString());
+    setInputAdmissionFee(customAdmissionFee.toString());
+    setIsCustomRateOpen(true);
+  };
+
+  const handleApplyCustomRate = () => {
+    playTaptic('success');
+    const pFee = Number(inputPlanFee) || 0;
+    const aFee = Number(inputAdmissionFee) || 0;
+
+    if (selectedPlan === 'MONTHLY') setCustomMonthlyFee(pFee);
+    if (selectedPlan === 'QUARTERLY') setCustomQuarterlyFee(pFee);
+    if (selectedPlan === 'ANNUAL') setCustomAnnualFee(pFee);
+    setCustomAdmissionFee(aFee);
+
+    setIsCustomRateOpen(false);
+  };
+
+  const handleSave = (payLaterOverride?: boolean) => {
+    const finalPayLater = payLaterOverride !== undefined ? payLaterOverride : isPayLater;
+
     if (!fullName.trim()) {
       Alert.alert('Missing Name', 'Please enter the member full name.');
       return;
     }
 
-    // Phone validation: Optional, but if provided, must be 10 digits starting with 6,7,8,9
     if (phone.trim() && !isValidIndianPhone(phone.trim())) {
       Alert.alert(
         'Invalid Mobile Number',
-        'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9 (e.g. 9826012345).'
+        'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9 (e.g. 9876543210).'
       );
       return;
     }
 
-    const admissionFee = Number(admissionFeeStr) || 0;
-    const initialPaid = Number(initialPaidStr) || 0;
-
     playTaptic('success');
+    const initialPaid = finalPayLater ? 0 : totalRequired;
+
     onAdd(
       fullName.trim(),
       phone.trim(),
-      planName,
+      currentPlanName,
       currentPlanFee,
-      admissionFee,
-      initialPaid
+      customAdmissionFee,
+      initialPaid,
+      paymentMode,
+      joiningDateStr,
+      selectedPhotoUri || undefined
     );
 
     // Reset fields
     setFullName('');
     setPhone('');
-    setInitialPaidStr('0');
+    setSelectedPlan('MONTHLY');
+    setIsPayLater(false);
+    setSelectedPhotoUri(null);
     onClose();
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.header}>
-            <View style={styles.titleRow}>
-              <View style={styles.iconCircle}>
-                <UserPlus size={18} color="#007AFF" />
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        {/* ========================================================
+            1. TOP NAVIGATION BAR (< Members | Add Member | Avatar)
+            ======================================================== */}
+        <View style={styles.topNavBar}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={onClose}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <ChevronLeft size={22} color="#007AFF" strokeWidth={2.4} />
+            <Text style={styles.backButtonText}>Members</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.navTitle}>Add Member</Text>
+
+          <View style={styles.profileCircle}>
+            <User size={17} color="#FFFFFF" strokeWidth={2.4} />
+          </View>
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* ========================================================
+              2. ADD PHOTO CIRCLE AVATAR (Centered with plus badge)
+              ======================================================== */}
+          <View style={styles.avatarContainer}>
+            <TouchableOpacity
+              style={styles.avatarCircle}
+              onPress={handlePickPhoto}
+              activeOpacity={0.8}
+            >
+              {selectedPhotoUri ? (
+                <Image source={{ uri: selectedPhotoUri }} style={styles.avatarImage} />
+              ) : (
+                <View style={styles.cameraIconWrapper}>
+                  <Camera size={34} color="#0066FF" strokeWidth={2} />
+                </View>
+              )}
+              <View style={styles.addPhotoBadge}>
+                <Plus size={16} color="#FFFFFF" strokeWidth={3} />
               </View>
-              <Text style={styles.sheetTitle}>Add New Member</Text>
+            </TouchableOpacity>
+            <Text style={styles.addPhotoLabel}>Add Photo (Optional)</Text>
+          </View>
+
+          {/* ========================================================
+              3. MEMBER DETAILS INSET GROUPED CARD
+              ======================================================== */}
+          <Text style={styles.sectionHeader}>MEMBER DETAILS</Text>
+          <View style={styles.groupedCard}>
+            {/* Row 1: Full Name */}
+            <View style={styles.detailRow}>
+              <View style={styles.rowIconBox}>
+                <User size={19} color="#636366" strokeWidth={2} />
+              </View>
+              <View style={styles.rowContent}>
+                <Text style={styles.microLabel}>FULL NAME</Text>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="e.g. Ramesh Kumar"
+                  placeholderTextColor="#8E8E93"
+                  value={fullName}
+                  onChangeText={setFullName}
+                  autoCorrect={false}
+                />
+              </View>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <X size={20} color="#64748B" />
+
+            <View style={styles.hairlineDivider} />
+
+            {/* Row 2: Phone Number */}
+            <View style={styles.detailRow}>
+              <View style={styles.rowIconBox}>
+                <Phone size={18} color="#636366" strokeWidth={2} />
+              </View>
+              <View style={styles.rowContent}>
+                <Text style={styles.microLabel}>PHONE NUMBER</Text>
+                <View style={styles.phoneInputRow}>
+                  <Text style={styles.countryCode}>+91 </Text>
+                  <TextInput
+                    style={[styles.textInput, styles.phoneTextInput]}
+                    placeholder="98765 43210"
+                    placeholderTextColor="#8E8E93"
+                    keyboardType="phone-pad"
+                    maxLength={10}
+                    value={phone}
+                    onChangeText={setPhone}
+                  />
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.hairlineDivider} />
+
+            {/* Row 3: Joining Date */}
+            <TouchableOpacity
+              style={styles.detailRow}
+              onPress={() => {
+                playTaptic('selection');
+                setIsDatePickerOpen(true);
+              }}
+              activeOpacity={0.7}
+            >
+              <View style={styles.rowIconBox}>
+                <Calendar size={18} color="#636366" strokeWidth={2} />
+              </View>
+              <View style={styles.rowContent}>
+                <Text style={styles.microLabel}>JOINING DATE</Text>
+                <Text style={styles.dateDisplayText}>{joiningDateStr}</Text>
+              </View>
+              <ChevronRight size={17} color="#8E8E93" strokeWidth={2.2} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Full Name */}
-            <Text style={styles.label}>FULL NAME *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. Rahul Sharma"
-              placeholderTextColor="#94A3B8"
-              value={fullName}
-              onChangeText={setFullName}
-            />
-
-            {/* Phone (Optional, but strictly validated if entered) */}
-            <Text style={styles.label}>
-              PHONE NUMBER <Text style={styles.optionalText}>(Optional)</Text>
-            </Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. 9826012345"
-              placeholderTextColor="#94A3B8"
-              keyboardType="phone-pad"
-              maxLength={10}
-              value={phone}
-              onChangeText={setPhone}
-            />
-
-            {/* Membership Plan Selection */}
-            <Text style={styles.label}>SELECT MEMBERSHIP PLAN</Text>
-            <View style={styles.planRow}>
-              <ScalePressable
-                style={[
-                  styles.planCard,
-                  planType === 'Monthly' && styles.planCardActive,
-                ]}
-                onPress={() => {
-                  setPlanType('Monthly');
-                }}
-                haptic="selection"
-              >
-                <Text
-                  style={[
-                    styles.planCardTitle,
-                    planType === 'Monthly' && styles.planCardTitleActive,
-                  ]}
-                >
-                  Monthly
-                </Text>
-                <Text
-                  style={[
-                    styles.planCardFee,
-                    planType === 'Monthly' && styles.planCardFeeActive,
-                  ]}
-                >
-                  {formatRupees(defaultMonthlyFee)} / mo
-                </Text>
-              </ScalePressable>
-
-              <ScalePressable
-                style={[
-                  styles.planCard,
-                  planType === 'Quarterly' && styles.planCardActive,
-                ]}
-                onPress={() => {
-                  setPlanType('Quarterly');
-                }}
-                haptic="selection"
-              >
-                <Text
-                  style={[
-                    styles.planCardTitle,
-                    planType === 'Quarterly' && styles.planCardTitleActive,
-                  ]}
-                >
-                  Quarterly
-                </Text>
-                <Text
-                  style={[
-                    styles.planCardFee,
-                    planType === 'Quarterly' && styles.planCardFeeActive,
-                  ]}
-                >
-                  {formatRupees(defaultQuarterlyFee)} / 3mo
-                </Text>
-              </ScalePressable>
+          {/* ========================================================
+              4. PAY LATER CARD WITH TOGGLE SWITCH
+              ======================================================== */}
+          <View style={styles.payLaterCard}>
+            <View style={styles.clockIconCircle}>
+              <Clock size={19} color="#636366" strokeWidth={2.2} />
             </View>
-
-            {/* Admission Fee & Initial Payment */}
-            <View style={styles.twoColRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.label}>ADMISSION FEE (₹)</Text>
-                <TextInput
-                  style={styles.input}
-                  keyboardType="numeric"
-                  value={admissionFeeStr}
-                  onChangeText={setAdmissionFeeStr}
-                  placeholder="800"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-
-              <View style={{ flex: 1 }}>
-                <Text style={styles.label}>PAID TODAY (₹)</Text>
-                <TextInput
-                  style={styles.input}
-                  keyboardType="numeric"
-                  value={initialPaidStr}
-                  onChangeText={setInitialPaidStr}
-                  placeholder="0"
-                  placeholderTextColor="#94A3B8"
-                />
-              </View>
-            </View>
-
-            {/* Total Summary */}
-            <View style={styles.summaryBox}>
-              <Text style={styles.summaryText}>
-                Total Due on Admission:{' '}
-                <Text style={styles.summaryBold}>
-                  {formatRupees(
-                    Math.max(
-                      0,
-                      currentPlanFee + (Number(admissionFeeStr) || 0) - (Number(initialPaidStr) || 0)
-                    )
-                  )}
-                </Text>
+            <View style={styles.payLaterInfo}>
+              <Text style={styles.payLaterTitle}>Pay Later</Text>
+              <Text style={styles.payLaterSubtitle}>
+                Skip upfront payment &amp; record as dues
               </Text>
             </View>
+            <Switch
+              value={isPayLater}
+              onValueChange={(val) => {
+                playTaptic('selection');
+                setIsPayLater(val);
+              }}
+              trackColor={{ false: '#E5E5EA', true: '#007AFF' }}
+              thumbColor="#FFFFFF"
+              ios_backgroundColor="#E5E5EA"
+            />
+          </View>
 
-            {/* Submit Button */}
-            <ScalePressable style={styles.submitBtn} onPress={handleSave} haptic="success">
-              <Check size={18} color="#FFFFFF" strokeWidth={2.5} />
-              <Text style={styles.submitBtnText}>Create Member Pass</Text>
-            </ScalePressable>
-          </ScrollView>
-        </Pressable>
-      </Pressable>
+          {/* ========================================================
+              5. SELECT MEMBERSHIP PLAN
+              ======================================================== */}
+          <View style={styles.planSectionHeaderRow}>
+            <Text style={styles.sectionHeader}>SELECT MEMBERSHIP PLAN</Text>
+            <TouchableOpacity onPress={handleOpenCustomRate} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={styles.customRateLink}>Custom Rate</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Plan 1: Monthly Plan */}
+          <ScalePressable
+            style={[
+              styles.planCard,
+              selectedPlan === 'MONTHLY' && styles.planCardActive,
+            ]}
+            onPress={() => {
+              playTaptic('selection');
+              setSelectedPlan('MONTHLY');
+            }}
+            haptic="selection"
+          >
+            <View style={styles.planRadioCircle}>
+              {selectedPlan === 'MONTHLY' ? (
+                <View style={styles.radioSelectedDot}>
+                  <Check size={12} color="#FFFFFF" strokeWidth={3} />
+                </View>
+              ) : (
+                <View style={styles.radioUnselectedRing} />
+              )}
+            </View>
+
+            <View style={styles.planCenterInfo}>
+              <View style={styles.planTitleRow}>
+                <Text style={styles.planTitleText}>Monthly Plan</Text>
+                <View style={styles.standardPill}>
+                  <Text style={styles.standardPillText}>Standard</Text>
+                </View>
+              </View>
+              <Text style={styles.planSubtitleText}>Billed every 30 days</Text>
+            </View>
+
+            <View style={styles.planPriceCol}>
+              <Text style={styles.planPriceText}>{formatRupees(customMonthlyFee)}</Text>
+              <Text style={styles.planPricePeriod}>/month</Text>
+            </View>
+          </ScalePressable>
+
+          {/* Plan 2: Quarterly */}
+          <ScalePressable
+            style={[
+              styles.planCard,
+              selectedPlan === 'QUARTERLY' && styles.planCardActive,
+            ]}
+            onPress={() => {
+              playTaptic('selection');
+              setSelectedPlan('QUARTERLY');
+            }}
+            haptic="selection"
+          >
+            <View style={styles.planRadioCircle}>
+              {selectedPlan === 'QUARTERLY' ? (
+                <View style={styles.radioSelectedDot}>
+                  <Check size={12} color="#FFFFFF" strokeWidth={3} />
+                </View>
+              ) : (
+                <View style={styles.radioUnselectedRing} />
+              )}
+            </View>
+
+            <View style={styles.planCenterInfo}>
+              <View style={styles.planTitleRow}>
+                <Text style={styles.planTitleText}>Quarterly</Text>
+                <View style={styles.saveGreenPill}>
+                  <Text style={styles.saveGreenPillText}>Save ₹100</Text>
+                </View>
+              </View>
+              <Text style={styles.planSubtitleText}>Valid for 3 months</Text>
+            </View>
+
+            <View style={styles.planPriceCol}>
+              <Text style={styles.planPriceText}>{formatRupees(customQuarterlyFee)}</Text>
+              <Text style={styles.planPricePeriod}>₹466/mo</Text>
+            </View>
+          </ScalePressable>
+
+          {/* Plan 3: Annual Plan */}
+          <ScalePressable
+            style={[
+              styles.planCard,
+              selectedPlan === 'ANNUAL' && styles.planCardActive,
+            ]}
+            onPress={() => {
+              playTaptic('selection');
+              setSelectedPlan('ANNUAL');
+            }}
+            haptic="selection"
+          >
+            <View style={styles.planRadioCircle}>
+              {selectedPlan === 'ANNUAL' ? (
+                <View style={styles.radioSelectedDot}>
+                  <Check size={12} color="#FFFFFF" strokeWidth={3} />
+                </View>
+              ) : (
+                <View style={styles.radioUnselectedRing} />
+              )}
+            </View>
+
+            <View style={styles.planCenterInfo}>
+              <View style={styles.planTitleRow}>
+                <Text style={styles.planTitleText}>Annual Plan</Text>
+                <View style={styles.bestValuePill}>
+                  <Text style={styles.bestValuePillText}>Best Value</Text>
+                </View>
+              </View>
+              <Text style={styles.planSubtitleText}>365 days access</Text>
+            </View>
+
+            <View style={styles.planPriceCol}>
+              <Text style={styles.planPriceText}>{formatRupees(customAnnualFee)}</Text>
+              <Text style={styles.planSaveYearText}>Save ₹1,000</Text>
+            </View>
+          </ScalePressable>
+
+          {/* ========================================================
+              6. FEE CALCULATION INSET CARD
+              ======================================================== */}
+          <Text style={[styles.sectionHeader, { marginTop: 16 }]}>FEE CALCULATION</Text>
+          <View style={styles.feeCalculationCard}>
+            {/* Registration / Admission Fee */}
+            <View style={styles.calcRow}>
+              <View style={styles.calcLabelWithPill}>
+                <Text style={styles.calcLabelText}>Registration / Admission Fee</Text>
+                <View style={styles.oneTimePill}>
+                  <Text style={styles.oneTimePillText}>One-time</Text>
+                </View>
+              </View>
+              <Text style={styles.calcAmountText}>{formatRupees(customAdmissionFee)}</Text>
+            </View>
+
+            {/* Membership Fee */}
+            <View style={styles.calcRow}>
+              <Text style={styles.calcLabelText}>
+                {selectedPlan === 'MONTHLY'
+                  ? 'First Month Membership'
+                  : selectedPlan === 'QUARTERLY'
+                  ? 'Quarterly Membership'
+                  : 'Annual Membership'}
+              </Text>
+              <Text style={styles.calcAmountText}>{formatRupees(currentPlanFee)}</Text>
+            </View>
+
+            <View style={styles.hairlineDivider} />
+
+            {/* Total Payable Now */}
+            <View style={styles.totalPayableRow}>
+              <View>
+                <Text style={styles.totalPayableLabel}>Total Payable Now</Text>
+                <Text style={styles.totalPayableSublabel}>
+                  {isPayLater
+                    ? `Recorded as pending due: ${formatRupees(totalRequired)}`
+                    : 'Due immediately on registration'}
+                </Text>
+              </View>
+              <Text style={styles.totalPayableAmount}>{formatRupees(payableNow)}</Text>
+            </View>
+
+            {/* PAYMENT MODE Segmented Pill Control (Only if not Pay Later) */}
+            {!isPayLater && (
+              <View style={styles.paymentModeSection}>
+                <Text style={styles.paymentModeHeader}>PAYMENT MODE</Text>
+                <View style={styles.modeSegmentTrack}>
+                  {/* UPI / Online Tab */}
+                  <TouchableOpacity
+                    style={[
+                      styles.modeSegmentTab,
+                      paymentMode === 'UPI' && styles.modeSegmentTabActive,
+                    ]}
+                    onPress={() => {
+                      playTaptic('selection');
+                      setPaymentMode('UPI');
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <QrCode
+                      size={16}
+                      color={paymentMode === 'UPI' ? '#0066FF' : '#64748B'}
+                      strokeWidth={2.2}
+                    />
+                    <Text
+                      style={[
+                        styles.modeSegmentText,
+                        paymentMode === 'UPI' && styles.modeSegmentTextActiveBlue,
+                      ]}
+                    >
+                      UPI / Online
+                    </Text>
+                  </TouchableOpacity>
+
+                  {/* Cash Tab */}
+                  <TouchableOpacity
+                    style={[
+                      styles.modeSegmentTab,
+                      paymentMode === 'CASH' && styles.modeSegmentTabActive,
+                    ]}
+                    onPress={() => {
+                      playTaptic('selection');
+                      setPaymentMode('CASH');
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Banknote
+                      size={16}
+                      color={paymentMode === 'CASH' ? '#16A34A' : '#64748B'}
+                      strokeWidth={2.2}
+                    />
+                    <Text
+                      style={[
+                        styles.modeSegmentText,
+                        paymentMode === 'CASH' && styles.modeSegmentTextActiveGreen,
+                      ]}
+                    >
+                      Cash
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+
+          {/* ========================================================
+              7. ACTION BUTTONS (Save & Collect / Pay Later)
+              ======================================================== */}
+          <View style={styles.actionButtonsContainer}>
+            {!isPayLater ? (
+              <>
+                <ScalePressable
+                  style={styles.primaryCollectButton}
+                  onPress={() => handleSave(false)}
+                  haptic="success"
+                >
+                  <View style={styles.checkCircleWhite}>
+                    <Check size={14} color="#0066FF" strokeWidth={3} />
+                  </View>
+                  <Text style={styles.primaryButtonText}>
+                    Save &amp; Collect {formatRupees(totalRequired)}
+                  </Text>
+                </ScalePressable>
+
+                <TouchableOpacity
+                  style={styles.secondaryTextButton}
+                  onPress={() => handleSave(true)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.secondaryButtonText}>Save Member (Pay Later)</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <ScalePressable
+                  style={styles.primaryCollectButton}
+                  onPress={() => handleSave(true)}
+                  haptic="success"
+                >
+                  <View style={styles.checkCircleWhite}>
+                    <Check size={14} color="#0066FF" strokeWidth={3} />
+                  </View>
+                  <Text style={styles.primaryButtonText}>
+                    Save Member ({formatRupees(totalRequired)} Due)
+                  </Text>
+                </ScalePressable>
+
+                <TouchableOpacity
+                  style={styles.secondaryTextButton}
+                  onPress={() => setIsPayLater(false)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.secondaryButtonText}>Collect Payment Now</Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        </ScrollView>
+
+        {/* ========================================================
+            MODAL: CUSTOM RATE ADJUSTMENT
+            ======================================================== */}
+        <Modal visible={isCustomRateOpen} transparent animationType="fade" onRequestClose={() => setIsCustomRateOpen(false)}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setIsCustomRateOpen(false)}>
+            <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.dialogHeaderRow}>
+                <View style={styles.dialogIconBadge}>
+                  <Sparkles size={18} color="#007AFF" />
+                </View>
+                <Text style={styles.dialogTitle}>Custom Rate Override</Text>
+                <TouchableOpacity onPress={() => setIsCustomRateOpen(false)}>
+                  <X size={18} color="#8E8E93" />
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.dialogSub}>
+                Customize fees for {currentPlanName} for special discounts or offers.
+              </Text>
+
+              <Text style={styles.microLabel}>PLAN MEMBERSHIP FEE (₹)</Text>
+              <TextInput
+                style={styles.dialogInput}
+                keyboardType="numeric"
+                value={inputPlanFee}
+                onChangeText={setInputPlanFee}
+              />
+
+              <Text style={[styles.microLabel, { marginTop: 12 }]}>ADMISSION / REGISTRATION (₹)</Text>
+              <TextInput
+                style={styles.dialogInput}
+                keyboardType="numeric"
+                value={inputAdmissionFee}
+                onChangeText={setInputAdmissionFee}
+              />
+
+              <View style={styles.dialogButtonsRow}>
+                <TouchableOpacity
+                  style={styles.dialogCancelBtn}
+                  onPress={() => setIsCustomRateOpen(false)}
+                >
+                  <Text style={styles.dialogCancelText}>Cancel</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.dialogApplyBtn}
+                  onPress={handleApplyCustomRate}
+                >
+                  <Text style={styles.dialogApplyText}>Apply Rate</Text>
+                </TouchableOpacity>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* ========================================================
+            MODAL: JOINING DATE SELECTOR
+            ======================================================== */}
+        <Modal visible={isDatePickerOpen} transparent animationType="fade" onRequestClose={() => setIsDatePickerOpen(false)}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setIsDatePickerOpen(false)}>
+            <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
+              <Text style={styles.dialogTitle}>Select Joining Date</Text>
+              <Text style={styles.dialogSub}>Choose effective admission date:</Text>
+
+              <View style={{ gap: 8, marginVertical: 12 }}>
+                {[
+                  '24 Oct 2024',
+                  formatDate(new Date()),
+                  '01 Oct 2024',
+                  '15 Oct 2024',
+                ].map((dStr) => (
+                  <TouchableOpacity
+                    key={dStr}
+                    style={[
+                      styles.dateOptionRow,
+                      joiningDateStr === dStr && styles.dateOptionRowActive,
+                    ]}
+                    onPress={() => {
+                      playTaptic('selection');
+                      setJoiningDateStr(dStr);
+                      setIsDatePickerOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.dateOptionText,
+                        joiningDateStr === dStr && styles.dateOptionTextActive,
+                      ]}
+                    >
+                      {dStr}
+                    </Text>
+                    {joiningDateStr === dStr && <Check size={16} color="#007AFF" />}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      </SafeAreaView>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
+  safeArea: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    justifyContent: 'flex-end',
+    backgroundColor: '#F2F2F7',
   },
-  sheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 24,
-    paddingBottom: 40,
-    maxHeight: '90%',
-  },
-  header: {
+  topNavBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#F2F2F7',
   },
-  titleRow: {
+  backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    marginLeft: -4,
   },
-  iconCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(0, 122, 255, 0.12)',
+  backButtonText: {
+    fontSize: 17,
+    color: '#007AFF',
+    fontWeight: '500',
+    marginLeft: -2,
+  },
+  navTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#1C1C1E',
+    letterSpacing: -0.3,
+  },
+  profileCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#007AFF',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  sheetTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0F172A',
+
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 40,
   },
-  closeBtn: {
-    padding: 6,
+
+  /* 2. Avatar Container */
+  avatarContainer: {
+    alignItems: 'center',
+    marginVertical: 14,
   },
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 1,
-    marginBottom: 8,
+  avatarCircle: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: '#D6E9FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+    shadowColor: '#0066FF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 3,
   },
-  optionalText: {
-    fontWeight: '400',
-    color: '#94A3B8',
+  avatarImage: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
   },
-  input: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+  cameraIconWrapper: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  addPhotoBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    width: 28,
+    height: 28,
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: '#0F172A',
+    backgroundColor: '#0066FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
   },
-  planRow: {
+  addPhotoLabel: {
+    fontSize: 13.5,
+    color: '#8E8E93',
+    fontWeight: '500',
+    marginTop: 10,
+  },
+
+  /* Typography */
+  sectionHeader: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#636366',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+    marginLeft: 4,
+  },
+  microLabel: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#8E8E93',
+    letterSpacing: 0.6,
+    marginBottom: 2,
+  },
+
+  /* 3. Grouped Card */
+  groupedCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(0, 0, 0, 0.05)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  detailRow: {
     flexDirection: 'row',
-    gap: 12,
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  rowIconBox: {
+    width: 30,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  rowContent: {
+    flex: 1,
+  },
+  textInput: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#1C1C1E',
+    paddingVertical: 2,
+  },
+  phoneInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  countryCode: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1C1C1E',
+  },
+  phoneTextInput: {
+    flex: 1,
+  },
+  dateDisplayText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1C1C1E',
+  },
+  hairlineDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#E5E5EA',
+    marginLeft: 30,
+  },
+
+  /* 4. Pay Later Card */
+  payLaterCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    marginVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(0, 0, 0, 0.05)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  clockIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#F2F2F7',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  payLaterInfo: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  payLaterTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1C1C1E',
+    marginBottom: 2,
+  },
+  payLaterSubtitle: {
+    fontSize: 12.5,
+    color: '#8E8E93',
+    fontWeight: '400',
+  },
+
+  /* 5. Plans */
+  planSectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  customRateLink: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#0066FF',
   },
   planCard: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 14,
+    marginBottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 5,
+    elevation: 1,
   },
   planCardActive: {
     borderColor: '#007AFF',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FAFCFF',
   },
-  planCardTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#64748B',
-    marginBottom: 4,
+  planRadioCircle: {
+    width: 24,
+    height: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
   },
-  planCardTitleActive: {
-    color: '#007AFF',
-  },
-  planCardFee: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  planCardFeeActive: {
-    color: '#007AFF',
-  },
-  twoColRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 14,
-  },
-  summaryBox: {
-    backgroundColor: '#F1F5F9',
-    borderRadius: 14,
-    padding: 14,
-    marginTop: 16,
+  radioSelectedDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  summaryText: {
-    fontSize: 13,
-    color: '#475569',
+  radioUnselectedRing: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: '#C7C7CC',
   },
-  summaryBold: {
+  planCenterInfo: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  planTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 3,
+  },
+  planTitleText: {
+    fontSize: 15.5,
     fontWeight: '700',
-    color: '#0F172A',
+    color: '#1C1C1E',
   },
-  submitBtn: {
-    backgroundColor: '#007AFF',
+  standardPill: {
+    backgroundColor: '#F2F2F7',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  standardPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#636366',
+  },
+  saveGreenPill: {
+    backgroundColor: '#DEF7EC',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  saveGreenPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#16A34A',
+  },
+  bestValuePill: {
+    backgroundColor: '#E0EDFF',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  bestValuePillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#0066FF',
+  },
+  planSubtitleText: {
+    fontSize: 12.5,
+    color: '#8E8E93',
+  },
+  planPriceCol: {
+    alignItems: 'flex-end',
+  },
+  planPriceText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#1C1C1E',
+  },
+  planPricePeriod: {
+    fontSize: 11.5,
+    color: '#8E8E93',
+  },
+  planSaveYearText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#16A34A',
+  },
+
+  /* 6. Fee Calculation */
+  feeCalculationCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(0, 0, 0, 0.05)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  calcRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  calcLabelWithPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  calcLabelText: {
+    fontSize: 14,
+    color: '#636366',
+    fontWeight: '500',
+  },
+  oneTimePill: {
+    backgroundColor: '#F2F2F7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  oneTimePillText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#636366',
+  },
+  calcAmountText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1C1C1E',
+  },
+  totalPayableRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  totalPayableLabel: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1C1C1E',
+  },
+  totalPayableSublabel: {
+    fontSize: 12,
+    color: '#8E8E93',
+    marginTop: 2,
+  },
+  totalPayableAmount: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#1C1C1E',
+    letterSpacing: -0.5,
+  },
+
+  /* Payment Mode */
+  paymentModeSection: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E5E5EA',
+  },
+  paymentModeHeader: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#8E8E93',
+    letterSpacing: 0.6,
+    marginBottom: 8,
+  },
+  modeSegmentTrack: {
+    flexDirection: 'row',
+    backgroundColor: '#E5E5EA',
+    borderRadius: 12,
+    padding: 3,
+    height: 42,
+  },
+  modeSegmentTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    gap: 6,
+  },
+  modeSegmentTabActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  modeSegmentText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#636366',
+  },
+  modeSegmentTextActiveBlue: {
+    color: '#0066FF',
+  },
+  modeSegmentTextActiveGreen: {
+    color: '#16A34A',
+  },
+
+  /* 7. Action Buttons */
+  actionButtonsContainer: {
+    marginTop: 20,
+    marginBottom: 20,
+    gap: 12,
+  },
+  primaryCollectButton: {
+    backgroundColor: '#0066FF',
+    height: 52,
+    borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 16,
-    borderRadius: 16,
-    marginTop: 20,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
+    shadowColor: '#0066FF',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.28,
     shadowRadius: 8,
     elevation: 3,
   },
-  submitBtnText: {
-    color: '#FFFFFF',
+  checkCircleWhite: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  primaryButtonText: {
     fontSize: 16,
     fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
+  },
+  secondaryTextButton: {
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  secondaryButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#0066FF',
+  },
+
+  /* Modals */
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 4,
+  },
+  dialogHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  dialogIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#EFF6FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dialogTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#1C1C1E',
+  },
+  dialogSub: {
+    fontSize: 13,
+    color: '#8E8E93',
+    marginBottom: 14,
+  },
+  dialogInput: {
+    backgroundColor: '#F2F2F7',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1C1C1E',
+  },
+  dialogButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+  dialogCancelBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#F2F2F7',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dialogCancelText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#636366',
+  },
+  dialogApplyBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dialogApplyText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  dateOptionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#F2F2F7',
+  },
+  dateOptionRowActive: {
+    backgroundColor: '#EFF6FF',
+  },
+  dateOptionText: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#1C1C1E',
+  },
+  dateOptionTextActive: {
+    fontWeight: '700',
+    color: '#007AFF',
   },
 });

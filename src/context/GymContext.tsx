@@ -749,7 +749,10 @@ interface GymContextType {
     plan: string,
     planFee: number,
     admissionFee: number,
-    initialPaid: number
+    initialPaid: number,
+    mode?: PaymentMode,
+    joiningDate?: string,
+    photoUri?: string
   ) => Member;
   deleteMember: (memberId: string) => boolean;
   undoDeleteMember: () => boolean;
@@ -985,17 +988,24 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     plan: string,
     planFee: number,
     admissionFee: number,
-    initialPaid: number
+    initialPaid: number,
+    mode: PaymentMode = 'UPI',
+    joiningDate?: string,
+    photoUri?: string
   ): Member => {
     const totalRequired = planFee + admissionFee;
     const dueAmount = Math.max(0, totalRequired - initialPaid);
     const id = `M-${100 + members.length + 1}`;
-    const initials = name
-      .split(' ')
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
+    const initials =
+      name
+        .split(' ')
+        .filter(Boolean)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'M';
+
+    const finalJoinDate = joiningDate || formatDate(new Date());
 
     const newMember: Member = {
       id,
@@ -1008,18 +1018,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       plan,
       planFee,
       totalPaid: initialPaid,
-      joinedDate: formatDate(new Date()),
+      joinedDate: finalJoinDate,
       admissionFee,
       admissionStatus: initialPaid >= admissionFee ? 'Paid' : 'Pending',
+      photoUri,
       history:
         initialPaid > 0
           ? [
               {
                 id: `H-${Date.now()}`,
                 monthYear: 'Initial Admission',
-                date: formatDate(new Date()),
+                date: finalJoinDate,
                 status: dueAmount === 0 ? 'Cleared' : 'Partial',
-                details: `Admission Payment: ₹${initialPaid}`,
+                details: `Admission Payment: ₹${initialPaid} • ${mode}`,
                 amount: initialPaid,
               },
             ]
@@ -1039,7 +1050,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         memberPhone: phone,
         memberInitials: initials,
         amount: initialPaid,
-        mode: 'UPI',
+        mode,
+        subMode: mode === 'UPI' ? 'UPI / Online' : 'Cash Desk',
         dateGroup: 'TODAY',
         dateStr: 'Today',
         time: formatTime(),

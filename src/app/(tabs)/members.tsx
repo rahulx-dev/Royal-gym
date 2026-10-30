@@ -316,8 +316,8 @@ export default function MembersScreen() {
       <AddMemberModal
         visible={isAddOpen}
         onClose={() => setIsAddOpen(false)}
-        onAdd={(name, phone, plan, planFee, admFee, initPaid) => {
-          addMember(name, phone, plan, planFee, admFee, initPaid);
+        onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri) => {
+          addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri);
         }}
         defaultMonthlyFee={settings.monthlyFee}
         defaultQuarterlyFee={settings.quarterlyFee}

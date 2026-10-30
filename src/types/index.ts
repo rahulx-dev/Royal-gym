@@ -25,6 +25,7 @@ export interface Member {
   joinedDate: string;
   admissionFee: number;
   admissionStatus: 'Paid' | 'Waived' | 'Pending';
+  photoUri?: string;
   history: MemberHistoryItem[];
 }
 
