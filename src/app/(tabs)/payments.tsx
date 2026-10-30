@@ -26,7 +26,7 @@ import {
   X,
   Share2,
 } from 'lucide-react-native';
-import { useGym, parsePaymentDate, getPaymentDateBucket } from '../../context/GymContext';
+import { useGym, parsePaymentDate } from '../../context/GymContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
@@ -77,6 +77,7 @@ export default function PaymentsScreen() {
     const targetYear = targetDate.getFullYear();
 
     return payments.filter((p) => {
+      if (p.status && p.status !== 'Completed') return false;
       const parsed = parsePaymentDate(p);
       if (parsed.confidence === 'unknown') return false;
       return parsed.date.getMonth() === targetMonth && parsed.date.getFullYear() === targetYear;
@@ -122,19 +123,31 @@ export default function PaymentsScreen() {
     });
   }, [monthPayments, activeFilter]);
 
-  // Group dynamically by Today, Yesterday, and Earlier using true transaction calendar dates
+  // Group by Today, Yesterday, and Earlier
   const todayTxns = useMemo(
-    () => (isCurrentMonth ? filteredPayments.filter((p) => getPaymentDateBucket(p) === 'TODAY') : []),
+    () =>
+      isCurrentMonth
+        ? filteredPayments.filter((p) => p.dateGroup === 'TODAY' || p.dateStr === 'Today')
+        : [],
     [filteredPayments, isCurrentMonth]
   );
   const yesterdayTxns = useMemo(
-    () => (isCurrentMonth ? filteredPayments.filter((p) => getPaymentDateBucket(p) === 'YESTERDAY') : []),
+    () =>
+      isCurrentMonth
+        ? filteredPayments.filter((p) => p.dateGroup === 'YESTERDAY' || p.dateStr === 'Yesterday')
+        : [],
     [filteredPayments, isCurrentMonth]
   );
   const earlierTxns = useMemo(
     () =>
       isCurrentMonth
-        ? filteredPayments.filter((p) => getPaymentDateBucket(p) === 'EARLIER')
+        ? filteredPayments.filter(
+            (p) =>
+              p.dateGroup !== 'TODAY' &&
+              p.dateGroup !== 'YESTERDAY' &&
+              p.dateStr !== 'Today' &&
+              p.dateStr !== 'Yesterday'
+          )
         : filteredPayments,
     [filteredPayments, isCurrentMonth]
   );
@@ -187,15 +200,13 @@ export default function PaymentsScreen() {
     }
   };
 
-  // Format subtitle matching iOS ledger design
+  // Format subtitle cleanly from transaction fields
   const formatTxnSubtitle = (txn: PaymentTransaction) => {
-    if (txn.id === 'TXN-101') return 'UPI (GPay) • 14:58 AM';
-    if (txn.id === 'TXN-102') return 'Cash Desk • DM 1 2 4of 2 • Desk 42 M';
-    if (txn.id === 'TXN-103') return 'UPI (PPay (GPay)) • 14:58 AM';
-    if (txn.id === 'TXN-104') return 'Cash • 04:58 F58';
-    if (txn.id === 'TXN-105') return 'UPI • 14:58 AM';
-    if (txn.subMode) return `${txn.mode === 'UPI' ? 'UPI' : 'Cash Desk'} • ${txn.subMode}`;
-    return `${txn.mode === 'UPI' ? 'UPI (GPay)' : 'Cash Desk'} • ${txn.time}`;
+    const modeLabel =
+      txn.mode === 'UPI'
+        ? `UPI${txn.subMode && txn.subMode !== 'UPI' ? ` (${txn.subMode})` : ''}`
+        : `${txn.subMode || 'Cash Desk'}`;
+    return `${modeLabel} • ${txn.time}`;
   };
 
   // Helper to pick illustrated icon for transaction row
@@ -573,10 +584,6 @@ export default function PaymentsScreen() {
                                   <View style={styles.partialBadge}>
                                     <Text style={styles.partialBadgeText}>Partial</Text>
                                   </View>
-                                ) : txn.memberId === 'M-107' ? (
-                                  <View style={styles.pastDaysBadge}>
-                                    <Text style={styles.pastDaysBadgeText}>2 Day Past</Text>
-                                  </View>
                                 ) : (
                                   <View style={styles.paidBadge}>
                                     <Text style={styles.paidBadgeText}>• Paid</Text>
@@ -751,7 +758,7 @@ export default function PaymentsScreen() {
       <RecordPaymentModal
         visible={isRecordOpen}
         onClose={() => setIsRecordOpen(false)}
-        members={members}
+        members={members.filter((m) => !m.isArchived)}
         onRecord={(id, amt, m, note) => {
           const receipt = recordCustomPayment(id, amt, m, note);
           if (receipt) {
@@ -798,9 +805,9 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   headerTitle: {
-    fontSize: 34,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontSize: 36,
+    fontWeight: '800',
+    letterSpacing: -0.6,
     color: '#0F172A',
   },
   headerActions: {
@@ -877,7 +884,7 @@ const styles = StyleSheet.create({
   },
   monthText: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0F172A',
     letterSpacing: -0.2,
   },
@@ -910,7 +917,7 @@ const styles = StyleSheet.create({
   },
   metricLabel: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.6,
     color: '#64748B',
     marginBottom: 4,
@@ -921,9 +928,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   totalAmountText: {
-    fontSize: 30,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.6,
     color: '#0F172A',
   },
   greenTrendBadge: {
@@ -1035,23 +1042,23 @@ const styles = StyleSheet.create({
   },
   subCardTitleBlue: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0066FF',
     letterSpacing: 0.5,
     marginBottom: 2,
   },
   subCardTitleGray: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#64748B',
     letterSpacing: 0.5,
     marginBottom: 2,
   },
   subCardAmount: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 19,
+    fontWeight: '800',
     color: '#0F172A',
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
 
   /* 4. Filter Tabs Row */
@@ -1115,8 +1122,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   sectionHeaderTitle: {
-    fontSize: 12.5,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '800',
     letterSpacing: 0.8,
     color: '#64748B',
   },
@@ -1162,8 +1169,8 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   memberNameText: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 16.5,
+    fontWeight: '700',
     color: '#0F172A',
     letterSpacing: -0.2,
   },
@@ -1175,7 +1182,7 @@ const styles = StyleSheet.create({
   },
   paidBadgeText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#15803D',
   },
   partialBadge: {
@@ -1186,7 +1193,7 @@ const styles = StyleSheet.create({
   },
   partialBadgeText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#DC2626',
   },
   pastBadge: {
@@ -1197,7 +1204,7 @@ const styles = StyleSheet.create({
   },
   pastBadgeText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0F766E',
   },
   pastDaysBadge: {
@@ -1208,7 +1215,7 @@ const styles = StyleSheet.create({
   },
   pastDaysBadgeText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0F766E',
   },
   txnSubtitle: {
@@ -1222,8 +1229,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   txnAmountText: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     color: '#0F172A',
     letterSpacing: -0.3,
   },
@@ -1244,7 +1251,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0F172A',
     marginTop: 10,
     marginBottom: 4,
@@ -1282,8 +1289,8 @@ const styles = StyleSheet.create({
   },
   floatingActionText: {
     color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 16.5,
+    fontWeight: '700',
     letterSpacing: -0.2,
   },
 
@@ -1317,7 +1324,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0F172A',
   },
   receiptContent: {
@@ -1332,8 +1339,8 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   receiptAmountLarge: {
-    fontSize: 30,
-    fontWeight: '700',
+    fontSize: 32,
+    fontWeight: '800',
     letterSpacing: -0.5,
     color: '#0F172A',
     marginBottom: 4,

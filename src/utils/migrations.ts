@@ -12,25 +12,95 @@ export interface MigratedDataset {
   memberSeq?: number;
 }
 
+const MONTH_INDEX_MAP: Record<string, number> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11,
+};
+
+/**
+ * Safely parses ISO dates ("2026-10-30"), full dates ("15 Aug 2024"),
+ * or short display dates ("30 Oct") across Hermes (iOS/Android) and V8.
+ */
+export const parseFlexibleDate = (dateStr?: string): Date => {
+  if (!dateStr || typeof dateStr !== 'string') return new Date();
+  const trimmed = dateStr.trim();
+
+  // 1. Direct ISO YYYY-MM-DD parse in local time
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const y = parseInt(isoMatch[1], 10);
+    const m = parseInt(isoMatch[2], 10) - 1;
+    const d = parseInt(isoMatch[3], 10);
+    return new Date(y, m, d);
+  }
+
+  // 2. "DD MMM YYYY" or "DD MMM" parse (safe on Hermes)
+  const dmyMatch = trimmed.match(/^(\d{1,2})\s+([A-Za-z]{3,})(?:\s+(\d{4}))?$/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const monthKey = dmyMatch[2].slice(0, 3).toLowerCase();
+    const year = dmyMatch[3] ? parseInt(dmyMatch[3], 10) : new Date().getFullYear();
+    if (MONTH_INDEX_MAP[monthKey] !== undefined) {
+      return new Date(year, MONTH_INDEX_MAP[monthKey], day);
+    }
+  }
+
+  // 3. Fallback standard Date constructor
+  const parsed = new Date(trimmed);
+  return !isNaN(parsed.getTime()) ? parsed : new Date();
+};
+
+export const resolvePlanDurationMonths = (
+  planName: string,
+  settings?: GymSettings,
+  existingDuration?: number
+): number => {
+  if (typeof existingDuration === 'number' && existingDuration > 0) {
+    return existingDuration;
+  }
+  const cleanName = (planName || '').trim().toLowerCase();
+  const matchedPlan = settings?.plans?.find((p) => p.name.trim().toLowerCase() === cleanName);
+  if (matchedPlan && matchedPlan.durationMonths > 0) {
+    return matchedPlan.durationMonths;
+  }
+  const numMatch = cleanName.match(/(\d+)\s*month/i);
+  if (numMatch) {
+    const parsed = parseInt(numMatch[1], 10);
+    if (parsed > 0) return parsed;
+  }
+  if (cleanName.includes('annual') || cleanName.includes('year')) return 12;
+  if (cleanName.includes('half') || cleanName.includes('semi')) return 6;
+  if (cleanName.includes('quarter')) return 3;
+  return 1;
+};
+
 // Derive next due date given billing start date, plan duration, and due policy
 export const calculateNextDueDate = (
   billingStartDateStr: string,
   durationMonths: number,
   dueDatePolicy: string
 ): string => {
-  const start = new Date(billingStartDateStr);
-  const baseDate = !isNaN(start.getTime()) ? start : new Date();
+  const baseDate = parseFlexibleDate(billingStartDateStr);
 
   const next = new Date(baseDate.getFullYear(), baseDate.getMonth() + Math.max(1, durationMonths), 1);
 
   const policyLower = (dueDatePolicy || '').toLowerCase();
   if (policyLower.includes('joining')) {
     const originalDay = baseDate.getDate();
-    // Clamp to days in target month (e.g. Feb 28/29)
     const daysInTargetMonth = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
     next.setDate(Math.min(originalDay, daysInTargetMonth));
   } else {
-    const match = dueDatePolicy.match(/\d+/);
+    const match = (dueDatePolicy || '').match(/\d+/);
     const policyDay = match ? parseInt(match[0], 10) : 1;
     const daysInTargetMonth = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
     next.setDate(Math.min(policyDay, daysInTargetMonth));
@@ -53,31 +123,19 @@ export const migrateToV3 = (raw: {
 
   // 1. Migrate Members
   const migratedMembers: Member[] = raw.members.map((m) => {
-    let durationMonths = m.planDurationMonths || 1;
-    if (!m.planDurationMonths) {
-      const lowerPlan = (m.plan || '').toLowerCase();
-      if (lowerPlan.includes('annual') || lowerPlan.includes('12 month') || lowerPlan.includes('year')) {
-        durationMonths = 12;
-      } else if (lowerPlan.includes('quarter') || lowerPlan.includes('3 month')) {
-        durationMonths = 3;
-      } else {
-        durationMonths = 1;
-      }
-    }
+    const durationMonths = resolvePlanDurationMonths(m.plan, raw.settings, m.planDurationMonths);
 
-    const billingStartDate =
-      m.billingStartDate ||
-      (m.joinedDate && !isNaN(new Date(m.joinedDate).getTime())
-        ? toLocalISODate(new Date(m.joinedDate))
-        : todayStr);
+    const billingStartDate = m.billingStartDate
+      ? toLocalISODate(parseFlexibleDate(m.billingStartDate))
+      : m.joinedDate
+      ? toLocalISODate(parseFlexibleDate(m.joinedDate))
+      : todayStr;
 
     let nextDueDate = m.nextDueDate;
     if (!nextDueDate) {
       if (m.dueAmount === 0 && m.status === 'PAID') {
-        // Active paid member: fees cleared for current period, next due in next cycle
         nextDueDate = calculateNextDueDate(todayStr, durationMonths, dueDatePolicy);
       } else {
-        // Pending member: due date was/is in this cycle
         nextDueDate = calculateNextDueDate(billingStartDate, durationMonths, dueDatePolicy);
       }
     }

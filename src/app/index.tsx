@@ -1,32 +1,42 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   TextInput,
-  Platform,
+  TouchableOpacity,
   KeyboardAvoidingView,
+  Platform,
   ScrollView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Shield, Lock, Delete, Dumbbell, MapPin, KeyRound, Check, AlertTriangle } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
+import {
+  Lock,
+  Delete,
+  AlertTriangle,
+  Crown,
+  Copy,
+  Check,
+} from 'lucide-react-native';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from '../components/animated/ScalePressable';
 import { useGym } from '../context/GymContext';
 import {
-  setSecureItem,
+  getDeviceCode,
+  isDeviceActivated,
+  verifyActivationCode,
+  markDeviceActivated,
+} from '../utils/activation';
+import {
   getSecureItem,
   hashPin,
   checkLockoutStatus,
   recordFailedAttempt,
   resetFailedAttempts,
 } from '../utils/secureStorage';
-
-const ACTIVATION_STORAGE_KEY = '@royal_gym_activated_v1';
 
 const KEYPAD_ROWS = [
   [
@@ -51,114 +61,145 @@ const KEYPAD_ROWS = [
   ],
 ];
 
-export default function Index() {
+export default function RootIndex() {
   const router = useRouter();
-  const { settings, updateSettings } = useGym();
-  const [screenMode, setScreenMode] = useState<'checking' | 'setup' | 'passcode'>('checking');
-  const [isActivating, setIsActivating] = useState(false);
-  const [enteredPin, setEnteredPin] = useState('');
-  const [hasError, setHasError] = useState(false);
-  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const { settings, isHydrated } = useGym();
 
-  // Setup form states for initial launch
-  const [setupGymName, setSetupGymName] = useState(settings.gymName || 'Royal Gym');
-  const [setupLocation, setSetupLocation] = useState(settings.location || 'Chandankiyari bokaro jharkhand');
-  const [setupPasscode, setSetupPasscode] = useState(settings.ownerPasscode || '1234');
+  const [screenMode, setScreenMode] = useState<'checking' | 'activation' | 'passcode'>('checking');
+  const [deviceCode, setDeviceCode] = useState<string>('');
+  const [activationInput, setActivationInput] = useState<string>('');
+  const [isActivating, setIsActivating] = useState<boolean>(false);
+  const [activationError, setActivationError] = useState<string>('');
+  const [copied, setCopied] = useState<boolean>(false);
 
+  // Passcode lock states
+  const [enteredPin, setEnteredPin] = useState<string>('');
+  const [pinError, setPinError] = useState<boolean>(false);
+  const [lockoutSeconds, setLockoutSeconds] = useState<number>(0);
+  const lockoutTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Initialize and check activation state once context is hydrated
   useEffect(() => {
     let isMounted = true;
+
+    if (!isHydrated) return;
+
     (async () => {
       try {
-        const secActivated = await getSecureItem(ACTIVATION_STORAGE_KEY);
-        const asyncActivated = await AsyncStorage.getItem(ACTIVATION_STORAGE_KEY);
-        const isActivated =
-          Platform.OS === 'web'
-            ? secActivated === 'true' || asyncActivated === 'true'
-            : secActivated === 'true';
+        const code = await getDeviceCode();
+        if (isMounted) setDeviceCode(code);
 
-        if (isActivated) {
-          if (settings.isPasscodeEnabled === false) {
-            router.replace('/(tabs)');
-            return;
-          }
-          if (isMounted) {
-            const lockStatus = await checkLockoutStatus();
-            if (lockStatus.isLocked) {
-              setLockoutSeconds(lockStatus.remainingSeconds);
-            }
-            setScreenMode('passcode');
-          }
+        const activated = await isDeviceActivated();
+        if (!isMounted) return;
+
+        if (!activated) {
+          setScreenMode('activation');
           return;
         }
-        if (isMounted) {
-          setScreenMode('setup');
+
+        // Device is activated. Check if owner passcode is enabled
+        if (settings.isPasscodeEnabled === true) {
+          const lockStatus = await checkLockoutStatus();
+          if (lockStatus.isLocked) {
+            setLockoutSeconds(lockStatus.remainingSeconds);
+          }
+          setScreenMode('passcode');
+        } else {
+          router.replace('/(tabs)');
         }
       } catch {
-        if (isMounted) {
-          setScreenMode('setup');
-        }
+        if (isMounted) setScreenMode('activation');
       }
     })();
+
     return () => {
       isMounted = false;
+      if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
     };
-  }, [router, settings.isPasscodeEnabled]);
+  }, [isHydrated, settings.isPasscodeEnabled, router]);
 
   // Lockout countdown timer
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
-    const interval = setInterval(() => {
+    lockoutTimerRef.current = setInterval(() => {
       setLockoutSeconds((prev) => {
         if (prev <= 1) {
-          clearInterval(interval);
+          if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
-    return () => clearInterval(interval);
+
+    return () => {
+      if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
+    };
   }, [lockoutSeconds]);
 
-  const handleCompleteSetup = async () => {
-    const cleanName = setupGymName.trim();
-    const cleanLocation = setupLocation.trim();
-    const cleanPin = setupPasscode.trim().replace(/[^0-9]/g, '');
+  // Handle Copy Device Code
+  const handleCopyDeviceCode = async () => {
+    if (!deviceCode) return;
+    try {
+      await Clipboard.setStringAsync(deviceCode);
+      playTaptic('light');
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
 
-    if (!cleanName) {
-      Alert.alert('Required Field', 'Please enter your Gym Name.');
+  // Format activation input (Auto-hyphenate XXXXX-XXXXX)
+  const handleActivationChange = (val: string) => {
+    setActivationError('');
+    const clean = val.replace(/[^23456789a-km-zA-KM-Z]/g, '').toUpperCase();
+    if (clean.length <= 5) {
+      setActivationInput(clean);
+    } else {
+      setActivationInput(`${clean.slice(0, 5)}-${clean.slice(5, 10)}`);
+    }
+  };
+
+  // Perform Activation Verification
+  const handleActivate = async () => {
+    if (!activationInput.trim()) {
+      setActivationError('Please enter the 10-character activation code.');
+      playTaptic('warning');
       return;
     }
-    if (cleanPin.length !== 4) {
-      Alert.alert('Invalid PIN', 'Please enter a 4-digit numeric Owner PIN.');
-      return;
-    }
 
-    playTaptic('selection');
     setIsActivating(true);
+    setActivationError('');
 
     try {
-      const pinHash = hashPin(cleanPin);
-      await Promise.all([
-        setSecureItem('owner_pin_hash', pinHash),
-        setSecureItem(ACTIVATION_STORAGE_KEY, 'true'),
-        AsyncStorage.setItem(ACTIVATION_STORAGE_KEY, 'true'),
-      ]);
+      const isValid = verifyActivationCode(activationInput, deviceCode);
+      if (!isValid) {
+        playTaptic('warning');
+        setActivationError('Invalid activation code. Please check with Lucky.');
+        setIsActivating(false);
+        return;
+      }
 
-      updateSettings({
-        gymName: cleanName,
-        location: cleanLocation || 'Chandankiyari bokaro jharkhand',
-        isPasscodeEnabled: true,
-      });
-
+      // Valid activation code!
+      await markDeviceActivated(activationInput);
       playTaptic('success');
-      router.replace('/(tabs)');
+
+      if (settings.isPasscodeEnabled === true) {
+        setScreenMode('passcode');
+      } else {
+        router.replace('/(tabs)');
+      }
     } catch {
-      Alert.alert('Setup Error', 'Could not save initial gym configuration. Please try again.');
+      playTaptic('warning');
+      setActivationError('Activation failed. Please try again.');
     } finally {
       setIsActivating(false);
     }
   };
 
+  // Keypad logic for Owner PIN
   const handleKeyPress = async (digit: string) => {
     if (lockoutSeconds > 0) {
       playTaptic('warning');
@@ -168,7 +209,7 @@ export default function Index() {
     if (digit === 'delete') {
       playTaptic('light');
       setEnteredPin((prev) => prev.slice(0, -1));
-      setHasError(false);
+      setPinError(false);
       return;
     }
 
@@ -179,20 +220,15 @@ export default function Index() {
     playTaptic('light');
     const nextPin = enteredPin + digit;
     setEnteredPin(nextPin);
-    setHasError(false);
+    setPinError(false);
 
     if (nextPin.length === 4) {
       const storedHash = await getSecureItem('owner_pin_hash');
       if (!storedHash) {
-        // Missing PIN hash: do not allow default 1234 bypass
-        playTaptic('warning');
-        setHasError(true);
-        Alert.alert(
-          'Security Error',
-          'Owner PIN hash is not initialized or missing. Please setup your profile.',
-          [{ text: 'Setup Profile', onPress: () => setScreenMode('setup') }]
-        );
-        setEnteredPin('');
+        // Passcode enabled but no hash set; let owner in or reset passcode
+        await resetFailedAttempts();
+        playTaptic('success');
+        router.replace('/(tabs)');
         return;
       }
 
@@ -207,482 +243,513 @@ export default function Index() {
         }, 150);
       } else {
         playTaptic('warning');
-        setHasError(true);
+        setPinError(true);
         const failStatus = await recordFailedAttempt();
         if (failStatus.isNowLocked) {
           setLockoutSeconds(failStatus.remainingSeconds);
         }
         setTimeout(() => {
           setEnteredPin('');
-          setHasError(false);
+          setPinError(false);
         }, 650);
       }
     }
   };
 
-  if (screenMode === 'checking') {
+  // 1. Loading State
+  if (screenMode === 'checking' || !isHydrated) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="small" color="#007AFF" />
+        <ActivityIndicator size="small" color="#D4AF37" />
       </View>
     );
   }
 
-  if (screenMode === 'passcode') {
-    const isLocked = lockoutSeconds > 0;
-
+  // 2. One-Time Device Activation Screen
+  if (screenMode === 'activation') {
     return (
-      <SafeAreaView style={styles.passcodeSafeArea}>
-        <View style={styles.passcodeContainer}>
-          {/* Top Lock Icon & Gym Header */}
-          <View style={styles.passcodeHeader}>
-            <View style={[styles.lockBadge, isLocked && { backgroundColor: '#FEE2E2' }]}>
-              {isLocked ? (
-                <AlertTriangle size={26} color="#DC2626" strokeWidth={2.4} />
-              ) : (
-                <Lock size={26} color="#007AFF" strokeWidth={2.4} />
-              )}
-            </View>
-            <Text style={styles.passcodeGymTitle}>{settings.gymName}</Text>
-            <Text style={[styles.passcodeInstruction, isLocked && { color: '#DC2626', fontWeight: '600' }]}>
-              {isLocked
-                ? `Locked for security: Retry in ${lockoutSeconds}s`
-                : hasError
-                ? 'Incorrect PIN, try again'
-                : 'Enter 4-Digit Owner Passcode'}
-            </Text>
-          </View>
-
-          {/* 4 Dots Indicator */}
-          <View style={styles.dotsRow}>
-            {[0, 1, 2, 3].map((index) => {
-              const isFilled = enteredPin.length > index;
-              return (
-                <View
-                  key={index}
-                  style={[
-                    styles.pinDot,
-                    isFilled && styles.pinDotFilled,
-                    hasError && styles.pinDotError,
-                    isLocked && { borderColor: '#FCA5A5' },
-                  ]}
-                />
-              );
-            })}
-          </View>
-
-          {/* Numeric Keypad */}
-          <View style={[styles.keypadContainer, isLocked && { opacity: 0.4 }]}>
-            {KEYPAD_ROWS.map((row, rowIndex) => (
-              <View key={rowIndex} style={styles.keypadRow}>
-                {row.map((btn, colIndex) => {
-                  if (!btn.digit && btn.digit !== '0') {
-                    return <View key={colIndex} style={styles.keypadEmptyKey} />;
-                  }
-
-                  if (btn.digit === 'delete') {
-                    return (
-                      <ScalePressable
-                        key={colIndex}
-                        style={styles.keypadKeyAction}
-                        onPress={() => handleKeyPress('delete')}
-                        disabled={isLocked}
-                        haptic="light"
-                      >
-                        <Delete size={24} color="#1C1C1E" strokeWidth={2.2} />
-                      </ScalePressable>
-                    );
-                  }
-
-                  return (
-                    <ScalePressable
-                      key={colIndex}
-                      style={styles.keypadKey}
-                      onPress={() => handleKeyPress(btn.digit)}
-                      disabled={isLocked}
-                      haptic="light"
-                    >
-                      <Text style={styles.keyNumberText}>{btn.digit}</Text>
-                      {btn.letters ? (
-                        <Text style={styles.keyLettersText}>{btn.letters}</Text>
-                      ) : null}
-                    </ScalePressable>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-
-          {/* Passcode Reminder Note */}
-          <Text style={styles.passcodeFootnote}>
-            Default PIN is 1234 • Managed in Settings
-          </Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  // Initial Onboarding Setup Screen (No fake bypass)
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContainer}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
+      <SafeAreaView style={styles.activationSafeArea}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.keyboardContainer}
         >
-          {/* Top Logo */}
-          <View style={styles.iconContainer}>
-            <View style={styles.appIconBox}>
-              <Dumbbell size={40} color="#FFFFFF" strokeWidth={2.2} />
-            </View>
-          </View>
-
-          {/* Title & Subtitle */}
-          <View style={styles.textContainer}>
-            <Text style={styles.titleText}>Setup {setupGymName}</Text>
-            <Text style={styles.subtitleText}>
-              Set up your gym profile and owner security PIN for this phone.
-            </Text>
-          </View>
-
-          {/* Setup Form Card */}
-          <View style={styles.setupCard}>
-            {/* Gym Name Input */}
-            <View style={styles.fieldGroup}>
-              <View style={styles.fieldLabelRow}>
-                <Dumbbell size={14} color="#007AFF" strokeWidth={2.2} />
-                <Text style={styles.fieldLabel}>GYM NAME</Text>
+          <ScrollView
+            contentContainerStyle={styles.activationContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* App Logo & Title */}
+            <View style={styles.activationHeader}>
+              <View style={styles.logoBadge}>
+                <Crown size={32} color="#D4AF37" strokeWidth={2.2} />
               </View>
-              <TextInput
-                style={styles.inputField}
-                value={setupGymName}
-                onChangeText={setSetupGymName}
-                placeholder="e.g. Royal Gym"
-                placeholderTextColor="#94A3B8"
-              />
+              <Text style={styles.appTitle}>Royal Gym</Text>
+              <Text style={styles.appSubtitle}>
+                This app is activated for one phone only.
+              </Text>
             </View>
 
-            {/* Gym Location Input */}
-            <View style={styles.fieldGroup}>
-              <View style={styles.fieldLabelRow}>
-                <MapPin size={14} color="#007AFF" strokeWidth={2.2} />
-                <Text style={styles.fieldLabel}>LOCATION</Text>
+            {/* Device Code Card */}
+            <View style={styles.deviceCodeCard}>
+              <Text style={styles.deviceCodeHeaderLabel}>YOUR DEVICE CODE</Text>
+              <View style={styles.deviceCodeDisplayRow}>
+                <Text style={styles.deviceCodeText}>{deviceCode || 'LOADING...'}</Text>
+                <TouchableOpacity
+                  style={[styles.copyButton, copied && styles.copyButtonActive]}
+                  onPress={handleCopyDeviceCode}
+                  activeOpacity={0.7}
+                >
+                  {copied ? (
+                    <>
+                      <Check size={14} color="#10B981" strokeWidth={2.5} />
+                      <Text style={[styles.copyButtonText, { color: '#10B981' }]}>Copied</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={14} color="#1C1C1E" strokeWidth={2.2} />
+                      <Text style={styles.copyButtonText}>Copy</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
               </View>
-              <TextInput
-                style={styles.inputField}
-                value={setupLocation}
-                onChangeText={setSetupLocation}
-                placeholder="e.g. Chandankiyari bokaro jharkhand"
-                placeholderTextColor="#94A3B8"
-              />
             </View>
 
-            {/* 4-Digit Owner Passcode */}
-            <View style={styles.fieldGroup}>
-              <View style={styles.fieldLabelRow}>
-                <KeyRound size={14} color="#007AFF" strokeWidth={2.2} />
-                <Text style={styles.fieldLabel}>4-DIGIT OWNER PIN</Text>
-              </View>
+            {/* Activation Code Input */}
+            <View style={styles.inputSection}>
+              <Text style={styles.inputLabel}>ENTER ACTIVATION CODE</Text>
               <TextInput
                 style={[
-                  styles.inputField,
-                  {
-                    fontSize: 20,
-                    fontWeight: '600',
-                    letterSpacing: 6,
-                    textAlign: 'center',
-                  },
+                  styles.activationInput,
+                  activationError ? styles.activationInputError : null,
                 ]}
-                value={setupPasscode}
-                onChangeText={(t) => setSetupPasscode(t.replace(/[^0-9]/g, '').slice(0, 4))}
-                placeholder="1234"
-                placeholderTextColor="#94A3B8"
-                keyboardType="number-pad"
-                maxLength={4}
-                secureTextEntry
+                placeholder="XXXXX-XXXXX"
+                placeholderTextColor="#A1A1AA"
+                value={activationInput}
+                onChangeText={handleActivationChange}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={11}
+                keyboardType="ascii-capable"
+                returnKeyType="done"
+                onSubmitEditing={handleActivate}
               />
-              <Text style={styles.pinHint}>Protects your payment records &amp; ledger access</Text>
+              {activationError ? (
+                <Text style={styles.errorMessage}>{activationError}</Text>
+              ) : null}
             </View>
 
             {/* Activate Action Button */}
             <ScalePressable
-              style={styles.activateBtn}
-              onPress={handleCompleteSetup}
+              style={styles.activateButton}
+              onPress={handleActivate}
               disabled={isActivating}
-              haptic="success"
+              haptic="medium"
             >
               {isActivating ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <>
-                  <Check size={18} color="#FFFFFF" strokeWidth={2.5} />
-                  <Text style={styles.activateBtnText}>Activate &amp; Open Gym</Text>
-                </>
+                <Text style={styles.activateButtonText}>Activate</Text>
               )}
             </ScalePressable>
-          </View>
 
-          {/* Bottom Reassurance */}
-          <View style={styles.footerRow}>
-            <Shield size={14} color="#8E8E93" strokeWidth={2.2} />
-            <Text style={styles.footerText}>Secure Storage • Data stays strictly on this device</Text>
+            {/* Help Line */}
+            <View style={styles.helpSection}>
+              <Text style={styles.helpText}>Ask Lucky to activate this phone.</Text>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
+  }
+
+  // 3. Owner Passcode Screen (If owner passcode is enabled in Settings)
+  const isLocked = lockoutSeconds > 0;
+
+  return (
+    <SafeAreaView style={styles.passcodeSafeArea}>
+      <View style={styles.passcodeContainer}>
+        {/* Top Lock Icon & Gym Header */}
+        <View style={styles.passcodeHeader}>
+          <View style={[styles.lockBadge, isLocked && { backgroundColor: '#FEE2E2' }]}>
+            {isLocked ? (
+              <AlertTriangle size={24} color="#DC2626" strokeWidth={2.2} />
+            ) : (
+              <Lock size={24} color="#D4AF37" strokeWidth={2.2} />
+            )}
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          <Text style={styles.passcodeGymTitle}>{settings.gymName || 'Royal Gym'}</Text>
+          <Text
+            style={[
+              styles.passcodeInstruction,
+              isLocked && { color: '#DC2626', fontWeight: '600' },
+            ]}
+          >
+            {isLocked
+              ? `Locked for security: Retry in ${lockoutSeconds}s`
+              : pinError
+              ? 'Incorrect passcode, try again'
+              : 'Enter Owner Passcode'}
+          </Text>
+        </View>
+
+        {/* 4-Digit Passcode Dots */}
+        <View style={styles.dotsContainer}>
+          {[0, 1, 2, 3].map((index) => {
+            const isFilled = enteredPin.length > index;
+            return (
+              <View
+                key={index}
+                style={[
+                  styles.dot,
+                  isFilled && styles.dotFilled,
+                  pinError && styles.dotError,
+                ]}
+              />
+            );
+          })}
+        </View>
+
+        {/* Security Pad */}
+        <View style={styles.keypadContainer}>
+          {KEYPAD_ROWS.map((row, rowIndex) => (
+            <View key={rowIndex} style={styles.keypadRow}>
+              {row.map((item, colIndex) => {
+                if (item.digit === '') {
+                  return <View key={colIndex} style={styles.keyPlaceholder} />;
+                }
+
+                if (item.digit === 'delete') {
+                  return (
+                    <ScalePressable
+                      key={colIndex}
+                      style={styles.keyAction}
+                      onPress={() => handleKeyPress('delete')}
+                      disabled={isLocked || enteredPin.length === 0}
+                      haptic="light"
+                    >
+                      <Delete
+                        size={22}
+                        color={isLocked || enteredPin.length === 0 ? '#C7C7CC' : '#1C1C1E'}
+                        strokeWidth={2}
+                      />
+                    </ScalePressable>
+                  );
+                }
+
+                return (
+                  <ScalePressable
+                    key={colIndex}
+                    style={[styles.keyButton, isLocked && styles.keyButtonDisabled]}
+                    onPress={() => handleKeyPress(item.digit)}
+                    disabled={isLocked}
+                    haptic="light"
+                  >
+                    <Text style={[styles.keyDigit, isLocked && styles.keyDigitDisabled]}>
+                      {item.digit}
+                    </Text>
+                    {item.letters ? (
+                      <Text style={[styles.keyLetters, isLocked && styles.keyDigitDisabled]}>
+                        {item.letters}
+                      </Text>
+                    ) : null}
+                  </ScalePressable>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F2F2F7',
-  },
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollContainer: {
+  keyboardContainer: {
+    flex: 1,
+  },
+  activationSafeArea: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  activationContent: {
     flexGrow: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 28,
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+    paddingVertical: 36,
+  },
+  activationHeader: {
+    alignItems: 'center',
+    marginBottom: 36,
+  },
+  logoBadge: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    backgroundColor: '#FFFBF0',
+    borderWidth: 1.5,
+    borderColor: 'rgba(212, 175, 55, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 16,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#D4AF37',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.16,
+        shadowRadius: 14,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
   },
-  iconContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-  },
-  appIconBox: {
-    width: 84,
-    height: 84,
-    borderRadius: 24,
-    backgroundColor: '#007AFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 14,
-    elevation: 6,
-  },
-  textContainer: {
-    alignItems: 'center',
-    marginBottom: 26,
-    paddingHorizontal: 16,
-  },
-  titleText: {
-    fontSize: 26,
-    fontWeight: '600',
-    color: '#1C1C1E',
-    textAlign: 'center',
+  appTitle: {
+    fontSize: 24,
+    fontWeight: '700',
     letterSpacing: -0.4,
+    color: '#111827',
     marginBottom: 8,
   },
-  subtitleText: {
-    fontSize: 14.5,
+  appSubtitle: {
+    fontSize: 14,
     color: '#6B7280',
     textAlign: 'center',
+    fontWeight: '400',
     lineHeight: 20,
-    maxWidth: 320,
+    maxWidth: 280,
   },
-  setupCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    padding: 20,
+  deviceCodeCard: {
+    backgroundColor: '#F8F9FA',
+    borderRadius: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
     borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.05)',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 12,
-    elevation: 2,
+    borderColor: '#E5E7EB',
     marginBottom: 24,
   },
-  fieldGroup: {
-    marginBottom: 16,
+  deviceCodeHeaderLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    color: '#6B7280',
+    marginBottom: 8,
+    textTransform: 'uppercase',
   },
-  fieldLabelRow: {
+  deviceCodeDisplayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  deviceCodeText: {
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: 2.5,
+    color: '#111827',
+    fontVariant: ['tabular-nums'],
+  },
+  copyButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
   },
-  fieldLabel: {
+  copyButtonActive: {
+    borderColor: '#10B981',
+    backgroundColor: '#F0FDF4',
+  },
+  copyButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1F2937',
+  },
+  inputSection: {
+    marginBottom: 24,
+  },
+  inputLabel: {
     fontSize: 11,
     fontWeight: '600',
-    letterSpacing: 0.8,
-    color: '#64748B',
+    letterSpacing: 1.2,
+    color: '#4B5563',
+    marginBottom: 8,
+    textTransform: 'uppercase',
   },
-  inputField: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 15,
-    color: '#0F172A',
+  activationInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#D1D5DB',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#111827',
+    letterSpacing: 2,
+    textAlign: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.03,
+        shadowRadius: 6,
+      },
+    }),
   },
-  pinHint: {
-    fontSize: 11.5,
-    color: '#94A3B8',
-    marginTop: 4,
+  activationInputError: {
+    borderColor: '#EF4444',
+    backgroundColor: '#FEF2F2',
+  },
+  errorMessage: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#DC2626',
+    marginTop: 8,
     textAlign: 'center',
   },
-  activateBtn: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#007AFF',
-    paddingVertical: 14,
+  activateButton: {
+    backgroundColor: '#111827',
     borderRadius: 14,
-    marginTop: 8,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  activateBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15.5,
-    fontWeight: '600',
-  },
-  footerRow: {
-    flexDirection: 'row',
+    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    marginBottom: 28,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.12,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
   },
-  footerText: {
-    fontSize: 12,
+  activateButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
+  },
+  helpSection: {
+    alignItems: 'center',
+  },
+  helpText: {
+    fontSize: 13,
     color: '#8E8E93',
+    fontWeight: '500',
   },
 
-  /* Passcode Lock Screen Styles */
+  // Passcode Mode Styles
   passcodeSafeArea: {
     flex: 1,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: '#FFFFFF',
   },
   passcodeContainer: {
     flex: 1,
-    paddingHorizontal: 24,
-    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 24,
+    paddingHorizontal: 36,
+    paddingVertical: 32,
   },
   passcodeHeader: {
     alignItems: 'center',
-    marginTop: 12,
+    marginTop: 20,
   },
   lockBadge: {
     width: 64,
     height: 64,
-    borderRadius: 32,
-    backgroundColor: '#EBF4FF',
+    borderRadius: 20,
+    backgroundColor: '#FFFBF0',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.3)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
   },
   passcodeGymTitle: {
     fontSize: 22,
-    fontWeight: '600',
-    color: '#0F172A',
-    letterSpacing: -0.4,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: '#111827',
     marginBottom: 6,
   },
   passcodeInstruction: {
-    fontSize: 14.5,
-    fontWeight: '500',
-    color: '#64748B',
+    fontSize: 14,
+    color: '#6B7280',
+    fontWeight: '400',
   },
-  dotsRow: {
+  dotsContainer: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'center',
     gap: 18,
-    marginVertical: 18,
+    marginVertical: 24,
   },
-  pinDot: {
-    width: 15,
-    height: 15,
-    borderRadius: 7.5,
-    borderWidth: 1.5,
-    borderColor: '#94A3B8',
-    backgroundColor: 'transparent',
+  dot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#E5E7EB',
   },
-  pinDotFilled: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+  dotFilled: {
+    backgroundColor: '#111827',
+    transform: [{ scale: 1.15 }],
   },
-  pinDotError: {
+  dotError: {
     backgroundColor: '#EF4444',
-    borderColor: '#EF4444',
   },
   keypadContainer: {
-    width: '100%',
-    maxWidth: 300,
-    gap: 16,
+    marginBottom: 20,
+    gap: 14,
   },
   keypadRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'space-evenly',
     alignItems: 'center',
   },
-  keypadKey: {
+  keyButton: {
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.06)',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  keypadKeyAction: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    backgroundColor: '#F3F4F6',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  keypadEmptyKey: {
-    width: 72,
-    height: 72,
+  keyButtonDisabled: {
+    opacity: 0.35,
   },
-  keyNumberText: {
-    fontSize: 27,
-    fontWeight: '500',
-    color: '#0F172A',
+  keyDigit: {
+    fontSize: 26,
+    fontWeight: '600',
+    color: '#111827',
   },
-  keyLettersText: {
+  keyLetters: {
     fontSize: 9,
     fontWeight: '600',
-    letterSpacing: 1.2,
-    color: '#94A3B8',
+    color: '#8E8E93',
+    letterSpacing: 1.5,
     marginTop: -2,
   },
-  passcodeFootnote: {
-    fontSize: 12.5,
-    color: '#94A3B8',
-    textAlign: 'center',
-    marginBottom: 6,
+  keyDigitDisabled: {
+    color: '#A1A1AA',
+  },
+  keyAction: {
+    width: 72,
+    height: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  keyPlaceholder: {
+    width: 72,
+    height: 72,
   },
 });

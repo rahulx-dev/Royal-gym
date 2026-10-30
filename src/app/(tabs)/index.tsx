@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -47,6 +48,8 @@ export default function OverviewScreen() {
     deleteMember,
     undoDeleteMember,
     hasDeletedMemberToUndo,
+    waiveMemberFee,
+    toggleMemberAbsent,
   } = useGym();
 
   const [reminderMember, setReminderMember] = useState<Member | null>(null);
@@ -68,7 +71,8 @@ export default function OverviewScreen() {
     memberName: '',
   });
 
-  const pendingMembers = members.filter((m) => m.dueAmount > 0);
+  const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
+  const pendingMembers = useMemo(() => activeMembers.filter((m) => m.dueAmount > 0), [activeMembers]);
 
   const handleQuickMarkPaid = (member: Member) => {
     const receipt = markMemberPaid(member.id, 'UPI');
@@ -173,7 +177,7 @@ export default function OverviewScreen() {
                   {/* Card Center: Animated Number Ticker */}
                   <View style={styles.cardNumberBox}>
                     <NumberTicker
-                      value={stats.totalCollected}
+                      value={stats.thisMonthCollected}
                       isCurrency={true}
                       style={styles.collectedAmountText}
                     />
@@ -185,7 +189,7 @@ export default function OverviewScreen() {
                       <TrendingUp size={10} color="#16A34A" strokeWidth={2.4} />
                     </View>
                     <Text style={styles.trendText}>
-                      +{stats.collectionGrowthPct}% vs last month
+                      {stats.collectionGrowthPct >= 0 ? `+${stats.collectionGrowthPct}%` : `${stats.collectionGrowthPct}%`} vs last month
                     </Text>
                   </View>
                 </LinearGradient>
@@ -367,9 +371,13 @@ export default function OverviewScreen() {
                   haptic="none"
                 >
                   <View style={styles.dueItemLeft}>
-                    {/* Circle Avatar with Initials */}
+                    {/* Circle Avatar with Photo or Initials */}
                     <View style={styles.avatarCircle}>
-                      <Text style={styles.avatarText}>{member.initials}</Text>
+                      {member.photoUri ? (
+                        <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
+                      ) : (
+                        <Text style={styles.avatarText}>{member.initials}</Text>
+                      )}
                     </View>
 
                     <View style={styles.dueItemDetails}>
@@ -440,7 +448,7 @@ export default function OverviewScreen() {
       <RecordPaymentModal
         visible={isRecordOpen}
         onClose={() => setIsRecordOpen(false)}
-        members={members}
+        members={activeMembers}
         preSelectedMemberId={recordMemberId}
         onRecord={(id, amt, m, note) => {
           const receipt = recordCustomPayment(id, amt, m, note);
@@ -464,7 +472,7 @@ export default function OverviewScreen() {
       />
 
       <MemberDetailModal
-        member={selectedMember}
+        member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
         visible={isDetailOpen}
         onClose={() => {
           setIsDetailOpen(false);
@@ -478,8 +486,14 @@ export default function OverviewScreen() {
           setReminderMember(m);
           setIsReminderOpen(true);
         }}
-        onDeleteMember={(id) => {
-          deleteMember(id);
+        onDeleteMember={(id, purgePayments) => {
+          deleteMember(id, purgePayments);
+        }}
+        onWaiveFee={(id) => {
+          waiveMemberFee(id);
+        }}
+        onToggleAbsent={(id) => {
+          toggleMemberAbsent(id);
         }}
       />
 
@@ -526,8 +540,8 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 34,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontWeight: '800',
+    letterSpacing: -0.6,
     color: '#0F172A',
   },
   headerRight: {
@@ -574,8 +588,8 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   monthLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '700',
     letterSpacing: 0.8,
     color: '#64748B',
     textTransform: 'uppercase',
@@ -672,14 +686,14 @@ const styles = StyleSheet.create({
   },
   collectedTagText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#065F46',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
   pendingTagText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#9F1239',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
@@ -690,14 +704,14 @@ const styles = StyleSheet.create({
   },
   collectedAmountText: {
     fontSize: 25,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: -0.5,
     color: '#0F172A',
     lineHeight: 32,
   },
   pendingAmountText: {
     fontSize: 25,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: -0.5,
     color: '#E11D48',
     lineHeight: 32,
@@ -757,7 +771,7 @@ const styles = StyleSheet.create({
   },
   progressPercentText: {
     fontSize: 12.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0F172A',
   },
   progressBarTrack: {
@@ -799,11 +813,11 @@ const styles = StyleSheet.create({
   },
   breakdownBoldPrimary: {
     color: '#0066FF',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   breakdownBold: {
     color: '#1E293B',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   dotGreenSolid: {
     width: 6,
@@ -842,7 +856,7 @@ const styles = StyleSheet.create({
   recordActionText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: -0.2,
   },
   addActionBtn: {
@@ -865,7 +879,7 @@ const styles = StyleSheet.create({
   addActionText: {
     color: '#0066FF',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: -0.2,
   },
 
@@ -1001,10 +1015,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#E5F0FF',
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
   },
   avatarText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0066FF',
   },
   dueItemDetails: {
@@ -1012,7 +1032,7 @@ const styles = StyleSheet.create({
   },
   dueItemName: {
     fontSize: 16.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0F172A',
     marginBottom: 3,
     letterSpacing: -0.2,
@@ -1032,8 +1052,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   dueAmount: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     color: '#0F172A',
   },
   actionButtonsRow: {
@@ -1053,9 +1073,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 3,
     elevation: 2,
-  },
-  whatsappIconGlyph: {
-    fontSize: 14,
   },
   markPaidRoundBtn: {
     width: 34,

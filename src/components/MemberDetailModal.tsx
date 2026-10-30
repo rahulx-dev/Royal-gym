@@ -9,6 +9,7 @@ import {
   ScrollView,
   Alert,
   Linking,
+  Image,
 } from 'react-native';
 import {
   X,
@@ -114,6 +115,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   const hasDue = member.dueAmount > 0;
+  const admissionStatusLabel = member.admissionStatus || 'Paid';
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -146,12 +148,16 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
             {/* Centered Large Avatar & Identity */}
             <View style={styles.identitySection}>
               <View style={styles.largeAvatar}>
-                <Text style={styles.largeAvatarText}>{member.initials}</Text>
+                {member.photoUri ? (
+                  <Image source={{ uri: member.photoUri }} style={styles.largeAvatarImage} />
+                ) : (
+                  <Text style={styles.largeAvatarText}>{member.initials}</Text>
+                )}
               </View>
 
               <Text style={styles.memberName}>{member.fullName}</Text>
               <Text style={styles.memberStatusSubtitle}>
-                Active Member •{' '}
+                {member.isAbsent ? 'Paused Member • ' : 'Active Member • '}
                 {(member.advanceCredit || 0) > 0 ? (
                   <Text style={[styles.paidHighlightText, { color: '#16A34A' }]}>
                     Advance Credit: {formatRupees(member.advanceCredit || 0)}
@@ -161,7 +167,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                     {formatRupees(member.dueAmount)} Due ({member.dueStatusText})
                   </Text>
                 ) : (
-                  <Text style={styles.paidHighlightText}>Fees Cleared</Text>
+                  <Text style={styles.paidHighlightText}>
+                    {member.dueStatusText || 'Fees Cleared'}
+                  </Text>
                 )}
               </Text>
             </View>
@@ -185,7 +193,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 style={styles.actionCircleItem}
                 onPress={() => {
                   onClose();
-                  onOpenReminder(member);
+                  setTimeout(() => onOpenReminder(member), 250);
                 }}
                 haptic="light"
               >
@@ -227,7 +235,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   style={styles.primaryRecordBtn}
                   onPress={() => {
                     onClose();
-                    onOpenRecord(member.id);
+                    setTimeout(() => onOpenRecord(member.id), 250);
                   }}
                   haptic="light"
                 >
@@ -243,7 +251,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   style={styles.secondaryWaBtn}
                   onPress={() => {
                     onClose();
-                    onOpenReminder(member);
+                    setTimeout(() => onOpenReminder(member), 250);
                   }}
                   haptic="light"
                 >
@@ -325,9 +333,17 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.detailLabel}>Admission Fee</Text>
                 <View style={styles.valWithBadge}>
                   <Text style={styles.detailValue}>
-                    {formatRupees(member.admissionFee || 800)}
+                    {formatRupees(member.admissionFee ?? 800)}
                   </Text>
-                  <Text style={styles.paidTextBadge}>Paid</Text>
+                  <Text
+                    style={[
+                      styles.paidTextBadge,
+                      admissionStatusLabel === 'Pending' && { color: '#DC2626' },
+                      admissionStatusLabel === 'Waived' && { color: '#64748B' },
+                    ]}
+                  >
+                    {admissionStatusLabel}
+                  </Text>
                 </View>
               </View>
 
@@ -336,7 +352,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   <View style={styles.divider} />
                   <View style={styles.detailRow}>
                     <Text style={styles.detailLabel}>Special Discount</Text>
-                    <Text style={[styles.detailValue, { color: '#16A34A', fontWeight: '600' }]}>
+                    <Text style={[styles.detailValue, { color: '#16A34A', fontWeight: '700' }]}>
                       -{formatRupees(member.discount)}
                     </Text>
                   </View>
@@ -356,20 +372,36 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <>
                 <Text style={styles.sectionHeading}>PAYMENT HISTORY</Text>
                 <View style={styles.insetCard}>
-                  {member.history.map((h, idx) => (
-                    <View key={h.id}>
-                      <View style={styles.historyRow}>
-                        <View>
-                          <Text style={styles.historyDate}>{h.date || h.monthYear}</Text>
-                          <Text style={styles.historyReceipt}>
-                            {h.receiptNumber || h.details}
+                  {member.history.map((h, idx) => {
+                    const isPending = h.status === 'Pending';
+                    const isWaived = h.status === 'Waived';
+                    return (
+                      <View key={h.id}>
+                        <View style={styles.historyRow}>
+                          <View style={{ flex: 1, paddingRight: 10 }}>
+                            <Text style={styles.historyDate}>{h.date || h.monthYear}</Text>
+                            <Text style={styles.historyReceipt} numberOfLines={2}>
+                              {h.receiptNumber ? `${h.receiptNumber} • ${h.details}` : h.details}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.historyAmount,
+                              isPending && { color: '#DC2626' },
+                              isWaived && { color: '#64748B' },
+                            ]}
+                          >
+                            {isPending
+                              ? `Due ${formatRupees(h.amount)}`
+                              : isWaived
+                              ? 'Waived'
+                              : `+${formatRupees(h.amount)}`}
                           </Text>
                         </View>
-                        <Text style={styles.historyAmount}>+{formatRupees(h.amount)}</Text>
+                        {idx !== member.history.length - 1 && <View style={styles.divider} />}
                       </View>
-                      {idx !== member.history.length - 1 && <View style={styles.divider} />}
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
               </>
             )}
@@ -446,21 +478,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 14,
+    overflow: 'hidden',
     shadowColor: '#94A3B8',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.12,
     shadowRadius: 8,
     elevation: 3,
   },
+  largeAvatarImage: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+  },
   largeAvatarText: {
     fontSize: 32,
-    fontWeight: '600',
+    fontWeight: '800',
     color: '#007AFF',
   },
   memberName: {
-    fontSize: 24,
-    fontWeight: '600',
-    letterSpacing: -0.3,
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: -0.4,
     color: '#1D1D1F',
     marginBottom: 5,
   },
@@ -470,11 +508,11 @@ const styles = StyleSheet.create({
   },
   dueHighlightText: {
     color: '#DC2626',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   paidHighlightText: {
     color: '#16A34A',
-    fontWeight: '600',
+    fontWeight: '700',
   },
 
   /* Action Circles Row */
@@ -529,7 +567,7 @@ const styles = StyleSheet.create({
   primaryRecordText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   secondaryWaBtn: {
     backgroundColor: '#FFFFFF',
@@ -550,7 +588,7 @@ const styles = StyleSheet.create({
   secondaryWaText: {
     color: '#1D1D1F',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   secondaryWaiveBtn: {
     backgroundColor: '#F0F6FF',
@@ -572,7 +610,7 @@ const styles = StyleSheet.create({
   /* Inset Card */
   sectionHeading: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.8,
     color: '#8E8E93',
     marginBottom: 8,
@@ -615,7 +653,7 @@ const styles = StyleSheet.create({
   },
   paidTextBadge: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#34C759',
   },
   divider: {
@@ -644,7 +682,7 @@ const styles = StyleSheet.create({
   },
   historyAmount: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '800',
     color: '#16A34A',
   },
 });

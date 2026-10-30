@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   Share,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -38,8 +39,7 @@ import { useGym } from '../../context/GymContext';
 import { GymPlanConfig } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
-import { setSecureItem, hashPin } from '../../utils/secureStorage';
-import { generateUniqueId } from '../../utils/format';
+import { setSecureItem, getSecureItem, hashPin, verifyOwnerPin } from '../../utils/secureStorage';
 
 export default function SettingsScreen() {
   const {
@@ -67,7 +67,8 @@ export default function SettingsScreen() {
   // Profile form state (Only Gym Name & Location)
   const [gymNameInput, setGymNameInput] = useState(settings.gymName);
   const [locationInput, setLocationInput] = useState(settings.location);
-  const [passcodeInput, setPasscodeInput] = useState(settings.ownerPasscode || '1234');
+  const [currentPasscodeInput, setCurrentPasscodeInput] = useState('');
+  const [passcodeInput, setPasscodeInput] = useState('');
   const [restoreJsonInput, setRestoreJsonInput] = useState('');
 
   // Plans & Admission form state
@@ -107,7 +108,7 @@ export default function SettingsScreen() {
     playTaptic('success');
     updateSettings({
       gymName: trimmedName,
-      location: locationInput.trim() || 'Indore Center',
+      location: locationInput.trim() || 'Chandankiyari, Bokaro, Jharkhand',
     });
     setActiveModal(null);
   };
@@ -128,7 +129,7 @@ export default function SettingsScreen() {
 
   const handleAddNewPlan = () => {
     playTaptic('light');
-    const newId = generateUniqueId('plan');
+    const newId = `plan_${Date.now()}`;
     const nextMonths = (editablePlans[editablePlans.length - 1]?.durationMonths || 3) + 3;
     setEditablePlans((prev) => [
       ...prev,
@@ -280,25 +281,45 @@ export default function SettingsScreen() {
   };
 
   const handleSavePasscode = async () => {
-    const cleanPin = passcodeInput.trim().replace(/[^0-9]/g, '');
-    if (cleanPin.length !== 4) {
-      Alert.alert('Invalid PIN', 'Please enter a 4-digit numeric passcode.');
-      return;
+    try {
+      const existingHash = await getSecureItem('owner_pin_hash');
+      if (existingHash) {
+        const isCurrentValid = await verifyOwnerPin(currentPasscodeInput);
+        if (!isCurrentValid) {
+          playTaptic('warning');
+          Alert.alert('Incorrect Current PIN', 'Please enter your current 4-digit Owner PIN to authorize this change.');
+          return;
+        }
+      }
+      const cleanPin = passcodeInput.trim().replace(/[^0-9]/g, '');
+      if (cleanPin.length !== 4) {
+        Alert.alert('Invalid New PIN', 'Please enter a new 4-digit numeric passcode.');
+        return;
+      }
+      await setSecureItem('owner_pin_hash', hashPin(cleanPin));
+      updateSettings({ isPasscodeEnabled: true });
+      playTaptic('success');
+      setCurrentPasscodeInput('');
+      setPasscodeInput('');
+      setActiveModal(null);
+      Alert.alert('Passcode Updated', 'Your owner passcode has been securely hashed and updated.');
+    } catch {
+      Alert.alert('Security Error', 'Failed to update passcode in secure storage.');
     }
-    await setSecureItem('owner_pin_hash', hashPin(cleanPin));
-    updateSettings({ isPasscodeEnabled: true });
-    playTaptic('success');
-    setActiveModal(null);
-    Alert.alert('Passcode Updated', 'Your owner passcode has been securely hashed and updated.');
   };
 
   const handleExportReport = async () => {
     playTaptic('medium');
+    const escapeCsvCell = (val: string | number | undefined): string => {
+      const raw = String(val ?? '').replace(/"/g, '""');
+      const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+      return `"${safe}"`;
+    };
     const header = 'Receipt,Member,Phone,Amount,Mode,Date,Status\n';
     const rows = payments
       .map(
         (p) =>
-          `"${p.receiptNumber}","${p.memberName}","${p.memberPhone || ''}",${p.amount},"${p.mode}","${p.dateStr}","${p.status}"`
+          `${escapeCsvCell(p.receiptNumber)},${escapeCsvCell(p.memberName)},${escapeCsvCell(p.memberPhone)},${p.amount},${escapeCsvCell(p.mode)},${escapeCsvCell(p.dateStr)},${escapeCsvCell(p.status)}`
       )
       .join('\n');
     const csvContent = header + rows;
@@ -623,36 +644,47 @@ export default function SettingsScreen() {
             <View style={styles.rowDivider} />
 
             {/* App Passcode Lock */}
-            <ScalePressable
-              style={styles.cellRow}
-              onPress={() => {
-                playTaptic('light');
-                setPasscodeInput('');
-                setActiveModal('passcode');
-              }}
-              haptic="light"
-            >
+            <View style={styles.cellRow}>
               <View style={[styles.iconBox, { backgroundColor: '#5856D6' }]}>
                 <Lock size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
               <View style={styles.cellContent}>
-                <View>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    playTaptic('light');
+                    setCurrentPasscodeInput('');
+                    setPasscodeInput('');
+                    setActiveModal('passcode');
+                  }}
+                  activeOpacity={0.7}
+                >
                   <Text style={styles.cellTitle}>Owner Passcode PIN</Text>
-                  <Text style={styles.cellSub}>
+                  <Text style={[styles.cellSub, { color: '#007AFF' }]}>
                     Secure Store Active • Tap to change PIN
                   </Text>
-                </View>
+                </TouchableOpacity>
                 <Switch
                   value={settings.isPasscodeEnabled ?? true}
                   onValueChange={(val) => {
                     playTaptic('light');
-                    updateSettings({ isPasscodeEnabled: val });
+                    if (!val) {
+                      setCurrentPasscodeInput('');
+                      setPasscodeInput('');
+                      setActiveModal('passcode');
+                      Alert.alert(
+                        'Verification Required',
+                        'To disable passcode lock, enter your current PIN in the security sheet.'
+                      );
+                      return;
+                    }
+                    updateSettings({ isPasscodeEnabled: true });
                   }}
                   trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
                   thumbColor="#FFFFFF"
                 />
               </View>
-            </ScalePressable>
+            </View>
           </View>
 
           {/* Reset Action */}
@@ -680,6 +712,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -714,6 +747,7 @@ export default function SettingsScreen() {
             </ScrollView>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ========================================================
@@ -725,6 +759,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -816,6 +851,7 @@ export default function SettingsScreen() {
             </ScrollView>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ========================================================
@@ -827,6 +863,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -851,6 +888,7 @@ export default function SettingsScreen() {
             </ScalePressable>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ========================================================
@@ -862,6 +900,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -888,6 +927,7 @@ export default function SettingsScreen() {
             })}
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ========================================================
@@ -899,6 +939,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -928,6 +969,7 @@ export default function SettingsScreen() {
             </ScalePressable>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ========================================================
@@ -939,6 +981,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -965,6 +1008,7 @@ export default function SettingsScreen() {
             })}
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ========================================================
@@ -976,6 +1020,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -986,24 +1031,45 @@ export default function SettingsScreen() {
             </View>
 
             <Text style={styles.modalSubHeader}>
-              Set a 4-digit PIN to secure your gym&apos;s records and payment ledger.
+              Verify your current 4-digit PIN to update or disable your gym security passcode.
             </Text>
 
-            <Text style={styles.inputLabel}>4-DIGIT PASSCODE</Text>
+            <Text style={styles.inputLabel}>CURRENT 4-DIGIT PIN</Text>
             <TextInput
               style={[
                 styles.textInput,
                 {
-                  fontSize: 24,
-                  fontWeight: '600',
+                  fontSize: 22,
+                  fontWeight: '700',
                   textAlign: 'center',
                   letterSpacing: 8,
-                  paddingVertical: 14,
+                  paddingVertical: 12,
+                },
+              ]}
+              value={currentPasscodeInput}
+              onChangeText={(text) => setCurrentPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
+              placeholder="••••"
+              placeholderTextColor="#94A3B8"
+              keyboardType="number-pad"
+              maxLength={4}
+              secureTextEntry
+            />
+
+            <Text style={styles.inputLabel}>NEW 4-DIGIT PASSCODE</Text>
+            <TextInput
+              style={[
+                styles.textInput,
+                {
+                  fontSize: 22,
+                  fontWeight: '700',
+                  textAlign: 'center',
+                  letterSpacing: 8,
+                  paddingVertical: 12,
                 },
               ]}
               value={passcodeInput}
               onChangeText={(text) => setPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
-              placeholder="1234"
+              placeholder="••••"
               placeholderTextColor="#94A3B8"
               keyboardType="number-pad"
               maxLength={4}
@@ -1015,10 +1081,34 @@ export default function SettingsScreen() {
               onPress={handleSavePasscode}
               haptic="success"
             >
-              <Text style={styles.saveActionText}>Save Passcode</Text>
+              <Text style={styles.saveActionText}>Verify &amp; Save New Passcode</Text>
             </ScalePressable>
+
+            {settings.isPasscodeEnabled !== false && (
+              <TouchableOpacity
+                style={{ marginTop: 12, paddingVertical: 10, alignItems: 'center' }}
+                onPress={async () => {
+                  const isValid = await verifyOwnerPin(currentPasscodeInput);
+                  if (!isValid) {
+                    playTaptic('warning');
+                    Alert.alert('Current PIN Required', 'Enter your current 4-digit PIN above to disable the passcode lock.');
+                    return;
+                  }
+                  playTaptic('selection');
+                  updateSettings({ isPasscodeEnabled: false });
+                  setCurrentPasscodeInput('');
+                  setPasscodeInput('');
+                  setActiveModal(null);
+                }}
+              >
+                <Text style={{ color: '#DC2626', fontSize: 13.5, fontWeight: '600' }}>
+                  Disable Passcode Lock
+                </Text>
+              </TouchableOpacity>
+            )}
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ========================================================
@@ -1030,6 +1120,7 @@ export default function SettingsScreen() {
         transparent
         onRequestClose={() => setActiveModal(null)}
       >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
           <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
             <View style={styles.modalHeader}>
@@ -1072,6 +1163,7 @@ export default function SettingsScreen() {
             </ScalePressable>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -1093,8 +1185,8 @@ const styles = StyleSheet.create({
   },
   titleText: {
     fontSize: 34,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontWeight: '800',
+    letterSpacing: -0.6,
     color: '#000000',
   },
   scrollContent: {
@@ -1136,7 +1228,7 @@ const styles = StyleSheet.create({
   avatarText: {
     color: '#FFFFFF',
     fontSize: 20,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: -0.2,
   },
   profileInfo: {
@@ -1144,8 +1236,8 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   gymName: {
-    fontSize: 17.5,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
     color: '#0F172A',
     marginBottom: 3,
     letterSpacing: -0.3,
@@ -1159,7 +1251,7 @@ const styles = StyleSheet.create({
   /* Section Header */
   sectionHeader: {
     fontSize: 12.5,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.8,
     color: '#64748B',
     marginBottom: 10,
@@ -1282,7 +1374,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: -0.3,
     color: '#0F172A',
   },
@@ -1332,7 +1424,7 @@ const styles = StyleSheet.create({
   },
   planEditNumber: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#007AFF',
     letterSpacing: 0.8,
   },
@@ -1354,7 +1446,7 @@ const styles = StyleSheet.create({
   },
   addPlanBtnText: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#007AFF',
   },
   saveActionBtn: {

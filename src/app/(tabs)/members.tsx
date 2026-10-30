@@ -3,10 +3,11 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
+  FlatList,
   TextInput,
   TouchableOpacity,
   Pressable,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
@@ -23,6 +24,7 @@ import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
+import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { Member } from '../../types';
@@ -58,6 +60,17 @@ export default function MembersScreen() {
   const [reminderMember, setReminderMember] = useState<Member | null>(null);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
 
+  const [celebration, setCelebration] = useState<{
+    visible: boolean;
+    amount: number;
+    memberName: string;
+    receiptNumber?: string;
+  }>({
+    visible: false,
+    amount: 0,
+    memberName: '',
+  });
+
   const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
   const allCount = activeMembers.length;
   const pendingCount = useMemo(() => activeMembers.filter((m) => m.dueAmount > 0).length, [activeMembers]);
@@ -92,9 +105,7 @@ export default function MembersScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.screenWrapper}>
-        {/* ========================================================
-            1. TOP NAVIGATION ROW: "Gym" + ROUND BLUE PLUS BUTTON
-            ======================================================== */}
+        {/* 1. TOP NAVIGATION ROW: "Gym" + ROUND BLUE PLUS BUTTON */}
         <View style={styles.topNav}>
           <Text style={styles.brandText}>Gym</Text>
           <ScalePressable
@@ -109,22 +120,18 @@ export default function MembersScreen() {
           </ScalePressable>
         </View>
 
-        {/* ========================================================
-            2. TITLE ROW: "Members" + "{count} Total"
-            ======================================================== */}
+        {/* 2. TITLE ROW: "Members" + "{allCount} Total" */}
         <View style={styles.titleSection}>
           <Text style={styles.largeTitle}>Members</Text>
-          <Text style={styles.totalBadge}>{members.length} Total</Text>
+          <Text style={styles.totalBadge}>{allCount} Total</Text>
         </View>
 
-        {/* ========================================================
-            3. SEARCH BAR PILL
-            ======================================================== */}
+        {/* 3. SEARCH BAR PILL */}
         <View style={styles.searchBar}>
           <Search size={18} color="#8E8E93" strokeWidth={2.2} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search"
+            placeholder="Search by name, phone, or ID"
             placeholderTextColor="#8E8E93"
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -140,11 +147,8 @@ export default function MembersScreen() {
           ) : null}
         </View>
 
-        {/* ========================================================
-            4. FILTER TABS: All 82 | • Pending 9 | • Paid 73
-            ======================================================== */}
+        {/* 4. FILTER TABS */}
         <View style={styles.filterTabsRow}>
-          {/* All Tab */}
           <TouchableOpacity
             style={[
               styles.filterTab,
@@ -166,7 +170,6 @@ export default function MembersScreen() {
             </Text>
           </TouchableOpacity>
 
-          {/* Pending Tab */}
           <TouchableOpacity
             style={[
               styles.filterTab,
@@ -191,7 +194,6 @@ export default function MembersScreen() {
             </Text>
           </TouchableOpacity>
 
-          {/* Paid Tab */}
           <TouchableOpacity
             style={[
               styles.filterTab,
@@ -217,73 +219,84 @@ export default function MembersScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* ========================================================
-            5. GROUPED MEMBERS CARD
-            ======================================================== */}
-        <ScrollView
+        {/* 5. VIRTUALIZED MEMBERS LIST */}
+        <FlatList
+          data={filteredMembers}
+          keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={15}
+          maxToRenderPerBatch={15}
+          windowSize={5}
           contentContainerStyle={styles.listScrollContent}
-        >
-          {filteredMembers.length === 0 ? (
+          ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyTitle}>No members found</Text>
               <Text style={styles.emptySubtitle}>
                 Try adjusting your search query or filter selection.
               </Text>
             </View>
-          ) : (
-            <View style={styles.membersGroupedCard}>
-              {filteredMembers.map((member, index) => {
-                const isLast = index === filteredMembers.length - 1;
-                const hasDue = member.dueAmount > 0;
+          }
+          renderItem={({ item: member, index }) => {
+            const isFirst = index === 0;
+            const isLast = index === filteredMembers.length - 1;
+            const hasDue = member.dueAmount > 0;
 
-                return (
-                  <View key={member.id}>
-                    <Pressable
-                      style={styles.memberRow}
-                      onPress={() => handleOpenDetail(member)}
-                      android_ripple={{ color: 'rgba(0,0,0,0.04)' }}
-                    >
-                      {/* Avatar with Blue Circle */}
-                      <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>{member.initials}</Text>
-                      </View>
-
-                      {/* Full Name */}
-                      <View style={styles.memberInfo}>
-                        <Text style={styles.memberName} numberOfLines={2}>
-                          {member.fullName}
-                        </Text>
-                      </View>
-
-                      {/* Status Badge + Amount (if due) + Chevron */}
-                      <View style={styles.memberRight}>
-                        {hasDue ? (
-                          <>
-                            <View style={styles.pendingBadge}>
-                              <CircleDot size={12} color="#DC2626" strokeWidth={2.4} />
-                              <Text style={styles.pendingBadgeText}>Pending</Text>
-                            </View>
-                            <Text style={styles.dueAmountText}>
-                              {formatRupees(member.dueAmount)}
-                            </Text>
-                          </>
-                        ) : (
-                          <View style={styles.paidBadge}>
-                            <CircleDot size={12} color="#16A34A" strokeWidth={2.4} />
-                            <Text style={styles.paidBadgeText}>Paid</Text>
-                          </View>
-                        )}
-                        <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.4} />
-                      </View>
-                    </Pressable>
-                    {!isLast && <View style={styles.rowDivider} />}
+            return (
+              <View
+                style={[
+                  styles.memberRowWrapper,
+                  isFirst && styles.memberRowFirst,
+                  isLast && styles.memberRowLast,
+                ]}
+              >
+                <Pressable
+                  style={styles.memberRow}
+                  onPress={() => handleOpenDetail(member)}
+                  android_ripple={{ color: 'rgba(0,0,0,0.04)' }}
+                >
+                  {/* Avatar with Photo or Initials */}
+                  <View style={styles.avatar}>
+                    {member.photoUri ? (
+                      <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
+                    ) : (
+                      <Text style={styles.avatarText}>{member.initials}</Text>
+                    )}
                   </View>
-                );
-              })}
-            </View>
-          )}
-        </ScrollView>
+
+                  {/* Full Name */}
+                  <View style={styles.memberInfo}>
+                    <Text style={styles.memberName} numberOfLines={2}>
+                      {member.fullName}
+                    </Text>
+                  </View>
+
+                  {/* Status Badge + Amount (if due) + Chevron */}
+                  <View style={styles.memberRight}>
+                    {hasDue ? (
+                      <>
+                        <View style={styles.pendingBadge}>
+                          <CircleDot size={12} color="#DC2626" strokeWidth={2.4} />
+                          <Text style={styles.pendingBadgeText}>Pending</Text>
+                        </View>
+                        <Text style={styles.dueAmountText}>
+                          {formatRupees(member.dueAmount)}
+                        </Text>
+                      </>
+                    ) : (
+                      <View style={styles.paidBadge}>
+                        <CircleDot size={12} color="#16A34A" strokeWidth={2.4} />
+                        <Text style={styles.paidBadgeText}>Paid</Text>
+                      </View>
+                    )}
+                    <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.4} />
+                  </View>
+                </Pressable>
+                {!isLast && <View style={styles.rowDivider} />}
+              </View>
+            );
+          }}
+        />
       </View>
 
       {/* Modals */}
@@ -316,10 +329,18 @@ export default function MembersScreen() {
       <RecordPaymentModal
         visible={isRecordOpen}
         onClose={() => setIsRecordOpen(false)}
-        members={members}
+        members={activeMembers}
         preSelectedMemberId={recordMemberId}
         onRecord={(id, amt, m, note) => {
-          recordCustomPayment(id, amt, m, note);
+          const receipt = recordCustomPayment(id, amt, m, note);
+          if (receipt) {
+            setCelebration({
+              visible: true,
+              amount: receipt.amount,
+              memberName: receipt.memberName,
+              receiptNumber: receipt.receiptNumber,
+            });
+          }
         }}
       />
 
@@ -340,6 +361,14 @@ export default function MembersScreen() {
         }}
         gymName={settings.gymName}
         template={settings.whatsAppTemplate}
+      />
+
+      <SuccessCelebrationModal
+        visible={celebration.visible}
+        amount={celebration.amount}
+        memberName={celebration.memberName}
+        receiptNumber={celebration.receiptNumber}
+        onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
       />
     </SafeAreaView>
   );
@@ -367,9 +396,9 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   brandText: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.4,
     color: '#007AFF',
   },
   addRoundBtn: {
@@ -395,14 +424,14 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   largeTitle: {
-    fontSize: 34,
-    fontWeight: '700',
-    letterSpacing: -0.5,
+    fontSize: 36,
+    fontWeight: '800',
+    letterSpacing: -0.7,
     color: '#1C1C1E',
   },
   totalBadge: {
-    fontSize: 16,
-    fontWeight: '500',
+    fontSize: 17,
+    fontWeight: '600',
     color: '#636366',
   },
 
@@ -476,7 +505,7 @@ const styles = StyleSheet.create({
     color: '#636366',
   },
   filterTabTextBold: {
-    fontWeight: '600',
+    fontWeight: '700',
   },
   filterCountNumber: {
     fontSize: 13.5,
@@ -505,17 +534,23 @@ const styles = StyleSheet.create({
   listScrollContent: {
     paddingBottom: 110,
   },
-  membersGroupedCard: {
+  memberRowWrapper: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 26,
-    overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
-    elevation: 3,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(0, 0, 0, 0.05)',
+  },
+  memberRowFirst: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  memberRowLast: {
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   memberRow: {
     flexDirection: 'row',
@@ -536,10 +571,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 14,
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
   },
   avatarText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0066FF',
   },
   memberInfo: {
@@ -547,8 +588,8 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   memberName: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     letterSpacing: -0.3,
     color: '#1C1C1E',
   },
@@ -572,8 +613,8 @@ const styles = StyleSheet.create({
     color: '#DC2626',
   },
   dueAmountText: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     color: '#1C1C1E',
     letterSpacing: -0.3,
   },

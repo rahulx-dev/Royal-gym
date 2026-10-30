@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, StyleSheet, Dimensions } from 'react-native';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
   useSharedValue,
@@ -14,19 +14,22 @@ interface WaveBackgroundProps {
   duration?: number;
 }
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const WAVE_WIDTH = Math.max(SCREEN_WIDTH, 400);
-
 export const WaveBackground: React.FC<WaveBackgroundProps> = ({
   color = '#10B981',
   duration = 8000,
 }) => {
+  const { width: screenWidth } = useWindowDimensions();
+  const waveWidth = Math.max(screenWidth, 400);
+
   const translateX1 = useSharedValue(0);
-  const translateX2 = useSharedValue(-WAVE_WIDTH / 2);
+  const translateX2 = useSharedValue(-waveWidth / 2);
 
   useEffect(() => {
+    translateX1.value = 0;
+    translateX2.value = -waveWidth / 2;
+
     translateX1.value = withRepeat(
-      withTiming(-WAVE_WIDTH, {
+      withTiming(-waveWidth, {
         duration,
         easing: Easing.linear,
       }),
@@ -42,7 +45,7 @@ export const WaveBackground: React.FC<WaveBackgroundProps> = ({
       -1,
       false
     );
-  }, [duration, translateX1, translateX2]);
+  }, [duration, waveWidth, translateX1, translateX2]);
 
   const wave1Style = useAnimatedStyle(() => {
     return {
@@ -59,9 +62,9 @@ export const WaveBackground: React.FC<WaveBackgroundProps> = ({
   return (
     <View style={styles.container} pointerEvents="none">
       {/* Wave Layer 1 */}
-      <Animated.View style={[styles.waveRow, wave1Style]}>
+      <Animated.View style={[styles.waveRow, { width: waveWidth * 2 }, wave1Style]}>
         <Svg
-          width={WAVE_WIDTH * 2}
+          width={waveWidth * 2}
           height={48}
           viewBox="0 0 1000 60"
           preserveAspectRatio="none"
@@ -76,9 +79,9 @@ export const WaveBackground: React.FC<WaveBackgroundProps> = ({
       </Animated.View>
 
       {/* Wave Layer 2 (Opposite flow, higher frequency) */}
-      <Animated.View style={[styles.waveRow, wave2Style]}>
+      <Animated.View style={[styles.waveRow, { width: waveWidth * 2 }, wave2Style]}>
         <Svg
-          width={WAVE_WIDTH * 2}
+          width={waveWidth * 2}
           height={40}
           viewBox="0 0 1000 60"
           preserveAspectRatio="none"
@@ -110,7 +113,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     left: 0,
-    width: WAVE_WIDTH * 2,
     height: 48,
   },
   svg: {

@@ -100,12 +100,12 @@ export interface GymSettings {
   whatsAppTemplate: string;
   lastSynced?: string;
   isPasscodeEnabled?: boolean;
-  ownerPasscode?: string;
   plans: GymPlanConfig[];
 }
 
 export interface FinancialStats {
   totalCollected: number;
+  thisMonthCollected: number;
   totalPending: number;
   settlementRatio: number; // 0 to 100
   activeCount: number;

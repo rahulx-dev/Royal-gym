@@ -5,11 +5,16 @@ import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home, Users, CreditCard, Settings } from 'lucide-react-native';
 import { playTaptic } from '../../utils/haptics';
+import { useGym } from '../../context/GymContext';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const { settings, stats } = useGym();
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 12);
   const barHeight = 56 + bottomPadding;
+
+  const overdueBadge =
+    settings.notificationReminders && stats.pendingCount > 0 ? stats.pendingCount : undefined;
 
   return (
     <Tabs
@@ -51,6 +56,8 @@ export default function TabsLayout() {
         name="members"
         options={{
           title: 'Members',
+          tabBarBadge: overdueBadge,
+          tabBarBadgeStyle: styles.badgeStyle,
           tabBarIcon: ({ color }) => <Users size={24} color={color} strokeWidth={2.2} />,
         }}
         listeners={{
@@ -109,5 +116,11 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     letterSpacing: -0.2,
+  },
+  badgeStyle: {
+    backgroundColor: '#E11D48',
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
   },
 });

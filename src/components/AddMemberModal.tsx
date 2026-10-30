@@ -11,6 +11,8 @@ import {
   Alert,
   Switch,
   Image,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -29,7 +31,7 @@ import {
   X,
   Tag,
 } from 'lucide-react-native';
-import { isValidIndianPhone, formatRupees, formatDate } from '../utils/format';
+import { isValidIndianPhone, cleanPhoneNumber, formatRupees, formatDate } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { PaymentMode } from '../types';
@@ -57,7 +59,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   onClose,
   onAdd,
 }) => {
-  const { settings } = useGym();
+  const { settings, members } = useGym();
   const plans = settings.plans && settings.plans.length > 0 ? settings.plans : DEFAULT_PLANS;
 
   // Form State
@@ -86,15 +88,16 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   // Modals for Custom Rate & Date
   const [isCustomRateOpen, setIsCustomRateOpen] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
-  const [joiningDateStr, setJoiningDateStr] = useState(formatDate(new Date()));
+  const formatDateWithYear = (d: Date) => `${formatDate(d)} ${d.getFullYear()}`;
+  const [joiningDateStr, setJoiningDateStr] = useState(formatDateWithYear(new Date()));
 
   const quickDateOptions = useMemo(() => {
     const now = new Date();
     return [
-      formatDate(now),
-      formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)),
-      formatDate(new Date(now.getFullYear(), now.getMonth(), 1)),
-      formatDate(new Date(now.getFullYear(), now.getMonth(), 15)),
+      formatDateWithYear(now),
+      formatDateWithYear(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)),
+      formatDateWithYear(new Date(now.getFullYear(), now.getMonth(), 1)),
+      formatDateWithYear(new Date(now.getFullYear(), now.getMonth(), 15)),
     ];
   }, []);
 
@@ -164,6 +167,20 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       return;
     }
 
+    if (phone.trim()) {
+      const cleanedNew = cleanPhoneNumber(phone.trim());
+      const duplicate = members.find(
+        (m) => !m.isArchived && m.phone && cleanPhoneNumber(m.phone) === cleanedNew
+      );
+      if (duplicate) {
+        Alert.alert(
+          'Duplicate Phone Number',
+          `An active member (${duplicate.fullName}) is already registered with +91 ${cleanedNew}.`
+        );
+        return;
+      }
+    }
+
     playTaptic('success');
     const initialPaid = finalPayLater ? 0 : netTotal;
 
@@ -215,6 +232,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
           </View>
         </View>
 
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
@@ -463,14 +481,14 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             {finalDiscount > 0 && (
               <View style={styles.calcRow}>
                 <View style={styles.calcLabelWithPill}>
-                  <Text style={[styles.calcLabelText, { color: '#16A34A', fontWeight: '600' }]}>
+                  <Text style={[styles.calcLabelText, { color: '#16A34A', fontWeight: '700' }]}>
                     Special Discount Applied
                   </Text>
                   <View style={styles.discountPill}>
                     <Text style={styles.discountPillText}>Savings</Text>
                   </View>
                 </View>
-                <Text style={[styles.calcAmountText, { color: '#16A34A', fontWeight: '600' }]}>
+                <Text style={[styles.calcAmountText, { color: '#16A34A', fontWeight: '800' }]}>
                   -{formatRupees(finalDiscount)}
                 </Text>
               </View>
@@ -607,12 +625,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             )}
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
 
         {/* ========================================================
-            MODAL: CUSTOM RATE ADJUSTMENT
+            IN-MODAL OVERLAY: CUSTOM RATE ADJUSTMENT
             ======================================================== */}
-        <Modal visible={isCustomRateOpen} transparent animationType="fade" onRequestClose={() => setIsCustomRateOpen(false)}>
-          <Pressable style={styles.modalBackdrop} onPress={() => setIsCustomRateOpen(false)}>
+        {isCustomRateOpen && (
+          <Pressable style={[StyleSheet.absoluteFill, styles.modalBackdrop, { zIndex: 50 }]} onPress={() => setIsCustomRateOpen(false)}>
             <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
               <View style={styles.dialogHeaderRow}>
                 <View style={styles.dialogIconBadge}>
@@ -661,13 +680,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               </View>
             </Pressable>
           </Pressable>
-        </Modal>
+        )}
 
         {/* ========================================================
-            MODAL: JOINING DATE SELECTOR
+            IN-MODAL OVERLAY: JOINING DATE SELECTOR
             ======================================================== */}
-        <Modal visible={isDatePickerOpen} transparent animationType="fade" onRequestClose={() => setIsDatePickerOpen(false)}>
-          <Pressable style={styles.modalBackdrop} onPress={() => setIsDatePickerOpen(false)}>
+        {isDatePickerOpen && (
+          <Pressable style={[StyleSheet.absoluteFill, styles.modalBackdrop, { zIndex: 50 }]} onPress={() => setIsDatePickerOpen(false)}>
             <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
               <Text style={styles.dialogTitle}>Select Joining Date</Text>
               <Text style={styles.dialogSub}>Choose effective admission date:</Text>
@@ -700,7 +719,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               </View>
             </Pressable>
           </Pressable>
-        </Modal>
+        )}
       </SafeAreaView>
     </Modal>
   );
@@ -732,7 +751,7 @@ const styles = StyleSheet.create({
   },
   navTitle: {
     fontSize: 17,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#1C1C1E',
     letterSpacing: -0.3,
   },
@@ -802,7 +821,7 @@ const styles = StyleSheet.create({
   /* Typography */
   sectionHeader: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#636366',
     letterSpacing: 0.8,
     marginBottom: 8,
@@ -810,7 +829,7 @@ const styles = StyleSheet.create({
   },
   microLabel: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#8E8E93',
     letterSpacing: 0.6,
     marginBottom: 2,
@@ -855,7 +874,7 @@ const styles = StyleSheet.create({
   },
   countryCode: {
     fontSize: 17,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#1C1C1E',
   },
   phoneTextInput: {
@@ -904,7 +923,7 @@ const styles = StyleSheet.create({
   },
   payLaterTitle: {
     fontSize: 17,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#1C1C1E',
     marginBottom: 2,
   },
@@ -925,7 +944,7 @@ const styles = StyleSheet.create({
   },
   customRateLink: {
     fontSize: 13.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0066FF',
   },
   planCard: {
@@ -981,7 +1000,7 @@ const styles = StyleSheet.create({
   },
   planTitleText: {
     fontSize: 16.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#1C1C1E',
   },
   standardPill: {
@@ -1003,7 +1022,7 @@ const styles = StyleSheet.create({
   },
   saveGreenPillText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#16A34A',
   },
   bestValuePill: {
@@ -1014,7 +1033,7 @@ const styles = StyleSheet.create({
   },
   bestValuePillText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0066FF',
   },
   planSubtitleText: {
@@ -1025,8 +1044,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   planPriceText: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 19,
+    fontWeight: '800',
     color: '#1C1C1E',
   },
   planPricePeriod: {
@@ -1043,7 +1062,7 @@ const styles = StyleSheet.create({
   },
   durationMonthText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#0066FF',
   },
   discountCard: {
@@ -1076,14 +1095,14 @@ const styles = StyleSheet.create({
   },
   discountLabel: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#16A34A',
     letterSpacing: 0.6,
     marginBottom: 2,
   },
   discountInput: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 16.5,
+    fontWeight: '700',
     color: '#1C1C1E',
     paddingVertical: 2,
   },
@@ -1103,12 +1122,12 @@ const styles = StyleSheet.create({
   },
   discountPillText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#16A34A',
   },
   planSaveYearText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#16A34A',
   },
 
@@ -1154,7 +1173,7 @@ const styles = StyleSheet.create({
   },
   calcAmountText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#1C1C1E',
   },
   totalPayableRow: {
@@ -1165,8 +1184,8 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   totalPayableLabel: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '800',
     color: '#1C1C1E',
   },
   totalPayableSublabel: {
@@ -1175,10 +1194,10 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   totalPayableAmount: {
-    fontSize: 30,
-    fontWeight: '700',
+    fontSize: 32,
+    fontWeight: '800',
     color: '#1C1C1E',
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
   },
 
   /* Payment Mode */
@@ -1190,7 +1209,7 @@ const styles = StyleSheet.create({
   },
   paymentModeHeader: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#8E8E93',
     letterSpacing: 0.6,
     marginBottom: 10,
@@ -1220,7 +1239,7 @@ const styles = StyleSheet.create({
   },
   modeSegmentText: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#636366',
   },
   modeSegmentTextActiveBlue: {
@@ -1259,8 +1278,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryButtonText: {
-    fontSize: 16.5,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: -0.2,
   },
@@ -1310,7 +1329,7 @@ const styles = StyleSheet.create({
   },
   dialogTitle: {
     fontSize: 17,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#1C1C1E',
   },
   dialogSub: {
@@ -1355,7 +1374,7 @@ const styles = StyleSheet.create({
   },
   dialogApplyText: {
     fontSize: 14.5,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#FFFFFF',
   },
 
@@ -1377,7 +1396,7 @@ const styles = StyleSheet.create({
     color: '#1C1C1E',
   },
   dateOptionTextActive: {
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#007AFF',
   },
 });
