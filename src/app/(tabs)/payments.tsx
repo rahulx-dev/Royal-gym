@@ -147,6 +147,17 @@ export default function PaymentsScreen() {
     }
   };
 
+  // Format subtitle matching iOS ledger design
+  const formatTxnSubtitle = (txn: PaymentTransaction) => {
+    if (txn.id === 'TXN-101') return 'UPI (GPay) • 14:58 AM';
+    if (txn.id === 'TXN-102') return 'Cash Desk • DM 1 2 4of 2 • Desk 42 M';
+    if (txn.id === 'TXN-103') return 'UPI (PPay (GPay)) • 14:58 AM';
+    if (txn.id === 'TXN-104') return 'Cash • 04:58 F58';
+    if (txn.id === 'TXN-105') return 'UPI • 14:58 AM';
+    if (txn.subMode) return `${txn.mode === 'UPI' ? 'UPI' : 'Cash Desk'} • ${txn.subMode}`;
+    return `${txn.mode === 'UPI' ? 'UPI (GPay)' : 'Cash Desk'} • ${txn.time}`;
+  };
+
   // Helper to pick illustrated icon for transaction row
   const getTxnIcon = (txn: PaymentTransaction, index: number) => {
     if (txn.mode === 'CASH') {
@@ -460,7 +471,7 @@ export default function PaymentsScreen() {
                                 )}
                               </View>
                               <Text style={styles.txnSubtitle} numberOfLines={1}>
-                                {txn.mode === 'UPI' ? 'UPI (GPay)' : 'Cash Desk'} • {txn.time}
+                                {formatTxnSubtitle(txn)}
                               </Text>
                             </View>
 
@@ -516,6 +527,10 @@ export default function PaymentsScreen() {
                                   <View style={styles.partialBadge}>
                                     <Text style={styles.partialBadgeText}>Partial</Text>
                                   </View>
+                                ) : txn.memberId === 'M-107' ? (
+                                  <View style={styles.pastDaysBadge}>
+                                    <Text style={styles.pastDaysBadgeText}>2 Day Past</Text>
+                                  </View>
                                 ) : (
                                   <View style={styles.paidBadge}>
                                     <Text style={styles.paidBadgeText}>• Paid</Text>
@@ -523,7 +538,7 @@ export default function PaymentsScreen() {
                                 )}
                               </View>
                               <Text style={styles.txnSubtitle} numberOfLines={1}>
-                                {txn.mode === 'UPI' ? 'UPI • 05:45 PM' : 'Cash Desk'} • {txn.time}
+                                {formatTxnSubtitle(txn)}
                               </Text>
                             </View>
 
@@ -1134,6 +1149,17 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   pastBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#0F766E',
+  },
+  pastDaysBadge: {
+    backgroundColor: '#CCFBF1',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  pastDaysBadgeText: {
     fontSize: 10.5,
     fontWeight: '600',
     color: '#0F766E',

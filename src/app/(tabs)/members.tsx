@@ -14,6 +14,7 @@ import {
   Search,
   Plus,
   ChevronRight,
+  CircleDot,
   X,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
@@ -46,6 +47,7 @@ export default function MembersScreen() {
   const setFilterType = (type: 'ALL' | 'PENDING' | 'PAID') => {
     setUserSelectedFilter(type);
   };
+
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -86,29 +88,36 @@ export default function MembersScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.screenWrapper}>
-        {/* Top Navigation Bar */}
+        {/* ========================================================
+            1. TOP NAVIGATION ROW: "Gym" + ROUND BLUE PLUS BUTTON
+            ======================================================== */}
         <View style={styles.topNav}>
           <Text style={styles.brandText}>Gym</Text>
           <ScalePressable
             style={styles.addRoundBtn}
             onPress={() => {
+              playTaptic('light');
               setIsAddOpen(true);
             }}
             haptic="light"
           >
-            <Plus size={20} color="#FFFFFF" strokeWidth={2.6} />
+            <Plus size={22} color="#FFFFFF" strokeWidth={2.8} />
           </ScalePressable>
         </View>
 
-        {/* Title & Total Section */}
+        {/* ========================================================
+            2. TITLE ROW: "Members" + "{count} Total"
+            ======================================================== */}
         <View style={styles.titleSection}>
           <Text style={styles.largeTitle}>Members</Text>
           <Text style={styles.totalBadge}>{members.length} Total</Text>
         </View>
 
-        {/* Search Bar */}
+        {/* ========================================================
+            3. SEARCH BAR PILL
+            ======================================================== */}
         <View style={styles.searchBar}>
-          <Search size={17} color="#8E8E93" strokeWidth={2.2} />
+          <Search size={18} color="#8E8E93" strokeWidth={2.2} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search"
@@ -118,17 +127,25 @@ export default function MembersScreen() {
             autoCorrect={false}
           />
           {searchQuery ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <X size={15} color="#8E8E93" />
+            <TouchableOpacity
+              onPress={() => setSearchQuery('')}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <X size={16} color="#8E8E93" />
             </TouchableOpacity>
           ) : null}
         </View>
 
-        {/* Cupertino Calm Filter Tabs */}
+        {/* ========================================================
+            4. FILTER TABS: All 82 | • Pending 9 | • Paid 73
+            ======================================================== */}
         <View style={styles.filterTabsRow}>
           {/* All Tab */}
           <TouchableOpacity
-            style={[styles.filterTab, filterType === 'ALL' && styles.filterTabAllActive]}
+            style={[
+              styles.filterTab,
+              filterType === 'ALL' ? styles.filterTabAllActive : styles.filterTabInactive,
+            ]}
             onPress={() => {
               playTaptic('selection');
               setFilterType('ALL');
@@ -138,10 +155,10 @@ export default function MembersScreen() {
             <Text
               style={[
                 styles.filterTabText,
-                filterType === 'ALL' ? styles.filterTabTextActive : styles.filterTabTextMuted,
+                filterType === 'ALL' ? styles.filterTabTextActiveWhite : styles.filterTabTextMuted,
               ]}
             >
-              All <Text style={styles.tabCount}>{members.length}</Text>
+              All <Text style={styles.filterCountNumber}>{members.length}</Text>
             </Text>
           </TouchableOpacity>
 
@@ -166,7 +183,7 @@ export default function MembersScreen() {
                 filterType === 'PENDING' && styles.filterTabTextBold,
               ]}
             >
-              Pending <Text style={styles.tabCount}>{pendingCount}</Text>
+              Pending <Text style={styles.filterCountNumber}>{pendingCount}</Text>
             </Text>
           </TouchableOpacity>
 
@@ -191,12 +208,14 @@ export default function MembersScreen() {
                 filterType === 'PAID' && styles.filterTabTextBold,
               ]}
             >
-              Paid <Text style={styles.tabCount}>{paidCount}</Text>
+              Paid <Text style={styles.filterCountNumber}>{paidCount}</Text>
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Members List */}
+        {/* ========================================================
+            5. GROUPED MEMBERS CARD
+            ======================================================== */}
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listScrollContent}
@@ -205,7 +224,7 @@ export default function MembersScreen() {
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyTitle}>No members found</Text>
               <Text style={styles.emptySubtitle}>
-                Try adjusting your search or filter criteria.
+                Try adjusting your search query or filter selection.
               </Text>
             </View>
           ) : (
@@ -221,31 +240,33 @@ export default function MembersScreen() {
                       onPress={() => handleOpenDetail(member)}
                       android_ripple={{ color: 'rgba(0,0,0,0.04)' }}
                     >
-                      {/* Avatar */}
+                      {/* Avatar with Blue Circle */}
                       <View style={styles.avatar}>
                         <Text style={styles.avatarText}>{member.initials}</Text>
                       </View>
 
-                      {/* Info */}
+                      {/* Full Name */}
                       <View style={styles.memberInfo}>
-                        <Text style={styles.memberName} numberOfLines={1}>
+                        <Text style={styles.memberName} numberOfLines={2}>
                           {member.fullName}
-                        </Text>
-                        <Text style={styles.memberSub}>
-                          {member.plan} • {member.phone || 'No phone'}
                         </Text>
                       </View>
 
-                      {/* Status Badge & Chevron */}
+                      {/* Status Badge + Amount (if due) + Chevron */}
                       <View style={styles.memberRight}>
                         {hasDue ? (
-                          <View style={styles.dueBadge}>
-                            <Text style={styles.dueBadgeText}>
-                              {formatRupees(member.dueAmount)} Due
+                          <>
+                            <View style={styles.pendingBadge}>
+                              <CircleDot size={12} color="#DC2626" strokeWidth={2.4} />
+                              <Text style={styles.pendingBadgeText}>Pending</Text>
+                            </View>
+                            <Text style={styles.dueAmountText}>
+                              {formatRupees(member.dueAmount)}
                             </Text>
-                          </View>
+                          </>
                         ) : (
                           <View style={styles.paidBadge}>
+                            <CircleDot size={12} color="#16A34A" strokeWidth={2.4} />
                             <Text style={styles.paidBadgeText}>Paid</Text>
                           </View>
                         )}
@@ -320,7 +341,7 @@ export default function MembersScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F3F4F8',
+    backgroundColor: '#F2F2F7',
   },
   screenWrapper: {
     flex: 1,
@@ -336,26 +357,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingBottom: 6,
+    paddingBottom: 4,
   },
   brandText: {
-    fontSize: 21,
+    fontSize: 22,
     fontWeight: '700',
     letterSpacing: -0.4,
     color: '#007AFF',
   },
   addRoundBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: '#007AFF',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#007AFF',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.28,
     shadowRadius: 5,
-    elevation: 2,
+    elevation: 3,
   },
 
   /* Header Title & Count */
@@ -363,17 +384,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
-    marginTop: 4,
+    marginTop: 6,
     marginBottom: 12,
   },
   largeTitle: {
-    fontSize: 32,
-    fontWeight: '700',
+    fontSize: 34,
+    fontWeight: '800',
     letterSpacing: -0.6,
     color: '#1C1C1E',
   },
   totalBadge: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '500',
     color: '#636366',
   },
@@ -382,10 +403,10 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E4E4E9',
+    backgroundColor: '#E5E5EA',
     borderRadius: 12,
     paddingHorizontal: 12,
-    height: 40,
+    height: 42,
     gap: 8,
     marginBottom: 12,
   },
@@ -404,155 +425,164 @@ const styles = StyleSheet.create({
   },
   filterTab: {
     flex: 1,
-    height: 38,
+    height: 40,
     borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    backgroundColor: '#EAEAEE',
+    gap: 6,
+  },
+  filterTabInactive: {
+    backgroundColor: '#E5E5EA',
   },
   filterTabAllActive: {
     backgroundColor: '#007AFF',
     shadowColor: '#007AFF',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.22,
     shadowRadius: 4,
+    elevation: 2,
   },
   filterTabPending: {
-    backgroundColor: '#FDECEB',
+    backgroundColor: '#FDE8E8',
   },
   filterTabPendingActive: {
     borderWidth: 1.5,
-    borderColor: '#D93025',
+    borderColor: '#DC2626',
   },
   filterTabPaid: {
-    backgroundColor: '#EAF7ED',
+    backgroundColor: '#DEF7EC',
   },
   filterTabPaidActive: {
     borderWidth: 1.5,
-    borderColor: '#188038',
+    borderColor: '#16A34A',
   },
   filterTabText: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '500',
   },
-  filterTabTextActive: {
+  filterTabTextActiveWhite: {
     color: '#FFFFFF',
+    fontWeight: '600',
   },
   filterTabTextMuted: {
     color: '#636366',
   },
   filterTabTextBold: {
-    fontWeight: '600',
+    fontWeight: '700',
   },
-  tabCount: {
-    fontSize: 11.5,
-    fontWeight: '400',
-    opacity: 0.9,
+  filterCountNumber: {
+    fontSize: 12.5,
+    fontWeight: '500',
   },
   pendingColorText: {
-    color: '#D93025',
+    color: '#DC2626',
   },
   paidColorText: {
-    color: '#188038',
+    color: '#16A34A',
   },
   pendingDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#D93025',
+    backgroundColor: '#DC2626',
   },
   paidDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#188038',
+    backgroundColor: '#16A34A',
   },
 
-  /* Members Grouped List */
+  /* Members Grouped List Card */
   listScrollContent: {
     paddingBottom: 96,
   },
   membersGroupedCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    borderRadius: 24,
     overflow: 'hidden',
-    shadowColor: '#94A3B8',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
     elevation: 2,
-    borderWidth: 1,
-    borderColor: 'rgba(241, 245, 249, 0.9)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(0, 0, 0, 0.05)',
   },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   rowDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: '#F1F5F9',
-    marginLeft: 68,
+    backgroundColor: '#E5E5EA',
+    marginLeft: 74,
   },
   avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#D2E9FF',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#D6E9FF',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 14,
   },
   avatarText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#007AFF',
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0066FF',
   },
   memberInfo: {
     flex: 1,
     paddingRight: 8,
   },
   memberName: {
-    fontSize: 14.5,
-    fontWeight: '500',
-    letterSpacing: -0.2,
-    color: '#0F172A',
-    marginBottom: 2,
-  },
-  memberSub: {
-    fontSize: 12,
-    fontWeight: '400',
-    color: '#64748B',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: '#1C1C1E',
   },
   memberRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  dueBadge: {
-    backgroundColor: '#FDECEB',
+  pendingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FDE8E8',
     paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
   },
-  dueBadgeText: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: '#D93025',
+  pendingBadgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#DC2626',
+  },
+  dueAmountText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1C1C1E',
+    letterSpacing: -0.3,
   },
   paidBadge: {
-    backgroundColor: '#EAF7ED',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DEF7EC',
     paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
   },
   paidBadgeText: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    color: '#188038',
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#16A34A',
   },
 
   /* Empty state */
