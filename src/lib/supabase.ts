@@ -1,4 +1,4 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { Member, PaymentTransaction, GymSettings } from '../types';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
@@ -13,25 +13,36 @@ export const isSupabaseConfigured = (): boolean => {
   );
 };
 
-export const supabase: SupabaseClient | null = isSupabaseConfigured()
-  ? createClient(supabaseUrl, supabaseAnonKey, {
+let _client: SupabaseClient | null = null;
+
+/**
+ * Lazy load Supabase client only when needed so initial bundle remains lightning fast
+ */
+export async function getSupabase(): Promise<SupabaseClient | null> {
+  if (!isSupabaseConfigured()) return null;
+  if (!_client) {
+    const { createClient } = await import('@supabase/supabase-js');
+    _client = createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: true,
       },
-    })
-  : null;
+    });
+  }
+  return _client;
+}
 
 /**
  * 1-Tap Google OAuth Sign In
  */
 export async function signInWithGoogle() {
-  if (!supabase) {
+  const client = await getSupabase();
+  if (!client) {
     throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env file.');
   }
 
-  const { data, error } = await supabase.auth.signInWithOAuth({
+  const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',
     options: {
       redirectTo: window.location.origin,
@@ -49,8 +60,9 @@ export async function signInWithGoogle() {
  * Sign Out
  */
 export async function signOutSupabase() {
-  if (!supabase) return;
-  await supabase.auth.signOut();
+  const client = await getSupabase();
+  if (!client) return;
+  await client.auth.signOut();
 }
 
 /**
@@ -62,13 +74,14 @@ export async function syncDataToCloud(
   payments: PaymentTransaction[],
   settings: GymSettings
 ): Promise<{ success: boolean; error?: string }> {
-  if (!supabase) {
+  const client = await getSupabase();
+  if (!client) {
     return { success: false, error: 'Supabase is not configured' };
   }
 
   try {
     // 1. Sync Settings
-    await supabase.from('gym_settings').upsert({
+    await client.from('gym_settings').upsert({
       user_id: userId,
       gym_name: settings.gymName,
       location: settings.location,
@@ -105,7 +118,7 @@ export async function syncDataToCloud(
         updated_at: new Date().toISOString(),
       }));
 
-      await supabase.from('members').upsert(formattedMembers);
+      await client.from('members').upsert(formattedMembers);
     }
 
     // 3. Sync Payments
@@ -128,7 +141,7 @@ export async function syncDataToCloud(
         created_at: new Date().toISOString(),
       }));
 
-      await supabase.from('payments').upsert(formattedPayments);
+      await client.from('payments').upsert(formattedPayments);
     }
 
     return { success: true };
@@ -146,13 +159,14 @@ export async function fetchCloudData(userId: string): Promise<{
   payments?: PaymentTransaction[];
   settings?: Partial<GymSettings>;
 } | null> {
-  if (!supabase) return null;
+  const client = await getSupabase();
+  if (!client) return null;
 
   try {
     const [membersRes, paymentsRes, settingsRes] = await Promise.all([
-      supabase.from('members').select('*').eq('user_id', userId),
-      supabase.from('payments').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
-      supabase.from('gym_settings').select('*').eq('user_id', userId).maybeSingle(),
+      client.from('members').select('*').eq('user_id', userId),
+      client.from('payments').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
+      client.from('gym_settings').select('*').eq('user_id', userId).maybeSingle(),
     ]);
 
     const result: {

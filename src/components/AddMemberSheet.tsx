@@ -99,7 +99,7 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:ring-blue-500"
-              placeholder="e.g. Rahul Sharma"
+              placeholder="Enter name"
             />
           </div>
 
@@ -117,13 +117,13 @@ export const AddMemberSheet: React.FC<AddMemberSheetProps> = ({ isOpen, onClose 
               className={`w-full px-3.5 py-2.5 rounded-2xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 ${
                 phoneError ? 'ring-1.5 ring-rose-500 bg-rose-50/30' : 'focus:ring-blue-500'
               }`}
-              placeholder="e.g. 98260 12345 (10 digits starting with 6-9)"
+              placeholder="Enter number"
             />
             {phoneError ? (
               <p className="text-xs text-rose-500 font-medium mt-1">{phoneError}</p>
             ) : (
               <p className="text-[11px] text-slate-400 mt-1">
-                Leave blank if no phone, or 10 digits starting with 6, 7, 8, or 9.
+                {/* Leave blank if no phone, or 10 digits starting with 6, 7, 8, or 9. */}
               </p>
             )}
           </div>

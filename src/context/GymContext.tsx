@@ -9,8 +9,8 @@ import {
 } from '../types';
 import { formatDate, formatTime, cleanPhoneNumber, getWhatsAppPhone, formatRupees } from '../utils/format';
 import {
-  supabase,
   isSupabaseConfigured,
+  getSupabase,
   syncDataToCloud,
   fetchCloudData,
   signOutSupabase,
@@ -491,21 +491,54 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentUser, setCurrentUser] = useState<any>(null);
 
-  // Supabase Auth and Cloud Sync Initialization
+  // Supabase Auth and Cloud Sync Initialization (Non-blocking, on-demand)
   useEffect(() => {
-    if (!isSupabaseConfigured() || !supabase) return;
+    if (!isSupabaseConfigured()) return;
 
-    // Check existing Supabase session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setCurrentUser(session.user);
-        setIsAuthenticated(true);
-        try {
-          localStorage.setItem('royal_gym_auth', 'true');
-        } catch {}
+    let isMounted = true;
+    let authSub: { unsubscribe: () => void } | null = null;
 
-        // Fetch cloud data if available
-        fetchCloudData(session.user.id).then((cloudData) => {
+    getSupabase().then((client) => {
+      if (!client || !isMounted) return;
+
+      // Check existing Supabase session
+      client.auth.getSession().then(({ data: { session } }) => {
+        if (!isMounted) return;
+        if (session?.user) {
+          setCurrentUser(session.user);
+          setIsAuthenticated(true);
+          try {
+            localStorage.setItem('royal_gym_auth', 'true');
+          } catch {}
+
+          // Fetch cloud data if available
+          fetchCloudData(session.user.id).then((cloudData) => {
+            if (!isMounted) return;
+            if (cloudData?.members && cloudData.members.length > 0) {
+              setMembers(cloudData.members);
+            }
+            if (cloudData?.payments && cloudData.payments.length > 0) {
+              setPayments(cloudData.payments);
+            }
+            if (cloudData?.settings) {
+              setSettings((prev) => ({ ...prev, ...cloudData.settings }));
+            }
+          });
+        }
+      });
+
+      // Listen to real-time auth changes
+      const { data: { subscription } } = client.auth.onAuthStateChange(async (event, session) => {
+        if (!isMounted) return;
+        if (session?.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+          setCurrentUser(session.user);
+          setIsAuthenticated(true);
+          try {
+            localStorage.setItem('royal_gym_auth', 'true');
+          } catch {}
+
+          const cloudData = await fetchCloudData(session.user.id);
+          if (!isMounted) return;
           if (cloudData?.members && cloudData.members.length > 0) {
             setMembers(cloudData.members);
           }
@@ -515,43 +548,21 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (cloudData?.settings) {
             setSettings((prev) => ({ ...prev, ...cloudData.settings }));
           }
-        });
-      }
-    });
+        } else if (event === 'SIGNED_OUT') {
+          setCurrentUser(null);
+          setIsAuthenticated(false);
+          try {
+            localStorage.removeItem('royal_gym_auth');
+          } catch {}
+        }
+      });
 
-    // Listen to real-time auth changes (e.g. after Google OAuth redirect)
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (session?.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
-        setCurrentUser(session.user);
-        setIsAuthenticated(true);
-        try {
-          localStorage.setItem('royal_gym_auth', 'true');
-        } catch {}
-
-        // Auto-fetch cloud data
-        const cloudData = await fetchCloudData(session.user.id);
-        if (cloudData?.members && cloudData.members.length > 0) {
-          setMembers(cloudData.members);
-        }
-        if (cloudData?.payments && cloudData.payments.length > 0) {
-          setPayments(cloudData.payments);
-        }
-        if (cloudData?.settings) {
-          setSettings((prev) => ({ ...prev, ...cloudData.settings }));
-        }
-      } else if (event === 'SIGNED_OUT') {
-        setCurrentUser(null);
-        setIsAuthenticated(false);
-        try {
-          localStorage.removeItem('royal_gym_auth');
-        } catch {}
-      }
+      authSub = subscription;
     });
 
     return () => {
-      subscription.unsubscribe();
+      isMounted = false;
+      authSub?.unsubscribe();
     };
   }, []);
 

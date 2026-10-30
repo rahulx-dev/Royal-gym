@@ -493,7 +493,7 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
               <div>
                 <div className="flex justify-between items-center mb-1">
                   <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Phone Number (Optional)
+                    Phone Number 
                   </label>
                   <span className="text-[11px] text-slate-400">Optional</span>
                 </div>
@@ -507,13 +507,13 @@ export const MemberInspectionView: React.FC<MemberInspectionViewProps> = ({
                   className={`w-full px-3.5 py-2.5 rounded-xl bg-slate-100/90 text-sm font-normal text-slate-900 focus:outline-none focus:ring-1.5 focus:bg-white ${
                     editPhoneError ? 'ring-1.5 ring-rose-500 bg-rose-50/30' : 'focus:ring-blue-500'
                   }`}
-                  placeholder="e.g. 98260 12345 (10 digits starting with 6-9)"
+                  placeholder="Enter number"
                 />
                 {editPhoneError ? (
                   <p className="text-xs text-rose-500 font-medium mt-1">{editPhoneError}</p>
                 ) : (
                   <p className="text-[11px] text-slate-400 mt-1">
-                    Leave blank if no phone, or 10 digits starting with 6, 7, 8, or 9.
+                    {/* Leave blank if no phone, or 10 digits starting with 6, 7, 8, or 9. */}
                   </p>
                 )}
               </div>

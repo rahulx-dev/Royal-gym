@@ -1,8 +1,10 @@
 import React, { useState, useMemo } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useGym } from '../context/GymContext';
 import { playTaptic } from '../utils/haptics';
 import { formatRupees, cleanPhoneNumber } from '../utils/format';
 import { PlusIcon, SearchIcon, ChevronRightIcon, CloseIcon } from './Icons';
+import { NumberTicker } from './animated/NumberTicker';
 
 interface MembersViewProps {
   onOpenAdd: () => void;
@@ -11,6 +13,7 @@ interface MembersViewProps {
 
 export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMemberDetail }) => {
   const { members, setActiveTab } = useGym();
+  const shouldReduceMotion = useReducedMotion();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'PENDING' | 'PAID'>('ALL');
 
@@ -21,7 +24,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
 
     return members.filter((m) => {
       const matchName = m.fullName.toLowerCase().includes(q) || m.initials.toLowerCase().includes(q);
-      const matchPhone = cleanQ ? cleanPhoneNumber(m.phone).includes(cleanQ) : false;
+      const matchPhone = cleanQ && m.phone ? cleanPhoneNumber(m.phone).includes(cleanQ) : false;
 
       if (q && !matchName && !matchPhone) return false;
 
@@ -63,26 +66,28 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
           Overview
         </button>
 
-        <button
+        <motion.button
+          whileHover={shouldReduceMotion ? undefined : { scale: 1.08 }}
+          whileTap={shouldReduceMotion ? undefined : { scale: 0.92 }}
           onClick={() => {
             playTaptic('medium');
             onOpenAdd();
           }}
           aria-label="Add New Member"
-          className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-xs btn-primary-interactive cursor-pointer"
+          className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-xs cursor-pointer"
           type="button"
         >
           <PlusIcon size={18} strokeWidth={2.2} />
-        </button>
+        </motion.button>
       </header>
 
       {/* Header Title Section */}
       <section className="flex items-baseline justify-between mt-1 mb-3">
-        <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-slate-900">
+        <h1 className="text-[28px] sm:text-[32px] font-extrabold tracking-tight text-slate-900">
           Members
         </h1>
-        <span className="text-xs sm:text-sm font-medium text-slate-400">
-          {members.length} Total
+        <span className="text-xs sm:text-sm font-semibold text-slate-400">
+          <NumberTicker value={members.length} duration={600} /> Total
         </span>
       </section>
 
@@ -115,7 +120,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
         </div>
       </section>
 
-      {/* iOS Segmented Control (Smooth Sliding Pill Tabs) */}
+      {/* iOS Segmented Control */}
       <section className="mb-4">
         <div className="relative grid grid-cols-3 bg-slate-100/90 p-1 rounded-xl">
           {filterTabs.map((tab) => {
@@ -149,7 +154,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="mt-2 text-xs text-blue-600 font-semibold hover:underline"
+                className="mt-2 text-xs text-blue-600 font-semibold hover:underline cursor-pointer"
               >
                 Clear Search
               </button>
@@ -159,19 +164,26 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
           filteredMembers.map((member, idx) => {
             const hasDue = member.dueAmount > 0;
             return (
-              <div
+              <motion.div
                 key={member.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.25,
+                  delay: shouldReduceMotion ? 0 : Math.min(idx * 0.04, 0.24),
+                  ease: [0.23, 1, 0.32, 1],
+                }}
+                whileHover={shouldReduceMotion ? undefined : { scale: 1.01 }}
+                whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
                 onClick={() => {
                   playTaptic('light');
                   onOpenMemberDetail(member.id);
                 }}
-                className={`bg-white rounded-2xl p-3.5 sm:p-4 flex items-center justify-between card-shadow border border-slate-100/90 tap-bounce cursor-pointer transition-all hover:border-slate-200 ${
-                  idx < 6 ? `stagger-${Math.min(idx + 1, 5)}` : ''
-                }`}
+                className="bg-white rounded-2xl p-3.5 sm:p-4 flex items-center justify-between card-shadow border border-slate-100/90 cursor-pointer transition-all hover:border-slate-200"
               >
                 {/* Left: Avatar + Full Name + Plan */}
                 <div className="flex items-center space-x-3.5 min-w-0 pr-2">
-                  <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-semibold text-sm shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-sm shrink-0 border border-blue-100/60 shadow-xs">
                     {member.initials}
                   </div>
                   <div className="min-w-0">
@@ -199,7 +211,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onOpenAdd, onOpenMembe
                   )}
                   <ChevronRightIcon size={16} strokeWidth={2} className="text-slate-300" />
                 </div>
-              </div>
+              </motion.div>
             );
           })
         )}
