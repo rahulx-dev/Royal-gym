@@ -3,14 +3,17 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   ActivityIndicator,
   Alert,
+  TextInput,
+  Platform,
+  KeyboardAvoidingView,
+  ScrollView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Shield, ArrowRight, Cloud, Lock, Delete } from 'lucide-react-native';
+import { Shield, Lock, Delete, Dumbbell, MapPin, KeyRound, Check } from 'lucide-react-native';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from '../components/animated/ScalePressable';
 import { useGym } from '../context/GymContext';
@@ -42,11 +45,16 @@ const KEYPAD_ROWS = [
 
 export default function Index() {
   const router = useRouter();
-  const { settings } = useGym();
-  const [screenMode, setScreenMode] = useState<'checking' | 'welcome' | 'passcode'>('checking');
+  const { settings, updateSettings } = useGym();
+  const [screenMode, setScreenMode] = useState<'checking' | 'setup' | 'passcode'>('checking');
   const [isActivating, setIsActivating] = useState(false);
   const [enteredPin, setEnteredPin] = useState('');
   const [hasError, setHasError] = useState(false);
+
+  // Setup form states for initial launch
+  const [setupGymName, setSetupGymName] = useState(settings.gymName || 'Royal Gym');
+  const [setupLocation, setSetupLocation] = useState(settings.location || 'Chandankiyari bokaro jharkhand');
+  const [setupPasscode, setSetupPasscode] = useState(settings.ownerPasscode || '1234');
 
   useEffect(() => {
     let isMounted = true;
@@ -64,11 +72,11 @@ export default function Index() {
           return;
         }
         if (isMounted) {
-          setScreenMode('welcome');
+          setScreenMode('setup');
         }
       } catch {
         if (isMounted) {
-          setScreenMode('welcome');
+          setScreenMode('setup');
         }
       }
     })();
@@ -77,20 +85,36 @@ export default function Index() {
     };
   }, [router, settings.isPasscodeEnabled]);
 
-  const handleActivate = async (mode: 'google' | 'skip') => {
+  const handleCompleteSetup = async () => {
+    const cleanName = setupGymName.trim();
+    const cleanLocation = setupLocation.trim();
+    const cleanPin = setupPasscode.trim().replace(/[^0-9]/g, '');
+
+    if (!cleanName) {
+      Alert.alert('Required Field', 'Please enter your Gym Name.');
+      return;
+    }
+    if (cleanPin.length !== 4) {
+      Alert.alert('Invalid PIN', 'Please enter a 4-digit numeric Owner PIN.');
+      return;
+    }
+
     playTaptic('selection');
     setIsActivating(true);
 
     try {
-      if (mode === 'google') {
-        // Simulate quick 1-tap Google Drive / Cloud authorization
-        await new Promise((res) => setTimeout(res, 600));
-      }
+      updateSettings({
+        gymName: cleanName,
+        location: cleanLocation || 'Chandankiyari bokaro jharkhand',
+        ownerPasscode: cleanPin,
+        isPasscodeEnabled: true,
+      });
+
       await AsyncStorage.setItem(ACTIVATION_STORAGE_KEY, 'true');
       playTaptic('success');
       router.replace('/(tabs)');
     } catch {
-      Alert.alert('Activation Error', 'Could not complete device activation. Please try again.');
+      Alert.alert('Setup Error', 'Could not save initial gym configuration. Please try again.');
     } finally {
       setIsActivating(false);
     }
@@ -220,70 +244,117 @@ export default function Index() {
     );
   }
 
+  // Initial Onboarding Setup Screen (No fake bypass)
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        {/* Top Spacer / App Icon */}
-        <View style={styles.iconContainer}>
-          <View style={styles.appIconBox}>
-            <Text style={styles.appIconText}>
-              {settings.gymName
-                .split(' ')
-                .map((w) => w[0])
-                .join('')
-                .slice(0, 2)
-                .toUpperCase() || 'RG'}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContainer}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Top Logo */}
+          <View style={styles.iconContainer}>
+            <View style={styles.appIconBox}>
+              <Dumbbell size={40} color="#FFFFFF" strokeWidth={2.2} />
+            </View>
+          </View>
+
+          {/* Title & Subtitle */}
+          <View style={styles.textContainer}>
+            <Text style={styles.titleText}>Setup {setupGymName}</Text>
+            <Text style={styles.subtitleText}>
+              Set up your gym profile and owner security PIN for this phone.
             </Text>
           </View>
-        </View>
 
-        {/* Title & Subtitle */}
-        <View style={styles.textContainer}>
-          <Text style={styles.titleText}>Welcome to {settings.gymName}</Text>
-          <Text style={styles.subtitleText}>
-            Your member fees and records stay safe on this phone. Connect Google once to keep a backup.
-          </Text>
-        </View>
+          {/* Setup Form Card */}
+          <View style={styles.setupCard}>
+            {/* Gym Name Input */}
+            <View style={styles.fieldGroup}>
+              <View style={styles.fieldLabelRow}>
+                <Dumbbell size={14} color="#007AFF" strokeWidth={2.2} />
+                <Text style={styles.fieldLabel}>GYM NAME</Text>
+              </View>
+              <TextInput
+                style={styles.inputField}
+                value={setupGymName}
+                onChangeText={setSetupGymName}
+                placeholder="e.g. Royal Gym"
+                placeholderTextColor="#94A3B8"
+              />
+            </View>
 
-        {/* Google Connect Card */}
-        <View style={styles.connectCard}>
-          <ScalePressable
-            style={styles.googleBtn}
-            onPress={() => handleActivate('google')}
-            disabled={isActivating}
-            haptic="medium"
-          >
-            {isActivating ? (
-              <ActivityIndicator size="small" color="#007AFF" />
-            ) : (
-              <>
-                <View style={styles.cloudIconCircle}>
-                  <Cloud size={18} color="#007AFF" strokeWidth={2.4} />
-                </View>
-                <Text style={styles.googleBtnText}>Connect Google for Backup</Text>
-              </>
-            )}
-          </ScalePressable>
-          <Text style={styles.optionalNote}>Optional — takes 10 seconds, only once.</Text>
-        </View>
+            {/* Gym Location Input */}
+            <View style={styles.fieldGroup}>
+              <View style={styles.fieldLabelRow}>
+                <MapPin size={14} color="#007AFF" strokeWidth={2.2} />
+                <Text style={styles.fieldLabel}>LOCATION</Text>
+              </View>
+              <TextInput
+                style={styles.inputField}
+                value={setupLocation}
+                onChangeText={setSetupLocation}
+                placeholder="e.g. Chandankiyari bokaro jharkhand"
+                placeholderTextColor="#94A3B8"
+              />
+            </View>
 
-        {/* Skip Action */}
-        <TouchableOpacity
-          style={styles.skipBtn}
-          onPress={() => handleActivate('skip')}
-          disabled={isActivating}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.skipBtnText}>Skip for now</Text>
-          <ArrowRight size={16} color="#007AFF" strokeWidth={2.4} />
-        </TouchableOpacity>
+            {/* 4-Digit Owner Passcode */}
+            <View style={styles.fieldGroup}>
+              <View style={styles.fieldLabelRow}>
+                <KeyRound size={14} color="#007AFF" strokeWidth={2.2} />
+                <Text style={styles.fieldLabel}>4-DIGIT OWNER PIN</Text>
+              </View>
+              <TextInput
+                style={[
+                  styles.inputField,
+                  {
+                    fontSize: 20,
+                    fontWeight: '700',
+                    letterSpacing: 6,
+                    textAlign: 'center',
+                  },
+                ]}
+                value={setupPasscode}
+                onChangeText={(t) => setSetupPasscode(t.replace(/[^0-9]/g, '').slice(0, 4))}
+                placeholder="1234"
+                placeholderTextColor="#94A3B8"
+                keyboardType="number-pad"
+                maxLength={4}
+                secureTextEntry
+              />
+              <Text style={styles.pinHint}>Protects your payment records & ledger access</Text>
+            </View>
 
-        {/* Bottom Reassurance */}
-        <View style={styles.footerRow}>
-          <Shield size={15} color="#8E8E93" strokeWidth={2.2} />
-          <Text style={styles.footerText}>Your data works offline. Backup is only a copy.</Text>
-        </View>
-      </View>
+            {/* Activate Action Button */}
+            <ScalePressable
+              style={styles.activateBtn}
+              onPress={handleCompleteSetup}
+              disabled={isActivating}
+              haptic="success"
+            >
+              {isActivating ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <Check size={18} color="#FFFFFF" strokeWidth={2.5} />
+                  <Text style={styles.activateBtnText}>Activate &amp; Open Gym</Text>
+                </>
+              )}
+            </ScalePressable>
+          </View>
+
+          {/* Bottom Reassurance */}
+          <View style={styles.footerRow}>
+            <Shield size={14} color="#8E8E93" strokeWidth={2.2} />
+            <Text style={styles.footerText}>Offline First • Data stays strictly on this device</Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -299,63 +370,57 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  container: {
-    flex: 1,
-    paddingHorizontal: 24,
+  scrollContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 20,
+    paddingVertical: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 28,
+    marginBottom: 20,
   },
   appIconBox: {
-    width: 96,
-    height: 96,
-    borderRadius: 28,
+    width: 84,
+    height: 84,
+    borderRadius: 24,
     backgroundColor: '#007AFF',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 8 },
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.28,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  appIconText: {
-    color: '#FFFFFF',
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -0.5,
+    shadowRadius: 14,
+    elevation: 6,
   },
   textContainer: {
     alignItems: 'center',
-    marginBottom: 36,
+    marginBottom: 26,
     paddingHorizontal: 16,
   },
   titleText: {
-    fontSize: 27,
+    fontSize: 26,
     fontWeight: '700',
     color: '#1C1C1E',
     textAlign: 'center',
     letterSpacing: -0.4,
-    marginBottom: 12,
+    marginBottom: 8,
   },
   subtitleText: {
-    fontSize: 15,
+    fontSize: 14.5,
     color: '#6B7280',
     textAlign: 'center',
-    lineHeight: 22,
+    lineHeight: 20,
     maxWidth: 320,
   },
-  connectCard: {
+  setupCard: {
     width: '100%',
-    maxWidth: 340,
+    maxWidth: 360,
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    borderRadius: 22,
     padding: 20,
-    alignItems: 'center',
     borderWidth: 1,
     borderColor: 'rgba(0, 0, 0, 0.05)',
     shadowColor: '#000000',
@@ -363,51 +428,59 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04,
     shadowRadius: 12,
     elevation: 2,
-    marginBottom: 20,
+    marginBottom: 24,
   },
-  googleBtn: {
+  fieldGroup: {
+    marginBottom: 16,
+  },
+  fieldLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: '#64748B',
+  },
+  inputField: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 15,
+    color: '#0F172A',
+  },
+  pinHint: {
+    fontSize: 11.5,
+    color: '#94A3B8',
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  activateBtn: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    backgroundColor: '#F2F2F7',
+    gap: 8,
+    backgroundColor: '#007AFF',
     paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-  },
-  cloudIconCircle: {
-    width: 28,
-    height: 28,
     borderRadius: 14,
-    backgroundColor: '#E5F1FF',
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginTop: 8,
+    shadowColor: '#007AFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    elevation: 3,
   },
-  googleBtnText: {
-    color: '#007AFF',
+  activateBtnText: {
+    color: '#FFFFFF',
     fontSize: 15.5,
-    fontWeight: '600',
-  },
-  optionalNote: {
-    fontSize: 12,
-    color: '#8E8E93',
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  skipBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    marginBottom: 40,
-  },
-  skipBtnText: {
-    color: '#007AFF',
-    fontSize: 15.5,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   footerRow: {
     flexDirection: 'row',
@@ -416,7 +489,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   footerText: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: '#8E8E93',
   },
 

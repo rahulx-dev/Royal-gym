@@ -33,6 +33,7 @@ interface MemberDetailModalProps {
   onOpenReminder: (member: Member) => void;
   onDeleteMember: (memberId: string, purgePayments?: boolean) => void;
   onWaiveFee?: (memberId: string) => void;
+  onToggleAbsent?: (memberId: string) => void;
 }
 
 export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
@@ -43,6 +44,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onOpenReminder,
   onDeleteMember,
   onWaiveFee,
+  onToggleAbsent,
 }) => {
   if (!member) return null;
 
@@ -274,6 +276,30 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 >
                   <Moon size={18} color="#007AFF" strokeWidth={2.2} />
                   <Text style={styles.secondaryWaiveText}>Waive Month Fee (Absent)</Text>
+                </ScalePressable>
+              )}
+
+              {onToggleAbsent && (
+                <ScalePressable
+                  style={[
+                    styles.secondaryWaiveBtn,
+                    member.isAbsent && { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' },
+                  ]}
+                  onPress={() => {
+                    playTaptic('selection');
+                    onToggleAbsent(member.id);
+                  }}
+                  haptic="selection"
+                >
+                  <Moon size={18} color={member.isAbsent ? '#16A34A' : '#64748B'} strokeWidth={2.2} />
+                  <Text
+                    style={[
+                      styles.secondaryWaiveText,
+                      member.isAbsent && { color: '#16A34A' },
+                    ]}
+                  >
+                    {member.isAbsent ? 'Resume Active Billing (Present)' : 'Mark Absent (Pause Fees)'}
+                  </Text>
                 </ScalePressable>
               )}
             </View>

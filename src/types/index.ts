@@ -38,6 +38,7 @@ export interface Member {
   discount?: number;
   advanceCredit?: number;
   isArchived?: boolean;
+  isAbsent?: boolean;
   history: MemberHistoryItem[];
 }
 

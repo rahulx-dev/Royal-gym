@@ -26,7 +26,7 @@ import {
   X,
   Share2,
 } from 'lucide-react-native';
-import { useGym } from '../../context/GymContext';
+import { useGym, parsePaymentDate } from '../../context/GymContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
@@ -71,30 +71,14 @@ export default function PaymentsScreen() {
 
   const isCurrentMonth = selectedMonthOffset === 0;
 
-  // Filter payments for target month
+  // Filter payments for target month using canonical dates
   const monthPayments = useMemo(() => {
     const targetMonth = targetDate.getMonth();
     const targetYear = targetDate.getFullYear();
-    const targetMonthShort = targetDate.toLocaleString('en-US', { month: 'short' }).toLowerCase();
 
     return payments.filter((p) => {
-      if (p.createdAt) {
-        const d = new Date(p.createdAt);
-        return d.getMonth() === targetMonth && d.getFullYear() === targetYear;
-      }
-      if (
-        p.dateStr === 'Today' ||
-        p.dateStr === 'Yesterday' ||
-        p.dateGroup === 'TODAY' ||
-        p.dateGroup === 'YESTERDAY'
-      ) {
-        const now = new Date();
-        return now.getMonth() === targetMonth && now.getFullYear() === targetYear;
-      }
-      if (p.dateStr && p.dateStr.toLowerCase().includes(targetMonthShort)) {
-        return true;
-      }
-      return false;
+      const d = parsePaymentDate(p);
+      return d.getMonth() === targetMonth && d.getFullYear() === targetYear;
     });
   }, [payments, targetDate]);
 

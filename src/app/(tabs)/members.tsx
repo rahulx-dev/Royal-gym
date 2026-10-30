@@ -35,6 +35,7 @@ export default function MembersScreen() {
     addMember,
     deleteMember,
     waiveMemberFee,
+    toggleMemberAbsent,
   } = useGym();
 
   const { filter } = useLocalSearchParams<{ filter?: string }>();
@@ -287,7 +288,7 @@ export default function MembersScreen() {
 
       {/* Modals */}
       <MemberDetailModal
-        member={selectedMember}
+        member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
         visible={isDetailOpen}
         onClose={() => {
           setIsDetailOpen(false);
@@ -306,6 +307,9 @@ export default function MembersScreen() {
         }}
         onWaiveFee={(id) => {
           waiveMemberFee(id);
+        }}
+        onToggleAbsent={(id) => {
+          toggleMemberAbsent(id);
         }}
       />
 

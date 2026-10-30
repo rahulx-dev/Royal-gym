@@ -792,19 +792,40 @@ const INITIAL_SETTINGS: GymSettings = {
 export const computeMemberDueStatus = (
   member: Member,
   settings: GymSettings
-): { dueStatusText: string; status: 'PAID' | 'PENDING' | 'PARTIAL' } => {
+): { dueStatusText: string; status: 'PAID' | 'PENDING' | 'PARTIAL'; dueAmount: number } => {
   if (member.isArchived) {
-    return { dueStatusText: 'Archived Member', status: 'PAID' };
+    return { dueStatusText: 'Archived Member', status: 'PAID', dueAmount: 0 };
   }
+
+  // Absent Month Policy
+  if (settings.absentMonthPolicy && member.isAbsent) {
+    return { dueStatusText: 'Absent (Fee Paused by Policy)', status: 'PAID', dueAmount: 0 };
+  }
+
   if (member.dueAmount === 0) {
     return {
-      dueStatusText: (member.advanceCredit || 0) > 0 ? `Advance: ₹${member.advanceCredit}` : 'Fees Cleared',
+      dueStatusText:
+        (member.advanceCredit || 0) > 0 ? `Advance: ₹${member.advanceCredit}` : 'Fees Cleared',
       status: 'PAID',
+      dueAmount: 0,
     };
   }
 
-  const match = settings.dueDatePolicy.match(/\d+/);
-  const dueDay = match ? parseInt(match[0], 10) : 1;
+  let dueDay = 1;
+  const policyLower = (settings.dueDatePolicy || '').toLowerCase();
+  if (policyLower.includes('joining')) {
+    const parsedJoined = new Date(member.joinedDate);
+    if (!isNaN(parsedJoined.getDate())) {
+      dueDay = parsedJoined.getDate();
+    } else {
+      const matchJoined = member.joinedDate.match(/\b(\d{1,2})\b/);
+      dueDay = matchJoined ? parseInt(matchJoined[1], 10) : 1;
+    }
+  } else {
+    const match = settings.dueDatePolicy.match(/\d+/);
+    dueDay = match ? parseInt(match[0], 10) : 1;
+  }
+
   const todayDay = new Date().getDate();
 
   if (todayDay > dueDay) {
@@ -812,19 +833,66 @@ export const computeMemberDueStatus = (
     return {
       dueStatusText: `Overdue by ${daysOverdue} day${daysOverdue > 1 ? 's' : ''}`,
       status: 'PENDING',
+      dueAmount: member.dueAmount,
     };
   } else if (todayDay === dueDay) {
     return {
       dueStatusText: 'Due today',
       status: 'PENDING',
+      dueAmount: member.dueAmount,
     };
   } else {
     const daysLeft = dueDay - todayDay;
     return {
       dueStatusText: `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
       status: 'PENDING',
+      dueAmount: member.dueAmount,
     };
   }
+};
+
+export const parsePaymentDate = (p: PaymentTransaction): Date => {
+  if (p.createdAt) {
+    const d = new Date(p.createdAt);
+    if (!isNaN(d.getTime())) return d;
+  }
+  if (p.dateStr) {
+    const parsed = new Date(p.dateStr);
+    if (!isNaN(parsed.getTime())) return parsed;
+    const monthMap: Record<string, number> = {
+      jan: 0,
+      feb: 1,
+      mar: 2,
+      apr: 3,
+      may: 4,
+      jun: 5,
+      jul: 6,
+      aug: 7,
+      sep: 8,
+      oct: 9,
+      nov: 10,
+      dec: 11,
+    };
+    const lower = p.dateStr.toLowerCase();
+    for (const [mName, mIdx] of Object.entries(monthMap)) {
+      if (lower.includes(mName)) {
+        const yMatch = lower.match(/\b(20\d\d)\b/);
+        const y = yMatch ? parseInt(yMatch[1], 10) : 2024;
+        const dMatch = lower.match(/\b(\d{1,2})\b/);
+        const d = dMatch ? parseInt(dMatch[1], 10) : 1;
+        return new Date(y, mIdx, d);
+      }
+    }
+  }
+  if (p.dateStr === 'Today' || p.dateGroup === 'TODAY') {
+    return new Date();
+  }
+  if (p.dateStr === 'Yesterday' || p.dateGroup === 'YESTERDAY') {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return d;
+  }
+  return new Date(2024, 7, 1);
 };
 
 interface GymContextType {
@@ -856,6 +924,7 @@ interface GymContextType {
   undoDeleteMember: () => boolean;
   hasDeletedMemberToUndo: boolean;
   waiveMemberFee: (memberId: string, reason?: string) => boolean;
+  toggleMemberAbsent: (memberId: string) => boolean;
   exportBackup: () => Promise<GymBackupData>;
   restoreBackup: (backup: GymBackupData) => Promise<boolean>;
   updateSettings: (newSettings: Partial<GymSettings>) => void;
@@ -990,9 +1059,21 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)).catch(() => {});
   }, [settings, isHydrated]);
 
+  // Synchronized Members with Due Policy and Absent Month Status
+  const computedMembers = useMemo(() => {
+    return members.map((m) => {
+      const computed = computeMemberDueStatus(m, settings);
+      return {
+        ...m,
+        dueStatusText: computed.dueStatusText,
+        status: computed.status,
+      };
+    });
+  }, [members, settings]);
+
   // Derived Dynamic Financial & Member Stats
   const stats: FinancialStats = useMemo(() => {
-    const activeMembers = members.filter((m) => !m.isArchived);
+    const activeMembers = computedMembers.filter((m) => !m.isArchived);
     const totalCollected = payments.reduce((acc, curr) => acc + curr.amount, 0);
     const totalPending = activeMembers.reduce((acc, curr) => acc + curr.dueAmount, 0);
     const totalRevenueTarget = totalCollected + totalPending;
@@ -1012,15 +1093,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const thisMonthTotal = payments
       .filter((p) => {
-        const d = p.createdAt ? new Date(p.createdAt) : now;
+        const d = parsePaymentDate(p);
         return d.getMonth() === thisMonth && d.getFullYear() === thisYear;
       })
       .reduce((acc, c) => acc + c.amount, 0);
 
     const prevMonthTotal = payments
       .filter((p) => {
-        const d = p.createdAt ? new Date(p.createdAt) : null;
-        return d && d.getMonth() === prevMonth && d.getFullYear() === prevYear;
+        const d = parsePaymentDate(p);
+        return d.getMonth() === prevMonth && d.getFullYear() === prevYear;
       })
       .reduce((acc, c) => acc + c.amount, 0);
 
@@ -1042,7 +1123,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       collectionGrowthPct,
       outstandingRatePct,
     };
-  }, [members, payments]);
+  }, [computedMembers, payments]);
 
   // Quick Mark Member Paid
   const markMemberPaid = (memberId: string, mode: PaymentMode = 'UPI'): PaymentReceipt | null => {
@@ -1393,6 +1474,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...m,
             dueAmount: 0,
             status: 'PAID',
+            isAbsent: true,
             dueStatusText: 'Fees Cleared (Waived)',
             history: [historyItem, ...m.history],
           };
@@ -1403,7 +1485,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Real Database Backup & Restore
+  // Toggle Member Absent Flag for Automatic Fee Pause
+  const toggleMemberAbsent = (memberId: string): boolean => {
+    setMembers((prev) =>
+      prev.map((m) => {
+        if (m.id === memberId) {
+          const nextAbsent = !m.isAbsent;
+          return {
+            ...m,
+            isAbsent: nextAbsent,
+            dueStatusText: nextAbsent ? 'Absent (Fees Paused)' : 'Active Member',
+          };
+        }
+        return m;
+      })
+    );
+    return true;
+  };
+
+  // Real Database Backup & Restore with Strict Schema Validation
   const exportBackup = async (): Promise<GymBackupData> => {
     const now = new Date().toISOString();
     const backup: GymBackupData = {
@@ -1424,27 +1524,81 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const restoreBackup = async (data: GymBackupData): Promise<boolean> => {
     if (!data || data.app !== 'RoyalGym' || !Array.isArray(data.members) || !Array.isArray(data.payments)) {
-      throw new Error('Invalid Royal Gym backup file.');
+      throw new Error('Invalid Royal Gym backup file: root structure is missing or malformed.');
     }
+
+    // Validate members schema
+    for (const m of data.members) {
+      if (
+        !m ||
+        typeof m !== 'object' ||
+        typeof m.id !== 'string' ||
+        !m.id.trim() ||
+        typeof m.fullName !== 'string' ||
+        !m.fullName.trim() ||
+        typeof m.dueAmount !== 'number' ||
+        isNaN(m.dueAmount) ||
+        m.dueAmount < 0
+      ) {
+        throw new Error(`Corrupted member record in backup: ${m?.fullName || m?.id || 'Unknown'}`);
+      }
+    }
+
+    // Validate payments schema
+    for (const p of data.payments) {
+      if (
+        !p ||
+        typeof p !== 'object' ||
+        typeof p.id !== 'string' ||
+        !p.id.trim() ||
+        typeof p.receiptNumber !== 'string' ||
+        !p.receiptNumber.trim() ||
+        typeof p.amount !== 'number' ||
+        isNaN(p.amount) ||
+        p.amount <= 0 ||
+        (p.mode !== 'UPI' && p.mode !== 'CASH')
+      ) {
+        throw new Error(`Corrupted payment transaction in backup: ${p?.receiptNumber || p?.id || 'Unknown'}`);
+      }
+    }
+
+    // Monotonic sequences: guarantee imported backup never rolls back counters
+    let maxImportedReceipt = data.receiptSeq || 0;
+    for (const p of data.payments) {
+      const match = p.receiptNumber?.match(/\d+$/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        if (!isNaN(num) && num > maxImportedReceipt) maxImportedReceipt = num;
+      }
+    }
+    const safeReceiptSeq = Math.max(receiptSeqRef.current, maxImportedReceipt + 1);
+    receiptSeqRef.current = safeReceiptSeq;
+    setReceiptSeq(safeReceiptSeq);
+
+    let maxImportedMember = data.memberSeq || 0;
+    for (const m of data.members) {
+      const match = m.id?.match(/\d+$/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        if (!isNaN(num) && num > maxImportedMember) maxImportedMember = num;
+      }
+    }
+    const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1);
+    memberSeqRef.current = safeMemberSeq;
+    setMemberSeq(safeMemberSeq);
 
     setMembers(data.members);
     setPayments(data.payments);
-    if (data.settings) setSettings(data.settings);
-    if (data.receiptSeq) {
-      receiptSeqRef.current = data.receiptSeq;
-      setReceiptSeq(data.receiptSeq);
-    }
-    if (data.memberSeq) {
-      memberSeqRef.current = data.memberSeq;
-      setMemberSeq(data.memberSeq);
+    if (data.settings && typeof data.settings === 'object' && data.settings.gymName) {
+      setSettings(data.settings);
     }
 
     await Promise.all([
       AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(data.members)),
       AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(data.payments)),
       AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(data.settings || settings)),
-      AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(data.receiptSeq || 1050)),
-      AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(data.memberSeq || 183)),
+      AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq)),
+      AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq)),
     ]);
 
     return true;
@@ -1467,16 +1621,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMembers(INITIAL_MEMBERS);
     setPayments(INITIAL_PAYMENTS);
     setSettings(INITIAL_SETTINGS);
-    setReceiptSeq(1050);
-    setMemberSeq(183);
-    receiptSeqRef.current = 1050;
-    memberSeqRef.current = 183;
+    const nextSafeReceiptSeq = Math.max(receiptSeqRef.current, 1050);
+    const nextSafeMemberSeq = Math.max(memberSeqRef.current, 183);
+    setReceiptSeq(nextSafeReceiptSeq);
+    setMemberSeq(nextSafeMemberSeq);
+    receiptSeqRef.current = nextSafeReceiptSeq;
+    memberSeqRef.current = nextSafeMemberSeq;
+    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(nextSafeReceiptSeq)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(nextSafeMemberSeq)).catch(() => {});
   };
 
   return (
     <GymContext.Provider
       value={{
-        members,
+        members: computedMembers,
         payments,
         settings,
         stats,
@@ -1488,6 +1646,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         undoDeleteMember,
         hasDeletedMemberToUndo: Boolean(deletedBackup),
         waiveMemberFee,
+        toggleMemberAbsent,
         exportBackup,
         restoreBackup,
         updateSettings,
