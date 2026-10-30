@@ -18,6 +18,8 @@ import {
 const STORAGE_KEY_MEMBERS = '@royal_gym_members_v2';
 const STORAGE_KEY_PAYMENTS = '@royal_gym_payments_v2';
 const STORAGE_KEY_SETTINGS = '@royal_gym_settings_v2';
+const STORAGE_KEY_RECEIPT_SEQ = '@royal_gym_receipt_seq_v2';
+const STORAGE_KEY_MEMBER_SEQ = '@royal_gym_member_seq_v2';
 
 // 67 additional paid members to make exactly 82 total members (9 pending + 73 paid)
 const ADDITIONAL_PAID_MEMBERS_DATA = [
@@ -481,6 +483,16 @@ const INITIAL_MEMBERS: Member[] = [
 // Today: Rajesh Sharma (500 UPI) + Vikram Verma (300 CASH) = ₹800
 // Yesterday: Amit Patel (500 UPI) + Sneha Kulkarni (500 CASH) + Harpreet Singh (1,500 UPI) = ₹2,500
 // Earlier: Total UPI Digital = ₹26,200, Total Cash Desk = ₹12,200 -> Total Collected = ₹38,400!
+const _now = new Date();
+const _y = _now.getFullYear();
+const _m = _now.getMonth();
+const _todayIso = new Date(_y, _m, _now.getDate(), 14, 58).toISOString();
+const _yesterdayIso = new Date(_y, _m, Math.max(1, _now.getDate() - 1), 14, 58).toISOString();
+const _d10Iso = new Date(_y, _m, Math.max(1, _now.getDate() - 2), 11, 20).toISOString();
+const _d08Iso = new Date(_y, _m, Math.max(1, _now.getDate() - 4), 12, 15).toISOString();
+const _d02Iso = new Date(_y, _m, Math.max(1, _now.getDate() - 6), 9, 0).toISOString();
+const _d01Iso = new Date(_y, _m, 1, 10, 30).toISOString();
+
 const INITIAL_PAYMENTS: PaymentTransaction[] = [
   // Today (2 transactions = ₹800)
   {
@@ -498,6 +510,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '14:58 AM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _todayIso,
   },
   {
     id: 'TXN-102',
@@ -514,6 +527,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '14:58 AM',
     status: 'Completed',
     remainingBalance: 200,
+    createdAt: _todayIso,
   },
 
   // Yesterday (3 transactions = ₹2,500)
@@ -532,6 +546,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '14:58 AM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _yesterdayIso,
   },
   {
     id: 'TXN-104',
@@ -548,6 +563,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '04:58 PM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _yesterdayIso,
   },
   {
     id: 'TXN-105',
@@ -564,6 +580,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '14:58 AM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _yesterdayIso,
   },
 
   // Earlier transactions (August 2024)
@@ -583,6 +600,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '11:20 AM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d10Iso,
   },
   {
     id: 'TXN-107',
@@ -599,6 +617,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '12:15 PM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d08Iso,
   },
   {
     id: 'TXN-108',
@@ -615,6 +634,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '09:00 AM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d02Iso,
   },
   {
     id: 'TXN-109',
@@ -631,6 +651,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '10:30 AM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d01Iso,
   },
   {
     id: 'TXN-110',
@@ -647,6 +668,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '02:45 PM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d01Iso,
   },
   {
     id: 'TXN-111',
@@ -663,6 +685,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '04:10 PM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d01Iso,
   },
 
   // Cash transactions bringing Cash Total to exactly ₹12,200
@@ -681,6 +704,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '05:00 PM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d01Iso,
   },
   {
     id: 'TXN-113',
@@ -697,6 +721,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '05:30 PM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d01Iso,
   },
   {
     id: 'TXN-114',
@@ -713,6 +738,7 @@ const INITIAL_PAYMENTS: PaymentTransaction[] = [
     time: '06:00 PM',
     status: 'Completed',
     remainingBalance: 0,
+    createdAt: _d01Iso,
   },
 ];
 
@@ -765,6 +791,7 @@ interface GymContextType {
   payments: PaymentTransaction[];
   settings: GymSettings;
   stats: FinancialStats;
+  isHydrated: boolean;
   markMemberPaid: (memberId: string, mode?: PaymentMode) => PaymentReceipt | null;
   recordCustomPayment: (
     memberId: string,
@@ -799,24 +826,37 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [settings, setSettings] = useState<GymSettings>(INITIAL_SETTINGS);
   const [deletedBackup, setDeletedBackup] = useState<{ member: Member; index: number } | null>(null);
   const [receiptSeq, setReceiptSeq] = useState(1050);
+  const [memberSeq, setMemberSeq] = useState(183);
+  const [isHydrated, setIsHydrated] = useState(false);
 
   // Load from AsyncStorage on mount
   useEffect(() => {
+    let isMounted = true;
     (async () => {
       try {
-        const storedMembers = await AsyncStorage.getItem(STORAGE_KEY_MEMBERS);
-        const storedPayments = await AsyncStorage.getItem(STORAGE_KEY_PAYMENTS);
-        const storedSettings = await AsyncStorage.getItem(STORAGE_KEY_SETTINGS);
+        const [
+          storedMembers,
+          storedPayments,
+          storedSettings,
+          storedReceiptSeq,
+          storedMemberSeq,
+        ] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY_MEMBERS),
+          AsyncStorage.getItem(STORAGE_KEY_PAYMENTS),
+          AsyncStorage.getItem(STORAGE_KEY_SETTINGS),
+          AsyncStorage.getItem(STORAGE_KEY_RECEIPT_SEQ),
+          AsyncStorage.getItem(STORAGE_KEY_MEMBER_SEQ),
+        ]);
 
         if (storedMembers) {
           const parsed = JSON.parse(storedMembers);
-          if (Array.isArray(parsed) && parsed.length >= 10) {
+          if (Array.isArray(parsed)) {
             setMembers(parsed);
           }
         }
         if (storedPayments) {
           const parsedP = JSON.parse(storedPayments);
-          if (Array.isArray(parsedP) && parsedP.length >= 5) {
+          if (Array.isArray(parsedP)) {
             setPayments(parsedP);
           }
         }
@@ -825,29 +865,62 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSettings({
             ...INITIAL_SETTINGS,
             ...parsed,
-            plans: parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
-              ? parsed.plans
-              : DEFAULT_PLANS,
+            plans:
+              parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
+                ? parsed.plans
+                : DEFAULT_PLANS,
           });
+        }
+        if (storedReceiptSeq) {
+          const num = parseInt(storedReceiptSeq, 10);
+          if (!isNaN(num) && num > 0) {
+            setReceiptSeq(num);
+          }
+        }
+        if (storedMemberSeq) {
+          const num = parseInt(storedMemberSeq, 10);
+          if (!isNaN(num) && num > 0) {
+            setMemberSeq(num);
+          }
         }
       } catch (err) {
         console.warn('AsyncStorage load failed:', err);
+      } finally {
+        if (isMounted) {
+          setIsHydrated(true);
+        }
       }
     })();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  // Sync to AsyncStorage on state change
+  // Sync to AsyncStorage on state change (only after hydrated)
   useEffect(() => {
+    if (!isHydrated) return;
     AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(members)).catch(() => {});
-  }, [members]);
+  }, [members, isHydrated]);
 
   useEffect(() => {
+    if (!isHydrated) return;
     AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(payments)).catch(() => {});
-  }, [payments]);
+  }, [payments, isHydrated]);
 
   useEffect(() => {
+    if (!isHydrated) return;
     AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)).catch(() => {});
-  }, [settings]);
+  }, [settings, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(receiptSeq)).catch(() => {});
+  }, [receiptSeq, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(memberSeq)).catch(() => {});
+  }, [memberSeq, isHydrated]);
 
   // Derived Dynamic Financial & Member Stats
   const stats: FinancialStats = useMemo(() => {
@@ -921,6 +994,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       time: formatTime(now),
       status: 'Completed',
       remainingBalance: 0,
+      createdAt: now.toISOString(),
     };
 
     setPayments((prev) => [newTxn, ...prev]);
@@ -998,6 +1072,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       time: formatTime(now),
       status: 'Completed',
       remainingBalance: remainingDue,
+      createdAt: now.toISOString(),
     };
 
     setPayments((prev) => [newTxn, ...prev]);
@@ -1034,7 +1109,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const finalDiscount = Math.max(0, discount || 0);
     const totalRequired = Math.max(0, planFee + admissionFee - finalDiscount);
     const dueAmount = Math.max(0, totalRequired - initialPaid);
-    const id = `M-${100 + members.length + 1}`;
+    const id = `M-${memberSeq}`;
+    setMemberSeq((prev) => prev + 1);
     const initials =
       name
         .split(' ')
@@ -1082,6 +1158,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (initialPaid > 0) {
       const receiptNumber = generateReceiptNumber(receiptSeq, 'RG');
       setReceiptSeq((s) => s + 1);
+      const now = new Date();
       const newTxn: PaymentTransaction = {
         id: `TXN-${Date.now()}`,
         receiptNumber,
@@ -1094,9 +1171,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subMode: mode === 'UPI' ? 'UPI / Online' : 'Cash Desk',
         dateGroup: 'TODAY',
         dateStr: 'Today',
-        time: formatTime(),
+        time: formatTime(now),
         status: 'Completed',
         remainingBalance: dueAmount,
+        createdAt: now.toISOString(),
       };
       setPayments((prev) => [newTxn, ...prev]);
     }
@@ -1147,6 +1225,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMembers(INITIAL_MEMBERS);
     setPayments(INITIAL_PAYMENTS);
     setSettings(INITIAL_SETTINGS);
+    setReceiptSeq(1050);
+    setMemberSeq(183);
   };
 
   return (
@@ -1156,6 +1236,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payments,
         settings,
         stats,
+        isHydrated,
         markMemberPaid,
         recordCustomPayment,
         addMember,

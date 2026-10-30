@@ -54,6 +54,7 @@ export interface PaymentTransaction {
   time: string;
   status: 'Completed' | 'Pending' | 'Refunded';
   remainingBalance?: number;
+  createdAt?: string;
 }
 
 export interface PaymentReceipt {

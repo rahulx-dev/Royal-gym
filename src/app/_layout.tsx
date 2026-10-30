@@ -31,7 +31,9 @@ function RootLayout() {
         <GymProvider>
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
+            <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="add-member" options={{ headerShown: false, presentation: 'card' }} />
           </Stack>
         </GymProvider>
       </SafeAreaProvider>

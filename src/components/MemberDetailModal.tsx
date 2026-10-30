@@ -43,22 +43,42 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 }) => {
   if (!member) return null;
 
-  const handleCall = () => {
+  const handleCall = async () => {
     if (!member.phone) {
       Alert.alert('No Phone', 'No contact number available for this member.');
       return;
     }
     playTaptic('light');
-    Linking.openURL(`tel:${member.phone}`);
+    try {
+      const url = `tel:${member.phone}`;
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert('Call Not Supported', `Cannot place calls to ${member.phone} on this device.`);
+      }
+    } catch {
+      Alert.alert('Call Error', 'Could not open the phone dialer.');
+    }
   };
 
-  const handleSMS = () => {
+  const handleSMS = async () => {
     if (!member.phone) {
       Alert.alert('No Phone', 'No contact number available for this member.');
       return;
     }
     playTaptic('light');
-    Linking.openURL(`sms:${member.phone}`);
+    try {
+      const url = `sms:${member.phone}`;
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert('SMS Not Supported', `Cannot send SMS to ${member.phone} on this device.`);
+      }
+    } catch {
+      Alert.alert('SMS Error', 'Could not open messaging.');
+    }
   };
 
   const handleDelete = () => {

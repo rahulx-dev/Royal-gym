@@ -54,10 +54,19 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
       if (canOpen) {
         await Linking.openURL(url);
       } else {
-        await Linking.openURL(webUrl);
+        const canOpenWeb = await Linking.canOpenURL(webUrl);
+        if (canOpenWeb) {
+          await Linking.openURL(webUrl);
+        } else {
+          Alert.alert('Cannot Open WhatsApp', 'Unable to open WhatsApp on this device.');
+        }
       }
     } catch {
-      await Linking.openURL(webUrl);
+      try {
+        await Linking.openURL(webUrl);
+      } catch {
+        Alert.alert('Error', 'Could not launch WhatsApp or browser.');
+      }
     }
     onClose();
   };

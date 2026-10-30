@@ -66,7 +66,17 @@ export default function AddMemberScreen() {
   // Modals for Custom Rate & Date
   const [isCustomRateOpen, setIsCustomRateOpen] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
-  const [joiningDateStr, setJoiningDateStr] = useState('24 Oct 2024');
+  const [joiningDateStr, setJoiningDateStr] = useState(formatDate(new Date()));
+
+  const quickDateOptions = useMemo(() => {
+    const now = new Date();
+    return [
+      formatDate(now),
+      formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)),
+      formatDate(new Date(now.getFullYear(), now.getMonth(), 1)),
+      formatDate(new Date(now.getFullYear(), now.getMonth(), 15)),
+    ];
+  }, []);
 
   // Input strings for Custom Rate modal
   const [inputPlanFee, setInputPlanFee] = useState('500');
@@ -633,12 +643,7 @@ export default function AddMemberScreen() {
             <Text style={styles.dialogSub}>Choose effective admission date:</Text>
 
             <View style={{ gap: 8, marginVertical: 12 }}>
-              {[
-                '24 Oct 2024',
-                formatDate(new Date()),
-                '01 Oct 2024',
-                '15 Oct 2024',
-              ].map((dStr) => (
+              {quickDateOptions.map((dStr) => (
                 <TouchableOpacity
                   key={dStr}
                   style={[

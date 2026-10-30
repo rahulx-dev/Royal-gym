@@ -77,16 +77,14 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   }, [members, selectedMemberId]);
 
   const filteredMembers = useMemo(() => {
-    let list = pickerFilter === 'PENDING' ? pendingMembers : members;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = members.filter(
-        (m) =>
-          m.fullName.toLowerCase().includes(q) ||
-          m.phone.toLowerCase().includes(q)
-      );
-    }
-    return list;
+    const baseList = pickerFilter === 'PENDING' ? pendingMembers : members;
+    if (!searchQuery.trim()) return baseList;
+    const q = searchQuery.toLowerCase().trim();
+    return baseList.filter(
+      (m) =>
+        m.fullName.toLowerCase().includes(q) ||
+        m.phone.toLowerCase().includes(q)
+    );
   }, [members, pendingMembers, pickerFilter, searchQuery]);
 
   const handleSelectMember = (member: Member) => {
@@ -101,6 +99,14 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     setSearchQuery('');
   };
 
+  const proceedRecord = (amount: number) => {
+    playTaptic('success');
+    onRecord(selectedMemberId, amount, mode, note.trim() || undefined);
+    onClose();
+    setAmountStr('');
+    setNote('');
+  };
+
   const handleSubmit = () => {
     const amount = Number(amountStr);
     if (!selectedMemberId) {
@@ -112,11 +118,25 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       return;
     }
 
-    playTaptic('success');
-    onRecord(selectedMemberId, amount, mode, note.trim() || undefined);
-    onClose();
-    setAmountStr('');
-    setNote('');
+    const memberDue = selectedMember?.dueAmount ?? 0;
+    if (memberDue > 0 && amount > memberDue) {
+      Alert.alert(
+        'Overpayment Confirmation',
+        `Entered amount (₹${amount}) exceeds the current pending due (₹${memberDue}). The extra ₹${amount - memberDue} will be recorded as advance payment.\n\nDo you want to proceed?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Confirm & Record',
+            onPress: () => {
+              proceedRecord(amount);
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    proceedRecord(amount);
   };
 
   return (

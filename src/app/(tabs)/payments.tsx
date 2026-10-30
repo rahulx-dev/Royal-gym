@@ -57,60 +57,112 @@ export default function PaymentsScreen() {
   });
 
   // Calculate current month display with offset
-  const displayMonthString = useMemo(() => {
+  const targetDate = useMemo(() => {
     const d = new Date();
+    d.setDate(1); // prevent 31-day skip bugs
     d.setMonth(d.getMonth() + selectedMonthOffset);
-    return d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    return d;
   }, [selectedMonthOffset]);
 
-  // Counts for filter tabs
-  const allCount = payments.length;
-  const upiCount = useMemo(() => payments.filter((p) => p.mode === 'UPI').length, [payments]);
-  const cashCount = useMemo(() => payments.filter((p) => p.mode === 'CASH').length, [payments]);
+  const displayMonthString = useMemo(() => {
+    return targetDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  }, [targetDate]);
+
+  const isCurrentMonth = selectedMonthOffset === 0;
+
+  // Filter payments for target month
+  const monthPayments = useMemo(() => {
+    const targetMonth = targetDate.getMonth();
+    const targetYear = targetDate.getFullYear();
+    const targetMonthShort = targetDate.toLocaleString('en-US', { month: 'short' }).toLowerCase();
+
+    return payments.filter((p) => {
+      if (p.createdAt) {
+        const d = new Date(p.createdAt);
+        return d.getMonth() === targetMonth && d.getFullYear() === targetYear;
+      }
+      if (
+        p.dateStr === 'Today' ||
+        p.dateStr === 'Yesterday' ||
+        p.dateGroup === 'TODAY' ||
+        p.dateGroup === 'YESTERDAY'
+      ) {
+        const now = new Date();
+        return now.getMonth() === targetMonth && now.getFullYear() === targetYear;
+      }
+      if (p.dateStr && p.dateStr.toLowerCase().includes(targetMonthShort)) {
+        return true;
+      }
+      return false;
+    });
+  }, [payments, targetDate]);
+
+  // Counts for filter tabs for selected month
+  const allCount = monthPayments.length;
+  const upiCount = useMemo(() => monthPayments.filter((p) => p.mode === 'UPI').length, [monthPayments]);
+  const cashCount = useMemo(() => monthPayments.filter((p) => p.mode === 'CASH').length, [monthPayments]);
   const partialCount = useMemo(
-    () => payments.filter((p) => (p.remainingBalance ?? 0) > 0).length,
-    [payments]
+    () => monthPayments.filter((p) => (p.remainingBalance ?? 0) > 0).length,
+    [monthPayments]
   );
 
   // Amounts for dual cards
   const upiTotal = useMemo(
-    () => payments.filter((p) => p.mode === 'UPI').reduce((acc, c) => acc + c.amount, 0),
-    [payments]
+    () => monthPayments.filter((p) => p.mode === 'UPI').reduce((acc, c) => acc + c.amount, 0),
+    [monthPayments]
   );
   const cashTotal = useMemo(
-    () => payments.filter((p) => p.mode === 'CASH').reduce((acc, c) => acc + c.amount, 0),
-    [payments]
+    () => monthPayments.filter((p) => p.mode === 'CASH').reduce((acc, c) => acc + c.amount, 0),
+    [monthPayments]
   );
+  const monthTotalCollected = upiTotal + cashTotal;
 
-  // Filtered payments
+  // Dynamic settlement ratio for the displayed month
+  const monthSettlementRatio = useMemo(() => {
+    if (isCurrentMonth) {
+      const target = monthTotalCollected + stats.totalPending;
+      return target > 0 ? ((monthTotalCollected / target) * 100).toFixed(1) : '100.0';
+    }
+    return monthTotalCollected > 0 ? '100.0' : '0.0';
+  }, [isCurrentMonth, monthTotalCollected, stats.totalPending]);
+
+  // Filtered payments by active tab
   const filteredPayments = useMemo(() => {
-    return payments.filter((p) => {
+    return monthPayments.filter((p) => {
       if (activeFilter === 'UPI') return p.mode === 'UPI';
       if (activeFilter === 'CASH') return p.mode === 'CASH';
       if (activeFilter === 'PARTIAL') return (p.remainingBalance ?? 0) > 0;
       return true;
     });
-  }, [payments, activeFilter]);
+  }, [monthPayments, activeFilter]);
 
   // Group by Today, Yesterday, and Earlier
   const todayTxns = useMemo(
-    () => filteredPayments.filter((p) => p.dateGroup === 'TODAY' || p.dateStr === 'Today'),
-    [filteredPayments]
+    () =>
+      isCurrentMonth
+        ? filteredPayments.filter((p) => p.dateGroup === 'TODAY' || p.dateStr === 'Today')
+        : [],
+    [filteredPayments, isCurrentMonth]
   );
   const yesterdayTxns = useMemo(
-    () => filteredPayments.filter((p) => p.dateGroup === 'YESTERDAY' || p.dateStr === 'Yesterday'),
-    [filteredPayments]
+    () =>
+      isCurrentMonth
+        ? filteredPayments.filter((p) => p.dateGroup === 'YESTERDAY' || p.dateStr === 'Yesterday')
+        : [],
+    [filteredPayments, isCurrentMonth]
   );
   const earlierTxns = useMemo(
     () =>
-      filteredPayments.filter(
-        (p) =>
-          p.dateGroup !== 'TODAY' &&
-          p.dateGroup !== 'YESTERDAY' &&
-          p.dateStr !== 'Today' &&
-          p.dateStr !== 'Yesterday'
-      ),
-    [filteredPayments]
+      isCurrentMonth
+        ? filteredPayments.filter(
+            (p) =>
+              p.dateGroup !== 'TODAY' &&
+              p.dateGroup !== 'YESTERDAY' &&
+              p.dateStr !== 'Today' &&
+              p.dateStr !== 'Yesterday'
+          )
+        : filteredPayments,
+    [filteredPayments, isCurrentMonth]
   );
 
   const todaySum = useMemo(() => todayTxns.reduce((s, t) => s + t.amount, 0), [todayTxns]);
@@ -272,7 +324,7 @@ export default function PaymentsScreen() {
               <View>
                 <Text style={styles.metricLabel}>TOTAL COLLECTED</Text>
                 <View style={styles.amountBadgeRow}>
-                  <Text style={styles.totalAmountText}>{formatRupees(stats.totalCollected)}</Text>
+                  <Text style={styles.totalAmountText}>{formatRupees(monthTotalCollected)}</Text>
                   <View style={styles.greenTrendBadge}>
                     <TrendingUp size={11} color="#15803D" strokeWidth={2.4} />
                     <Text style={styles.greenTrendText}>+10%</Text>
@@ -285,7 +337,11 @@ export default function PaymentsScreen() {
                 <Text style={styles.metricLabel}>OUTSTANDING</Text>
                 <View style={styles.roseRateBadge}>
                   <TrendingDown size={11} color="#DC2626" strokeWidth={2.4} />
-                  <Text style={styles.roseRateText}>Rate -8.4%</Text>
+                  <Text style={styles.roseRateText}>
+                    {isCurrentMonth && stats.totalPending > 0
+                      ? formatRupees(stats.totalPending)
+                      : 'Rate -8.4%'}
+                  </Text>
                 </View>
               </View>
             </View>
@@ -294,14 +350,14 @@ export default function PaymentsScreen() {
             <View style={styles.settlementSection}>
               <View style={styles.settlementLabelRow}>
                 <Text style={styles.settlementTitle}>Settlement Ratio</Text>
-                <Text style={styles.settlementPercent}>{stats.settlementRatio}%</Text>
+                <Text style={styles.settlementPercent}>{monthSettlementRatio}%</Text>
               </View>
 
               <View style={styles.settlementBarTrack}>
                 <View
                   style={[
                     styles.settlementBarFillGreen,
-                    { width: `${Math.min(100, Math.max(0, stats.settlementRatio))}%` },
+                    { width: `${Math.min(100, Math.max(0, Number(monthSettlementRatio)))}%` },
                   ]}
                 />
                 <View style={styles.settlementBarFillRose} />
@@ -421,7 +477,7 @@ export default function PaymentsScreen() {
               <Receipt size={32} color="#CBD5E1" strokeWidth={1.5} />
               <Text style={styles.emptyTitle}>No payments found</Text>
               <Text style={styles.emptySub}>
-                Try selecting a different filter or record a new payment.
+                No transactions recorded for {displayMonthString}.
               </Text>
             </View>
           ) : (
