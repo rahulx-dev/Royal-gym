@@ -36,10 +36,13 @@ import {
   Download,
   FileText,
   RefreshCw,
+  LogOut,
+  CloudDownload,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
-import { GymPlanConfig } from '../../types';
+import { GymPlanConfig, GoogleAuthUser } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import { GoogleAuthModal } from '../../components/GoogleAuthModal';
 import { playTaptic } from '../../utils/haptics';
 import { setSecureItem, getSecureItem, hashPin, verifyOwnerPin } from '../../utils/secureStorage';
 import { generateAndShareGymReportPdf } from '../../services/pdfService';
@@ -53,7 +56,10 @@ export default function SettingsScreen() {
     payments,
     stats,
     syncState,
+    loginWithGoogle,
+    logoutGoogle,
     triggerManualSync,
+    restoreFromCloud,
     resetToSampleData,
     restoreBackup,
   } = useGym();
@@ -70,6 +76,9 @@ export default function SettingsScreen() {
     | 'passcode'
     | 'restore'
   >(null);
+
+  const [isGoogleModalVisible, setIsGoogleModalVisible] = useState(false);
+  const [isRestoringCloud, setIsRestoringCloud] = useState(false);
 
   // Profile form state (Only Gym Name & Location)
   const [gymNameInput, setGymNameInput] = useState(settings.gymName);
@@ -88,13 +97,14 @@ export default function SettingsScreen() {
   const [whatsAppTemplateInput, setWhatsAppTemplateInput] = useState(settings.whatsAppTemplate);
 
   // Derive initials for avatar
-  const avatarInitials = (settings.gymName || 'Royal Gym')
-    .split(' ')
-    .map((w) => w[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || 'RG';
+  const avatarInitials =
+    (settings.gymName || 'Royal Gym')
+      .split(' ')
+      .map((w) => w[0])
+      .filter(Boolean)
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'RG';
 
   // Handlers
   const handleOpenProfileModal = () => {
@@ -257,6 +267,51 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleSignOutGoogle = () => {
+    playTaptic('warning');
+    Alert.alert(
+      'Sign Out of Google?',
+      'Cloud Sync will be turned off and the app will switch to 100% Offline Mode. All your existing members, photos, and payments on this phone will remain completely safe.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            await logoutGoogle();
+            playTaptic('success');
+          },
+        },
+      ]
+    );
+  };
+
+  const handleRestoreFromCloudPress = async () => {
+    playTaptic('medium');
+    setIsRestoringCloud(true);
+    try {
+      const restored = await restoreFromCloud();
+      if (!restored) {
+        playTaptic('warning');
+        Alert.alert(
+          'No Cloud Backup Found',
+          'No cloud records were found in Firebase Firestore yet, or Firebase credentials are not configured.'
+        );
+      } else {
+        playTaptic('success');
+        Alert.alert(
+          'Cloud Recovery Complete',
+          `Restored ${restored.membersCount} members (with inline photos) and ${restored.paymentsCount} payment transactions from Firebase.`
+        );
+      }
+    } catch {
+      playTaptic('warning');
+      Alert.alert('Cloud Restore Error', 'Could not pull backup from Firebase. Check your connection.');
+    } finally {
+      setIsRestoringCloud(false);
+    }
+  };
+
   const handlePerformRestore = async () => {
     if (!restoreJsonInput.trim()) {
       Alert.alert('Empty Input', 'Please paste your Royal Gym backup JSON string.');
@@ -287,7 +342,10 @@ export default function SettingsScreen() {
         const isCurrentValid = await verifyOwnerPin(currentPasscodeInput);
         if (!isCurrentValid) {
           playTaptic('warning');
-          Alert.alert('Incorrect Current PIN', 'Please enter your current 4-digit Owner PIN to authorize this change.');
+          Alert.alert(
+            'Incorrect Current PIN',
+            'Please enter your current 4-digit Owner PIN to authorize this change.'
+          );
           return;
         }
       }
@@ -326,12 +384,14 @@ export default function SettingsScreen() {
 
     try {
       if (Platform.OS === 'web') {
-        // Web export fallback
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.setAttribute('download', `Royal_Gym_Ledger_${new Date().toISOString().slice(0, 10)}.csv`);
+        link.setAttribute(
+          'download',
+          `Royal_Gym_Ledger_${new Date().toISOString().slice(0, 10)}.csv`
+        );
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -350,7 +410,7 @@ export default function SettingsScreen() {
   const handleResetData = () => {
     Alert.alert(
       'Reset Gym Records',
-      'This will reset all members and payment transactions back to initial sample data. This cannot be undone.',
+      'This will reset all members and payment transactions back to an empty zero-data state. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -359,7 +419,7 @@ export default function SettingsScreen() {
           onPress: () => {
             playTaptic('warning');
             resetToSampleData();
-            Alert.alert('Reset Complete', 'Gym data has been restored to sample records.');
+            Alert.alert('Reset Complete', 'Gym data has been cleared.');
           },
         },
       ]
@@ -387,22 +447,19 @@ export default function SettingsScreen() {
             onPress={handleOpenProfileModal}
             haptic="light"
           >
-            {/* Circular Blue Avatar */}
             <View style={styles.avatarCircle}>
               <Text style={styles.avatarText}>{avatarInitials}</Text>
             </View>
 
-            {/* Profile Info */}
             <View style={styles.profileInfo}>
               <Text style={styles.gymName} numberOfLines={1}>
                 {settings.gymName || 'Royal Gym'}
               </Text>
               <Text style={styles.gymSubtitle} numberOfLines={1}>
-                {settings.location || 'Chandankiyari bokaro jharkhand'}
+                {settings.location || 'Main Road, Bokaro'}
               </Text>
             </View>
 
-            {/* Right Chevron */}
             <ChevronRight size={18} color="#C7C7CC" strokeWidth={2.4} />
           </ScalePressable>
 
@@ -576,53 +633,114 @@ export default function SettingsScreen() {
           </View>
 
           {/* =====================================
-              SECTION 3: FIREBASE CLOUD SYNC & PDF REPORTS
+              SECTION 3: CLOUD SYNC & REPORTS
               ===================================== */}
           <Text style={styles.sectionHeader}>CLOUD SYNC &amp; REPORTS</Text>
 
-          {/* Live Firebase Background Sync Dashboard Card */}
-          <View style={styles.syncDashboardCard}>
-            <View style={styles.syncDashboardTop}>
-              <View style={styles.syncStatusRow}>
-                <View
-                  style={[
-                    styles.syncIndicatorDot,
-                    syncState.pendingCount === 0
-                      ? { backgroundColor: '#10B981' }
-                      : { backgroundColor: '#F59E0B' },
-                  ]}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.syncDashboardTitle}>
-                    {syncState.pendingCount === 0
-                      ? 'All data & photos backed up to Firebase'
-                      : `${syncState.pendingCount} item${syncState.pendingCount === 1 ? '' : 's'} pending background upload`}
-                  </Text>
-                  <Text style={styles.syncDashboardSub}>
-                    {syncState.lastSyncedAt
-                      ? `Last synced: ${formatDate(new Date(syncState.lastSyncedAt))} • ${formatTime(new Date(syncState.lastSyncedAt))}`
-                      : '100% Offline-First • Syncs automatically in background'}
-                  </Text>
-                </View>
+          {syncState.isAuthenticated && syncState.user ? (
+            /* CASE A: LOGGED IN WITH GOOGLE */
+            <View style={styles.syncDashboardCard}>
+              <View style={styles.connectedBadgeRow}>
+                <Text style={styles.connectedBadgeText} numberOfLines={1}>
+                  🟢 Connected as {syncState.user.email}
+                </Text>
               </View>
 
+              <View style={styles.syncDashboardTop}>
+                <View style={styles.syncStatusRow}>
+                  <View
+                    style={[
+                      styles.syncIndicatorDot,
+                      syncState.pendingCount === 0
+                        ? { backgroundColor: '#10B981' }
+                        : { backgroundColor: '#F59E0B' },
+                    ]}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.syncDashboardTitle}>
+                      {syncState.pendingCount === 0
+                        ? 'All data & photos backed up to Firebase'
+                        : `${syncState.pendingCount} item${
+                            syncState.pendingCount === 1 ? '' : 's'
+                          } pending background upload`}
+                    </Text>
+                    <Text style={styles.syncDashboardSub}>
+                      {syncState.lastSyncedAt
+                        ? `Last synced: ${formatDate(new Date(syncState.lastSyncedAt))} • ${formatTime(
+                            new Date(syncState.lastSyncedAt)
+                          )}`
+                        : 'Cloud Firestore Spark • Syncs automatically in background'}
+                    </Text>
+                  </View>
+                </View>
+
+                <ScalePressable
+                  style={styles.syncNowBtn}
+                  onPress={handleFirebaseSyncNow}
+                  disabled={syncState.isSyncing}
+                  haptic="medium"
+                >
+                  {syncState.isSyncing ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <RefreshCw size={14} color="#FFFFFF" strokeWidth={2.4} />
+                      <Text style={styles.syncNowBtnText}>Sync Now</Text>
+                    </>
+                  )}
+                </ScalePressable>
+              </View>
+
+              <View style={styles.cloudActionsFooter}>
+                <TouchableOpacity
+                  style={styles.cloudRestoreInlineBtn}
+                  onPress={handleRestoreFromCloudPress}
+                  disabled={isRestoringCloud}
+                  activeOpacity={0.75}
+                >
+                  {isRestoringCloud ? (
+                    <ActivityIndicator size="small" color="#C5A059" />
+                  ) : (
+                    <>
+                      <CloudDownload size={14} color="#C5A059" strokeWidth={2.2} />
+                      <Text style={styles.cloudRestoreInlineText}>1-Tap Cloud Recovery</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.signOutGoogleBtn}
+                  onPress={handleSignOutGoogle}
+                  activeOpacity={0.75}
+                >
+                  <LogOut size={14} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={styles.signOutGoogleText}>Sign Out of Google</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            /* CASE B: NOT LOGGED IN (100% OFFLINE MODE) */
+            <View style={styles.offlineSyncCard}>
+              <Text style={styles.offlineSyncTitle}>
+                ⚪ Cloud Sync: Disconnected (Offline Mode)
+              </Text>
+              <Text style={styles.offlineSyncSub}>
+                All data saved locally on this phone. Connect Google account for cloud backup.
+              </Text>
+
               <ScalePressable
-                style={styles.syncNowBtn}
-                onPress={handleFirebaseSyncNow}
-                disabled={syncState.isSyncing}
+                style={styles.connectGoogleBtn}
+                onPress={() => {
+                  playTaptic('medium');
+                  setIsGoogleModalVisible(true);
+                }}
                 haptic="medium"
               >
-                {syncState.isSyncing ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <>
-                    <RefreshCw size={14} color="#FFFFFF" strokeWidth={2.4} />
-                    <Text style={styles.syncNowBtnText}>Sync Now</Text>
-                  </>
-                )}
+                <Cloud size={16} color="#FFFFFF" strokeWidth={2.3} />
+                <Text style={styles.connectGoogleBtnText}>Connect Google Account</Text>
               </ScalePressable>
             </View>
-          </View>
+          )}
 
           <View style={styles.groupedCard}>
             {/* Primary Button: Download Full Gym Report (PDF) */}
@@ -770,6 +888,23 @@ export default function SettingsScreen() {
       </ScrollView>
 
       {/* ========================================================
+          GOOGLE AUTH MODAL (Reusable Bottom Sheet from Settings)
+          ======================================================== */}
+      <GoogleAuthModal
+        mode="modal"
+        visible={isGoogleModalVisible}
+        onClose={() => setIsGoogleModalVisible(false)}
+        onGoogleLogin={async (user: GoogleAuthUser) => {
+          await loginWithGoogle(user);
+          setIsGoogleModalVisible(false);
+        }}
+        onSkipOffline={async () => {
+          setIsGoogleModalVisible(false);
+        }}
+        defaultGymName={settings.gymName || 'Royal Gym'}
+      />
+
+      {/* ========================================================
           MODAL 1: EDIT PROFILE
           ======================================================== */}
       <Modal
@@ -779,40 +914,40 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit Gym Profile</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Edit Gym Profile</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.inputLabel}>GYM NAME</Text>
-              <TextInput
-                style={styles.textInput}
-                value={gymNameInput}
-                onChangeText={setGymNameInput}
-                placeholder="e.g. Royal Gym"
-                placeholderTextColor="#94A3B8"
-              />
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <Text style={styles.inputLabel}>GYM NAME</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={gymNameInput}
+                  onChangeText={setGymNameInput}
+                  placeholder="e.g. Royal Gym"
+                  placeholderTextColor="#94A3B8"
+                />
 
-              <Text style={styles.inputLabel}>LOCATION / ADDRESS</Text>
-              <TextInput
-                style={styles.textInput}
-                value={locationInput}
-                onChangeText={setLocationInput}
-                placeholder="e.g. Chandankiyari bokaro jharkhand"
-                placeholderTextColor="#94A3B8"
-              />
+                <Text style={styles.inputLabel}>LOCATION / ADDRESS</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={locationInput}
+                  onChangeText={setLocationInput}
+                  placeholder="e.g. Main Road, Bokaro"
+                  placeholderTextColor="#94A3B8"
+                />
 
-              <ScalePressable style={styles.saveActionBtn} onPress={handleSaveProfile} haptic="success">
-                <Text style={styles.saveActionText}>Save Changes</Text>
-              </ScalePressable>
-            </ScrollView>
+                <ScalePressable style={styles.saveActionBtn} onPress={handleSaveProfile} haptic="success">
+                  <Text style={styles.saveActionText}>Save Changes</Text>
+                </ScalePressable>
+              </ScrollView>
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -826,97 +961,97 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Membership Plans &amp; Durations</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Membership Plans &amp; Durations</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.modalSubHeader}>
-                Set duration in months and fee. These will appear in Add Member and across the app.
-              </Text>
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <Text style={styles.modalSubHeader}>
+                  Set duration in months and fee. These will appear in Add Member and across the app.
+                </Text>
 
-              {editablePlans.map((plan, index) => (
-                <View key={plan.id || index} style={styles.planEditCard}>
-                  <View style={styles.planEditHeader}>
-                    <Text style={styles.planEditNumber}>PLAN #{index + 1}</Text>
-                    {editablePlans.length > 1 && (
-                      <TouchableOpacity
-                        onPress={() => handleRemovePlan(index)}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      >
-                        <Trash2 size={16} color="#EF4444" />
-                      </TouchableOpacity>
-                    )}
-                  </View>
-
-                  <Text style={styles.inputLabel}>PLAN NAME</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={plan.name}
-                    onChangeText={(val) => handleUpdatePlanField(index, 'name', val)}
-                    placeholder="e.g. 1 Month Plan"
-                    placeholderTextColor="#94A3B8"
-                  />
-
-                  <View style={styles.planInlineRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.inputLabel}>DURATION (MONTHS)</Text>
-                      <TextInput
-                        style={styles.textInput}
-                        value={plan.durationMonths.toString()}
-                        onChangeText={(val) =>
-                          handleUpdatePlanField(
-                            index,
-                            'durationMonths',
-                            Math.max(1, parseInt(val, 10) || 1)
-                          )
-                        }
-                        placeholder="1"
-                        placeholderTextColor="#94A3B8"
-                        keyboardType="numeric"
-                      />
+                {editablePlans.map((plan, index) => (
+                  <View key={plan.id || index} style={styles.planEditCard}>
+                    <View style={styles.planEditHeader}>
+                      <Text style={styles.planEditNumber}>PLAN #{index + 1}</Text>
+                      {editablePlans.length > 1 && (
+                        <TouchableOpacity
+                          onPress={() => handleRemovePlan(index)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Trash2 size={16} color="#EF4444" />
+                        </TouchableOpacity>
+                      )}
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.inputLabel}>PLAN FEE (₹)</Text>
-                      <TextInput
-                        style={styles.textInput}
-                        value={plan.fee.toString()}
-                        onChangeText={(val) =>
-                          handleUpdatePlanField(
-                            index,
-                            'fee',
-                            Math.max(0, parseInt(val, 10) || 0)
-                          )
-                        }
-                        placeholder="500"
-                        placeholderTextColor="#94A3B8"
-                        keyboardType="numeric"
-                      />
+
+                    <Text style={styles.inputLabel}>PLAN NAME</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={plan.name}
+                      onChangeText={(val) => handleUpdatePlanField(index, 'name', val)}
+                      placeholder="e.g. 1 Month Plan"
+                      placeholderTextColor="#94A3B8"
+                    />
+
+                    <View style={styles.planInlineRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.inputLabel}>DURATION (MONTHS)</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={plan.durationMonths.toString()}
+                          onChangeText={(val) =>
+                            handleUpdatePlanField(
+                              index,
+                              'durationMonths',
+                              Math.max(1, parseInt(val, 10) || 1)
+                            )
+                          }
+                          placeholder="1"
+                          placeholderTextColor="#94A3B8"
+                          keyboardType="numeric"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.inputLabel}>PLAN FEE (₹)</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={plan.fee.toString()}
+                          onChangeText={(val) =>
+                            handleUpdatePlanField(
+                              index,
+                              'fee',
+                              Math.max(0, parseInt(val, 10) || 0)
+                            )
+                          }
+                          placeholder="500"
+                          placeholderTextColor="#94A3B8"
+                          keyboardType="numeric"
+                        />
+                      </View>
                     </View>
                   </View>
-                </View>
-              ))}
+                ))}
 
-              <TouchableOpacity
-                style={styles.addPlanBtn}
-                onPress={handleAddNewPlan}
-                activeOpacity={0.8}
-              >
-                <Plus size={16} color="#007AFF" strokeWidth={2.5} />
-                <Text style={styles.addPlanBtnText}>Add Another Plan</Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.addPlanBtn}
+                  onPress={handleAddNewPlan}
+                  activeOpacity={0.8}
+                >
+                  <Plus size={16} color="#007AFF" strokeWidth={2.5} />
+                  <Text style={styles.addPlanBtnText}>Add Another Plan</Text>
+                </TouchableOpacity>
 
-              <ScalePressable style={styles.saveActionBtn} onPress={handleSaveMembership} haptic="success">
-                <Text style={styles.saveActionText}>Save Plans</Text>
-              </ScalePressable>
-            </ScrollView>
+                <ScalePressable style={styles.saveActionBtn} onPress={handleSaveMembership} haptic="success">
+                  <Text style={styles.saveActionText}>Save Plans</Text>
+                </ScalePressable>
+              </ScrollView>
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -930,30 +1065,30 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Admission Fee</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Admission Fee</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
 
-            <Text style={styles.inputLabel}>ONE-TIME ADMISSION CHARGE (₹)</Text>
-            <TextInput
-              style={styles.textInput}
-              value={admissionFeeInput}
-              onChangeText={setAdmissionFeeInput}
-              placeholder="800"
-              placeholderTextColor="#94A3B8"
-              keyboardType="numeric"
-            />
+              <Text style={styles.inputLabel}>ONE-TIME ADMISSION CHARGE (₹)</Text>
+              <TextInput
+                style={styles.textInput}
+                value={admissionFeeInput}
+                onChangeText={setAdmissionFeeInput}
+                placeholder="800"
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+              />
 
-            <ScalePressable style={styles.saveActionBtn} onPress={handleSaveAdmission} haptic="success">
-              <Text style={styles.saveActionText}>Save Admission Fee</Text>
-            </ScalePressable>
+              <ScalePressable style={styles.saveActionBtn} onPress={handleSaveAdmission} haptic="success">
+                <Text style={styles.saveActionText}>Save Admission Fee</Text>
+              </ScalePressable>
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -967,32 +1102,32 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Due Date Policy</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            {['1st of every month', '5th of month', '10th of month', '15th of month'].map((policy) => {
-              const isSelected = settings.dueDatePolicy === policy;
-              return (
-                <TouchableOpacity
-                  key={policy}
-                  style={[styles.optionRow, isSelected && styles.optionRowSelected]}
-                  onPress={() => handleSelectDueDatePolicy(policy)}
-                >
-                  <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
-                    {policy}
-                  </Text>
-                  {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Due Date Policy</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
                 </TouchableOpacity>
-              );
-            })}
+              </View>
+
+              {['1st of every month', '5th of month', '10th of month', '15th of month'].map((policy) => {
+                const isSelected = settings.dueDatePolicy === policy;
+                return (
+                  <TouchableOpacity
+                    key={policy}
+                    style={[styles.optionRow, isSelected && styles.optionRowSelected]}
+                    onPress={() => handleSelectDueDatePolicy(policy)}
+                  >
+                    <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                      {policy}
+                    </Text>
+                    {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1006,35 +1141,35 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>WhatsApp Reminder Template</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>WhatsApp Reminder Template</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
 
-            <Text style={styles.inputLabel}>MESSAGE TEMPLATE</Text>
-            <TextInput
-              style={[styles.textInput, { height: 110, textAlignVertical: 'top' }]}
-              value={whatsAppTemplateInput}
-              onChangeText={setWhatsAppTemplateInput}
-              placeholder="Use {name}, {amount}, {gym} tags"
-              placeholderTextColor="#94A3B8"
-              multiline
-            />
-            <Text style={styles.templateHelpText}>
-              Available tags: <Text style={{ fontWeight: '600' }}>{'{name}'}</Text>,{' '}
-              <Text style={{ fontWeight: '600' }}>{'{amount}'}</Text>,{' '}
-              <Text style={{ fontWeight: '600' }}>{'{gym}'}</Text>
-            </Text>
+              <Text style={styles.inputLabel}>MESSAGE TEMPLATE</Text>
+              <TextInput
+                style={[styles.textInput, { height: 110, textAlignVertical: 'top' }]}
+                value={whatsAppTemplateInput}
+                onChangeText={setWhatsAppTemplateInput}
+                placeholder="Use {name}, {amount}, {gym} tags"
+                placeholderTextColor="#94A3B8"
+                multiline
+              />
+              <Text style={styles.templateHelpText}>
+                Available tags: <Text style={{ fontWeight: '600' }}>{'{name}'}</Text>,{' '}
+                <Text style={{ fontWeight: '600' }}>{'{amount}'}</Text>,{' '}
+                <Text style={{ fontWeight: '600' }}>{'{gym}'}</Text>
+              </Text>
 
-            <ScalePressable style={styles.saveActionBtn} onPress={handleSaveWhatsAppTemplate} haptic="success">
-              <Text style={styles.saveActionText}>Save Template</Text>
-            </ScalePressable>
+              <ScalePressable style={styles.saveActionBtn} onPress={handleSaveWhatsAppTemplate} haptic="success">
+                <Text style={styles.saveActionText}>Save Template</Text>
+              </ScalePressable>
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1048,32 +1183,32 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Daily Summary Time</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            {['08:00 AM', '10:00 AM', '06:00 PM', '08:00 PM', '09:00 PM'].map((timeStr) => {
-              const isSelected = settings.dailySummaryTime === timeStr;
-              return (
-                <TouchableOpacity
-                  key={timeStr}
-                  style={[styles.optionRow, isSelected && styles.optionRowSelected]}
-                  onPress={() => handleSelectSummaryTime(timeStr)}
-                >
-                  <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
-                    {timeStr}
-                  </Text>
-                  {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Daily Summary Time</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
                 </TouchableOpacity>
-              );
-            })}
+              </View>
+
+              {['08:00 AM', '10:00 AM', '06:00 PM', '08:00 PM', '09:00 PM'].map((timeStr) => {
+                const isSelected = settings.dailySummaryTime === timeStr;
+                return (
+                  <TouchableOpacity
+                    key={timeStr}
+                    style={[styles.optionRow, isSelected && styles.optionRowSelected]}
+                    onPress={() => handleSelectSummaryTime(timeStr)}
+                  >
+                    <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                      {timeStr}
+                    </Text>
+                    {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1087,97 +1222,102 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Owner Passcode PIN</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Owner Passcode PIN</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
 
-            <Text style={styles.modalSubHeader}>
-              Verify your current 4-digit PIN to update or disable your gym security passcode.
-            </Text>
+              <Text style={styles.modalSubHeader}>
+                Verify your current 4-digit PIN to update or disable your gym security passcode.
+              </Text>
 
-            {hasExistingPin && (
-              <>
-                <Text style={styles.inputLabel}>CURRENT 4-DIGIT PIN</Text>
-                <TextInput
-                  style={[
-                    styles.textInput,
-                    {
-                      fontSize: 22,
-                      fontWeight: '700',
-                      textAlign: 'center',
-                      letterSpacing: 8,
-                      paddingVertical: 12,
-                    },
-                  ]}
-                  value={currentPasscodeInput}
-                  onChangeText={(text) => setCurrentPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
-                  placeholder="••••"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  secureTextEntry
-                />
-              </>
-            )}
+              {hasExistingPin && (
+                <>
+                  <Text style={styles.inputLabel}>CURRENT 4-DIGIT PIN</Text>
+                  <TextInput
+                    style={[
+                      styles.textInput,
+                      {
+                        fontSize: 22,
+                        fontWeight: '700',
+                        textAlign: 'center',
+                        letterSpacing: 8,
+                        paddingVertical: 12,
+                      },
+                    ]}
+                    value={currentPasscodeInput}
+                    onChangeText={(text) =>
+                      setCurrentPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))
+                    }
+                    placeholder="••••"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="number-pad"
+                    maxLength={4}
+                    secureTextEntry
+                  />
+                </>
+              )}
 
-            <Text style={styles.inputLabel}>NEW 4-DIGIT PASSCODE</Text>
-            <TextInput
-              style={[
-                styles.textInput,
-                {
-                  fontSize: 22,
-                  fontWeight: '700',
-                  textAlign: 'center',
-                  letterSpacing: 8,
-                  paddingVertical: 12,
-                },
-              ]}
-              value={passcodeInput}
-              onChangeText={(text) => setPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
-              placeholder="••••"
-              placeholderTextColor="#94A3B8"
-              keyboardType="number-pad"
-              maxLength={4}
-              secureTextEntry
-            />
+              <Text style={styles.inputLabel}>NEW 4-DIGIT PASSCODE</Text>
+              <TextInput
+                style={[
+                  styles.textInput,
+                  {
+                    fontSize: 22,
+                    fontWeight: '700',
+                    textAlign: 'center',
+                    letterSpacing: 8,
+                    paddingVertical: 12,
+                  },
+                ]}
+                value={passcodeInput}
+                onChangeText={(text) => setPasscodeInput(text.replace(/[^0-9]/g, '').slice(0, 4))}
+                placeholder="••••"
+                placeholderTextColor="#94A3B8"
+                keyboardType="number-pad"
+                maxLength={4}
+                secureTextEntry
+              />
 
-            <ScalePressable
-              style={styles.saveActionBtn}
-              onPress={handleSavePasscode}
-              haptic="success"
-            >
-              <Text style={styles.saveActionText}>Verify &amp; Save New Passcode</Text>
-            </ScalePressable>
-
-            {settings.isPasscodeEnabled !== false && (
-              <TouchableOpacity
-                style={{ marginTop: 12, paddingVertical: 10, alignItems: 'center' }}
-                onPress={async () => {
-                  const isValid = await verifyOwnerPin(currentPasscodeInput);
-                  if (!isValid) {
-                    playTaptic('warning');
-                    Alert.alert('Current PIN Required', 'Enter your current 4-digit PIN above to disable the passcode lock.');
-                    return;
-                  }
-                  playTaptic('selection');
-                  updateSettings({ isPasscodeEnabled: false });
-                  setCurrentPasscodeInput('');
-                  setPasscodeInput('');
-                  setActiveModal(null);
-                }}
+              <ScalePressable
+                style={styles.saveActionBtn}
+                onPress={handleSavePasscode}
+                haptic="success"
               >
-                <Text style={{ color: '#DC2626', fontSize: 13.5, fontWeight: '600' }}>
-                  Disable Passcode Lock
-                </Text>
-              </TouchableOpacity>
-            )}
+                <Text style={styles.saveActionText}>Verify &amp; Save New Passcode</Text>
+              </ScalePressable>
+
+              {settings.isPasscodeEnabled !== false && (
+                <TouchableOpacity
+                  style={{ marginTop: 12, paddingVertical: 10, alignItems: 'center' }}
+                  onPress={async () => {
+                    const isValid = await verifyOwnerPin(currentPasscodeInput);
+                    if (!isValid) {
+                      playTaptic('warning');
+                      Alert.alert(
+                        'Current PIN Required',
+                        'Enter your current 4-digit PIN above to disable the passcode lock.'
+                      );
+                      return;
+                    }
+                    playTaptic('selection');
+                    updateSettings({ isPasscodeEnabled: false });
+                    setCurrentPasscodeInput('');
+                    setPasscodeInput('');
+                    setActiveModal(null);
+                  }}
+                >
+                  <Text style={{ color: '#DC2626', fontSize: 13.5, fontWeight: '600' }}>
+                    Disable Passcode Lock
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1191,48 +1331,48 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Restore Database Backup</Text>
-              <TouchableOpacity onPress={() => setActiveModal(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Restore Database Backup</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
 
-            <Text style={styles.modalSubHeader}>
-              Paste your exported JSON database backup text below. This safely restores your member directory and payment records.
-            </Text>
+              <Text style={styles.modalSubHeader}>
+                Paste your exported JSON database backup text below. This safely restores your member directory and payment records.
+              </Text>
 
-            <Text style={styles.inputLabel}>BACKUP JSON DATA</Text>
-            <TextInput
-              style={[
-                styles.textInput,
-                {
-                  height: 120,
-                  textAlignVertical: 'top',
-                  fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-                  fontSize: 12,
-                },
-              ]}
-              value={restoreJsonInput}
-              onChangeText={setRestoreJsonInput}
-              placeholder='{"version": 1, "members": [...], "payments": [...] }'
-              placeholderTextColor="#94A3B8"
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
+              <Text style={styles.inputLabel}>BACKUP JSON DATA</Text>
+              <TextInput
+                style={[
+                  styles.textInput,
+                  {
+                    height: 120,
+                    textAlignVertical: 'top',
+                    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+                    fontSize: 12,
+                  },
+                ]}
+                value={restoreJsonInput}
+                onChangeText={setRestoreJsonInput}
+                placeholder='{"version": 1, "members": [...], "payments": [...] }'
+                placeholderTextColor="#94A3B8"
+                multiline
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
 
-            <ScalePressable
-              style={[styles.saveActionBtn, { backgroundColor: '#10B981' }]}
-              onPress={handlePerformRestore}
-              haptic="success"
-            >
-              <Text style={styles.saveActionText}>Restore Records</Text>
-            </ScalePressable>
+              <ScalePressable
+                style={[styles.saveActionBtn, { backgroundColor: '#10B981' }]}
+                onPress={handlePerformRestore}
+                haptic="success"
+              >
+                <Text style={styles.saveActionText}>Restore Records</Text>
+              </ScalePressable>
+            </Pressable>
           </Pressable>
-        </Pressable>
         </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
@@ -1329,19 +1469,34 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
 
-  /* Grouped Card */
+  /* Cloud Sync Dashboard Card (Case A: Logged In) */
   syncDashboardCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 22,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(197, 160, 89, 0.3)',
+    borderColor: 'rgba(16, 185, 129, 0.35)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
     shadowRadius: 8,
     elevation: 2,
+  },
+  connectedBadgeRow: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 12,
+    alignSelf: 'flex-start',
+  },
+  connectedBadgeText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#065F46',
   },
   syncDashboardTop: {
     flexDirection: 'row',
@@ -1384,6 +1539,95 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
   },
+  cloudActionsFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E5E7EB',
+    gap: 10,
+  },
+  cloudRestoreInlineBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: 'rgba(197, 160, 89, 0.4)',
+  },
+  cloudRestoreInlineText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#B48A3E',
+  },
+  signOutGoogleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  signOutGoogleText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+
+  /* Offline Mode Card (Case B: Not Logged In) */
+  offlineSyncCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  offlineSyncTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  offlineSyncSub: {
+    fontSize: 13,
+    color: '#64748B',
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  connectGoogleBtn: {
+    backgroundColor: '#111827',
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  connectGoogleBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+
+  /* Grouped Card */
   groupedCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 24,

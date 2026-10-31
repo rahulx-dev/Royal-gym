@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -23,7 +23,9 @@ import {
 } from 'lucide-react-native';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from '../components/animated/ScalePressable';
+import { GoogleAuthModal } from '../components/GoogleAuthModal';
 import { useGym } from '../context/GymContext';
+import { GoogleAuthUser } from '../types';
 import {
   getDeviceCode,
   isDeviceActivated,
@@ -63,9 +65,17 @@ const KEYPAD_ROWS = [
 
 export default function RootIndex() {
   const router = useRouter();
-  const { settings, isHydrated } = useGym();
+  const {
+    settings,
+    isHydrated,
+    isGoogleOnboardingDone,
+    loginWithGoogle,
+    skipGoogleLogin,
+  } = useGym();
 
-  const [screenMode, setScreenMode] = useState<'checking' | 'activation' | 'passcode'>('checking');
+  const [screenMode, setScreenMode] = useState<
+    'checking' | 'activation' | 'google_onboarding' | 'passcode'
+  >('checking');
   const [deviceCode, setDeviceCode] = useState<string>('');
   const [activationInput, setActivationInput] = useState<string>('');
   const [isActivating, setIsActivating] = useState<boolean>(false);
@@ -78,7 +88,24 @@ export default function RootIndex() {
   const [lockoutSeconds, setLockoutSeconds] = useState<number>(0);
   const lockoutTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Initialize and check activation state once context is hydrated
+  /**
+   * Proceed after Gate 1 (Activation) and Gate 2 (Google 1-Time Onboarding) are satisfied:
+   * Checks if Owner Passcode is enabled; otherwise routes directly to `/(tabs)`.
+   */
+  const routeToPasscodeOrMainApp = useCallback(async () => {
+    const existingPinHash = await getSecureItem('owner_pin_hash');
+    if (settings.isPasscodeEnabled === true && existingPinHash) {
+      const lockStatus = await checkLockoutStatus();
+      if (lockStatus.isLocked) {
+        setLockoutSeconds(lockStatus.remainingSeconds);
+      }
+      setScreenMode('passcode');
+    } else {
+      router.replace('/(tabs)');
+    }
+  }, [settings.isPasscodeEnabled, router]);
+
+  // Initialize and check Gate 1 (Device Activation) -> Gate 2 (Google Onboarding) -> Gate 3 (Passcode / Main Tabs)
   useEffect(() => {
     let isMounted = true;
 
@@ -89,6 +116,7 @@ export default function RootIndex() {
         const code = await getDeviceCode();
         if (isMounted) setDeviceCode(code);
 
+        // GATE 1: Offline Device Activation Lock
         const activated = await isDeviceActivated();
         if (!isMounted) return;
 
@@ -97,17 +125,14 @@ export default function RootIndex() {
           return;
         }
 
-        // Device is activated. Check if owner passcode is enabled AND a PIN hash is stored
-        const existingPinHash = await getSecureItem('owner_pin_hash');
-        if (settings.isPasscodeEnabled === true && existingPinHash) {
-          const lockStatus = await checkLockoutStatus();
-          if (lockStatus.isLocked) {
-            setLockoutSeconds(lockStatus.remainingSeconds);
-          }
-          setScreenMode('passcode');
-        } else {
-          router.replace('/(tabs)');
+        // GATE 2: One-Time Google Cloud Onboarding (Sign In or Continue Offline)
+        if (!isGoogleOnboardingDone) {
+          setScreenMode('google_onboarding');
+          return;
         }
+
+        // GATE 3: Owner Passcode (if enabled) or Main App `/(tabs)`
+        await routeToPasscodeOrMainApp();
       } catch {
         if (isMounted) setScreenMode('activation');
       }
@@ -117,7 +142,7 @@ export default function RootIndex() {
       isMounted = false;
       if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
     };
-  }, [isHydrated, settings.isPasscodeEnabled, router]);
+  }, [isHydrated, isGoogleOnboardingDone, routeToPasscodeOrMainApp]);
 
   // Lockout countdown timer
   useEffect(() => {
@@ -162,7 +187,7 @@ export default function RootIndex() {
     }
   };
 
-  // Perform Activation Verification
+  // Perform Activation Verification (Gate 1 -> Gate 2)
   const handleActivate = async () => {
     if (!activationInput.trim()) {
       setActivationError('Please enter the 10-character activation code.');
@@ -182,22 +207,34 @@ export default function RootIndex() {
         return;
       }
 
-      // Valid activation code!
+      // Valid activation code! Mark device activated in SecureStore
       await markDeviceActivated(activationInput);
       playTaptic('success');
 
-      const existingPinHash = await getSecureItem('owner_pin_hash');
-      if (settings.isPasscodeEnabled === true && existingPinHash) {
-        setScreenMode('passcode');
-      } else {
-        router.replace('/(tabs)');
+      // Proceed to Gate 2: Check if 1-time Google Onboarding is completed
+      if (!isGoogleOnboardingDone) {
+        setScreenMode('google_onboarding');
+        return;
       }
+
+      await routeToPasscodeOrMainApp();
     } catch {
       playTaptic('warning');
       setActivationError('Activation failed. Please try again.');
     } finally {
       setIsActivating(false);
     }
+  };
+
+  // Gate 2 Handlers: Google Sign-In or Skip Offline
+  const handleOnboardingGoogleLogin = async (user: GoogleAuthUser) => {
+    await loginWithGoogle(user);
+    await routeToPasscodeOrMainApp();
+  };
+
+  const handleOnboardingSkipOffline = async () => {
+    await skipGoogleLogin();
+    await routeToPasscodeOrMainApp();
   };
 
   // Keypad logic for Owner PIN
@@ -273,7 +310,7 @@ export default function RootIndex() {
     );
   }
 
-  // 2. One-Time Device Activation Screen
+  // 2. Gate 1: One-Time Device Activation Screen
   if (screenMode === 'activation') {
     return (
       <SafeAreaView style={styles.activationSafeArea}>
@@ -372,7 +409,21 @@ export default function RootIndex() {
     );
   }
 
-  // 3. Owner Passcode Screen (If owner passcode is enabled in Settings)
+  // 3. Gate 2: One-Time Google Sign-In Onboarding Screen (with "Continue without Login" skip)
+  if (screenMode === 'google_onboarding') {
+    return (
+      <SafeAreaView style={styles.onboardingSafeArea}>
+        <GoogleAuthModal
+          mode="screen"
+          onGoogleLogin={handleOnboardingGoogleLogin}
+          onSkipOffline={handleOnboardingSkipOffline}
+          defaultGymName={settings.gymName || 'Royal Gym'}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  // 4. Gate 3: Owner Passcode Screen (If owner passcode is enabled in Settings)
   const isLocked = lockoutSeconds > 0;
 
   return (
@@ -486,6 +537,10 @@ const styles = StyleSheet.create({
   activationSafeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+  onboardingSafeArea: {
+    flex: 1,
+    backgroundColor: '#F8F9FA',
   },
   activationContent: {
     flexGrow: 1,

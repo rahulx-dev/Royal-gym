@@ -1,6 +1,12 @@
 export type PaymentStatus = 'PENDING' | 'PAID' | 'PARTIAL';
 export type PaymentMode = 'UPI' | 'CASH';
 
+export interface GoogleAuthUser {
+  email: string;
+  name: string;
+  photoUrl?: string;
+}
+
 export interface MemberHistoryItem {
   id: string;
   monthYear: string;
@@ -131,6 +137,8 @@ export interface FinancialStats {
 }
 
 export interface SyncStatusState {
+  isAuthenticated: boolean;
+  user?: GoogleAuthUser | null;
   isOnline: boolean;
   isSyncing: boolean;
   pendingCount: number;

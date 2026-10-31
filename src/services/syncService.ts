@@ -12,7 +12,7 @@ import {
   GYM_TENANT_ID,
   isFirebaseConfigured,
 } from './firebase';
-import { Member, PaymentTransaction, GymSettings } from '../types';
+import { Member, PaymentTransaction, GymSettings, GoogleAuthUser } from '../types';
 import { readAvatarAsBase64DataUri } from '../utils/avatarStorage';
 
 const SYNC_QUEUE_STORAGE_KEY = '@royal_gym_sync_queue_v1';
@@ -89,18 +89,43 @@ export interface SyncExecutionResult {
 
 /**
  * 100% FREE SPARK-PLAN SYNC ENGINE (Zero Firebase Storage / Zero Credit Card Required):
- * Converts local compressed 400x400 JPEG avatars (~30 KB) into inline Base64 Data URIs
- * (`data:image/jpeg;base64,...`) and stores them directly inside the member's Firestore
- * document (`gyms/royal_gym/members/{memberId}`), alongside payment transactions.
+ * - Guards execution: only syncs to Firestore when `isAuthenticated === true`.
+ *   If false (Offline Mode), skips silently and preserves the local pending queue.
+ * - Converts local compressed 400x400 JPEG avatars (~30 KB) into inline Base64 Data URIs
+ *   (`data:image/jpeg;base64,...`) and stores them directly inside the member's Firestore
+ *   document (`gyms/royal_gym/members/{memberId}`), alongside payment transactions.
  */
 export async function performBackgroundSync(params: {
   queue: PendingSyncQueue;
   members: Member[];
   payments: PaymentTransaction[];
   settings: GymSettings;
+  isAuthenticated?: boolean;
+  googleUser?: GoogleAuthUser | null;
   forceAll?: boolean;
 }): Promise<SyncExecutionResult> {
-  const { queue, members, payments, settings, forceAll = false } = params;
+  const {
+    queue,
+    members,
+    payments,
+    settings,
+    isAuthenticated = false,
+    googleUser = null,
+    forceAll = false,
+  } = params;
+
+  // Guard: Only execute Firestore sync if user is authenticated with Google
+  if (!isAuthenticated) {
+    return {
+      success: false,
+      syncedMembersCount: 0,
+      syncedPaymentsCount: 0,
+      updatedAvatarUrls: {},
+      syncedAt: '',
+      remainingQueue: queue,
+    };
+  }
+
   const nowIso = new Date().toISOString();
 
   const targetMemberIds = forceAll
@@ -155,6 +180,7 @@ export async function performBackgroundSync(params: {
         JSON.stringify({
           ...member,
           cloudPhotoUrl: inlineBase64Avatar || null,
+          syncedByEmail: googleUser?.email || null,
           syncedAt: nowIso,
         })
       );
@@ -174,6 +200,7 @@ export async function performBackgroundSync(params: {
       const sanitizedTxn = JSON.parse(
         JSON.stringify({
           ...txn,
+          syncedByEmail: googleUser?.email || null,
           syncedAt: nowIso,
         })
       );
@@ -182,7 +209,7 @@ export async function performBackgroundSync(params: {
     await batch.commit();
   }
 
-  // 3. Sync gym settings metadata
+  // 3. Sync gym settings metadata & connected Google account info
   if (queue.settingsDirty || forceAll) {
     const settingsDocRef = doc(db, 'gyms', GYM_TENANT_ID);
     await setDoc(
@@ -190,6 +217,7 @@ export async function performBackgroundSync(params: {
       JSON.parse(
         JSON.stringify({
           settings,
+          connectedGoogleUser: googleUser || null,
           updatedAt: nowIso,
         })
       ),

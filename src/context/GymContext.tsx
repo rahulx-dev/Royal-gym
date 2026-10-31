@@ -13,6 +13,7 @@ import {
   GymBackupData,
   DatabaseEnvelope,
   SyncStatusState,
+  GoogleAuthUser,
 } from '../types';
 import {
   formatDate,
@@ -42,6 +43,10 @@ const STORAGE_KEY_PAYMENTS = '@royal_gym_payments_v2';
 const STORAGE_KEY_SETTINGS = '@royal_gym_settings_v2';
 const STORAGE_KEY_RECEIPT_SEQ = '@royal_gym_receipt_seq_v2';
 const STORAGE_KEY_MEMBER_SEQ = '@royal_gym_member_seq_v2';
+
+// Persistent storage keys for 1-Time Google Onboarding & Cloud Auth
+export const STORAGE_KEY_GOOGLE_ONBOARDING_DONE = '@royal_gym_google_onboarding_done_v1';
+export const STORAGE_KEY_GOOGLE_USER = '@royal_gym_google_user_v1';
 
 // Zero-default-data state as required by Critical Architecture Rule #2
 const INITIAL_MEMBERS: Member[] = [];
@@ -400,7 +405,12 @@ interface GymContextType {
   settings: GymSettings;
   stats: FinancialStats;
   syncState: SyncStatusState;
+  googleUser: GoogleAuthUser | null;
+  isGoogleOnboardingDone: boolean;
   isHydrated: boolean;
+  loginWithGoogle: (user?: GoogleAuthUser) => Promise<void>;
+  skipGoogleLogin: () => Promise<void>;
+  logoutGoogle: () => Promise<void>;
   markMemberPaid: (memberId: string, mode?: PaymentMode) => PaymentReceipt | null;
   recordCustomPayment: (
     memberId: string,
@@ -448,6 +458,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [receiptSeq, setReceiptSeq] = useState(1001);
   const [memberSeq, setMemberSeq] = useState(101);
   const [isHydrated, setIsHydrated] = useState(false);
+
+  // Google Auth & 1-Time Onboarding state
+  const [googleUser, setGoogleUser] = useState<GoogleAuthUser | null>(null);
+  const [isGoogleOnboardingDone, setIsGoogleOnboardingDone] = useState<boolean>(false);
 
   // Offline-first background sync queue & state
   const [syncQueue, setSyncQueue] = useState<PendingSyncQueue>({
@@ -517,6 +531,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           storedMemberSeq,
           storedSyncQueue,
           storedLastSynced,
+          storedGoogleOnboardingDone,
+          storedGoogleUserRaw,
         ] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEY_DATABASE_V3),
           AsyncStorage.getItem(STORAGE_KEY_MEMBERS),
@@ -526,7 +542,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           AsyncStorage.getItem(STORAGE_KEY_MEMBER_SEQ),
           loadPendingSyncQueue(),
           loadLastSyncedTimestamp(),
+          AsyncStorage.getItem(STORAGE_KEY_GOOGLE_ONBOARDING_DONE),
+          AsyncStorage.getItem(STORAGE_KEY_GOOGLE_USER),
         ]);
+
+        let parsedGoogleUser: GoogleAuthUser | null = null;
+        if (storedGoogleUserRaw) {
+          try {
+            const u = JSON.parse(storedGoogleUserRaw);
+            if (u && typeof u.email === 'string' && u.email.trim()) {
+              parsedGoogleUser = {
+                email: u.email.trim(),
+                name: typeof u.name === 'string' && u.name.trim() ? u.name.trim() : 'Royal Gym Owner',
+                photoUrl: typeof u.photoUrl === 'string' ? u.photoUrl : undefined,
+              };
+            }
+          } catch {
+            parsedGoogleUser = null;
+          }
+        }
 
         let rawMembers = INITIAL_MEMBERS;
         let rawPayments = INITIAL_PAYMENTS;
@@ -637,6 +671,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSettings(rawSettings);
           setSyncQueue(storedSyncQueue);
           setLastSyncedAt(storedLastSynced || rawSettings.lastSynced);
+          setGoogleUser(parsedGoogleUser);
+          setIsGoogleOnboardingDone(
+            storedGoogleOnboardingDone === 'true' || Boolean(parsedGoogleUser)
+          );
         }
 
         const initialEnvelope: DatabaseEnvelope = {
@@ -691,10 +729,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubscribe();
   }, []);
 
-  // Silent Background Auto-Sync Worker
+  // Silent Background Auto-Sync Worker (Only runs when googleUser !== null)
   const runSyncWorker = useCallback(
-    async (forceAll = false): Promise<boolean> => {
+    async (forceAll = false, overrideUser?: GoogleAuthUser | null): Promise<boolean> => {
+      const activeUser = overrideUser !== undefined ? overrideUser : googleUser;
+      const isAuthenticated = activeUser !== null;
+
+      // Guard: Only execute Firestore sync if authenticated with Google
+      if (!isAuthenticated) return false;
       if (syncInFlightRef.current || !isHydrated) return false;
+
       const pendingCount = getPendingSyncCount(syncQueue);
       if (!forceAll && (!isOnline || pendingCount === 0)) return false;
 
@@ -708,13 +752,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           members,
           payments,
           settings,
+          isAuthenticated: true,
+          googleUser: activeUser,
           forceAll,
         });
+
+        if (!result.success) {
+          return false;
+        }
 
         setSyncQueue(result.remainingQueue);
         setLastSyncedAt(result.syncedAt);
 
-        // Update any member cloudPhotoUrl returned by Firebase Storage upload
+        // Update any member cloudPhotoUrl returned by Base64 encoding
         const uploadedIds = Object.keys(result.updatedAvatarUrls);
         if (uploadedIds.length > 0) {
           setMembers((prev) =>
@@ -737,12 +787,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsSyncing(false);
       }
     },
-    [isHydrated, isOnline, syncQueue, members, payments, settings]
+    [googleUser, isHydrated, isOnline, syncQueue, members, payments, settings]
   );
 
-  // Trigger silent background sync when network comes online or queue has items
+  // Trigger silent background sync when authenticated, online, and queue has items
   useEffect(() => {
-    if (!isHydrated || !isOnline) return;
+    if (!isHydrated || !isOnline || !googleUser) return;
     if (getPendingSyncCount(syncQueue) === 0) return;
 
     const timer = setTimeout(() => {
@@ -750,7 +800,45 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [isHydrated, isOnline, syncQueue, runSyncWorker]);
+  }, [isHydrated, isOnline, googleUser, syncQueue, runSyncWorker]);
+
+  // Google Sign-In Method: saves user, marks 1-time onboarding done, turns Cloud Sync ON
+  const loginWithGoogle = useCallback(
+    async (user?: GoogleAuthUser): Promise<void> => {
+      const authenticatedUser: GoogleAuthUser = user || {
+        email: 'royalgym.bokaro@gmail.com',
+        name: `${settings.gymName || 'Royal Gym'} Owner`,
+      };
+
+      setGoogleUser(authenticatedUser);
+      setIsGoogleOnboardingDone(true);
+
+      await Promise.all([
+        AsyncStorage.setItem(STORAGE_KEY_GOOGLE_USER, JSON.stringify(authenticatedUser)),
+        AsyncStorage.setItem(STORAGE_KEY_GOOGLE_ONBOARDING_DONE, 'true'),
+      ]);
+
+      // Trigger immediate background sync of all existing local records
+      setTimeout(() => {
+        runSyncWorker(true, authenticatedUser);
+      }, 200);
+    },
+    [settings.gymName, runSyncWorker]
+  );
+
+  // Offline Skip Method: marks onboarding done (`googleUser: null`), keeps Cloud Sync OFF
+  const skipGoogleLogin = useCallback(async (): Promise<void> => {
+    setGoogleUser(null);
+    setIsGoogleOnboardingDone(true);
+    await AsyncStorage.setItem(STORAGE_KEY_GOOGLE_ONBOARDING_DONE, 'true');
+  }, []);
+
+  // Logout Method: clears Google user, turns off Cloud Sync, keeps 100% of local data intact
+  const logoutGoogle = useCallback(async (): Promise<void> => {
+    setGoogleUser(null);
+    setLastSyncError(undefined);
+    await AsyncStorage.removeItem(STORAGE_KEY_GOOGLE_USER);
+  }, []);
 
   // Synchronized Members with Due Policy and Absent Month Status
   const computedMembers = useMemo(() => {
@@ -833,13 +921,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncState: SyncStatusState = useMemo(
     () => ({
+      isAuthenticated: googleUser !== null,
+      user: googleUser,
       isOnline,
       isSyncing,
       pendingCount: getPendingSyncCount(syncQueue),
       lastSyncedAt,
       lastError: lastSyncError,
     }),
-    [isOnline, isSyncing, syncQueue, lastSyncedAt, lastSyncError]
+    [googleUser, isOnline, isSyncing, syncQueue, lastSyncedAt, lastSyncError]
   );
 
   // Quick Mark Member Paid (< 100ms optimistic execution)
@@ -1620,6 +1710,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const restoreFromCloud = async (): Promise<{ membersCount: number; paymentsCount: number } | null> => {
+    if (!googleUser) return null;
     const cloudData = await pullCloudBackupFromFirestore();
     if (!cloudData || (cloudData.members.length === 0 && cloudData.payments.length === 0)) {
       return null;
@@ -1648,7 +1739,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settings,
         stats,
         syncState,
+        googleUser,
+        isGoogleOnboardingDone,
         isHydrated,
+        loginWithGoogle,
+        skipGoogleLogin,
+        logoutGoogle,
         markMemberPaid,
         recordCustomPayment,
         addMember,
