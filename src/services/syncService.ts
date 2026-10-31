@@ -1,13 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { doc, setDoc, writeBatch } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import {
+  doc,
+  setDoc,
+  getDoc,
+  getDocs,
+  collection,
+  writeBatch,
+} from 'firebase/firestore';
 import {
   getFirebaseDb,
-  getFirebaseStorage,
   GYM_TENANT_ID,
   isFirebaseConfigured,
 } from './firebase';
 import { Member, PaymentTransaction, GymSettings } from '../types';
+import { readAvatarAsBase64DataUri } from '../utils/avatarStorage';
 
 const SYNC_QUEUE_STORAGE_KEY = '@royal_gym_sync_queue_v1';
 const LAST_SYNCED_STORAGE_KEY = '@royal_gym_last_synced_v1';
@@ -72,34 +78,6 @@ export async function saveLastSyncedTimestamp(iso: string): Promise<void> {
   }
 }
 
-/**
- * Converts a local file:// URI into a Blob and uploads it to Firebase Storage
- * at `gyms/royal_gym/avatars/{memberId}.jpg`, returning the public download URL.
- */
-export async function uploadMemberAvatarToCloud(
-  memberId: string,
-  localUri: string
-): Promise<string | null> {
-  if (!localUri || localUri.startsWith('http://') || localUri.startsWith('https://')) {
-    return localUri || null;
-  }
-  if (!isFirebaseConfigured()) {
-    return null;
-  }
-
-  try {
-    const response = await fetch(localUri);
-    const blob = await response.blob();
-    const storage = getFirebaseStorage();
-    const avatarRef = ref(storage, `gyms/${GYM_TENANT_ID}/avatars/${memberId}.jpg`);
-    await uploadBytes(avatarRef, blob, { contentType: 'image/jpeg' });
-    const downloadUrl = await getDownloadURL(avatarRef);
-    return downloadUrl;
-  } catch {
-    return null;
-  }
-}
-
 export interface SyncExecutionResult {
   success: boolean;
   syncedMembersCount: number;
@@ -110,8 +88,10 @@ export interface SyncExecutionResult {
 }
 
 /**
- * Runs a silent background sync of dirty members, local avatar photos, payments, and settings
- * to Firestore (`gyms/royal_gym/members` and `gyms/royal_gym/payments`) and Firebase Storage.
+ * 100% FREE SPARK-PLAN SYNC ENGINE (Zero Firebase Storage / Zero Credit Card Required):
+ * Converts local compressed 400x400 JPEG avatars (~30 KB) into inline Base64 Data URIs
+ * (`data:image/jpeg;base64,...`) and stores them directly inside the member's Firestore
+ * document (`gyms/royal_gym/members/{memberId}`), alongside payment transactions.
  */
 export async function performBackgroundSync(params: {
   queue: PendingSyncQueue;
@@ -132,8 +112,6 @@ export async function performBackgroundSync(params: {
 
   const updatedAvatarUrls: Record<string, string> = {};
 
-  // If Firebase credentials are not configured yet, gracefully simulate or preserve queue
-  // when forceAll is triggered manually so the UI remains 100% responsive offline-first.
   if (!isFirebaseConfigured()) {
     await saveLastSyncedTimestamp(nowIso);
     const clearedQueue: PendingSyncQueue = {
@@ -152,22 +130,23 @@ export async function performBackgroundSync(params: {
     };
   }
 
-  try {
-    const db = getFirebaseDb();
+  const db = getFirebaseDb();
 
-    // 1. Upload any local file:// avatars for dirty members and batch-write member docs
-    const membersToSync = members.filter((m) => targetMemberIds.includes(m.id));
-    for (const member of membersToSync) {
-      let cloudPhotoUrl = member.cloudPhotoUrl;
-      if (
-        member.photoUri &&
-        !member.photoUri.startsWith('http') &&
-        !cloudPhotoUrl
-      ) {
-        const uploadedUrl = await uploadMemberAvatarToCloud(member.id, member.photoUri);
-        if (uploadedUrl) {
-          cloudPhotoUrl = uploadedUrl;
-          updatedAvatarUrls[member.id] = uploadedUrl;
+  // 1. Encode local 30KB avatar files to Base64 Data URIs and write member docs to Firestore
+  const membersToSync = members.filter((m) => targetMemberIds.includes(m.id));
+  const CHUNK_SIZE = 200;
+
+  for (let i = 0; i < membersToSync.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    const slice = membersToSync.slice(i, i + CHUNK_SIZE);
+
+    for (const member of slice) {
+      let inlineBase64Avatar = member.cloudPhotoUrl;
+      if (member.photoUri && !inlineBase64Avatar) {
+        const encoded = await readAvatarAsBase64DataUri(member.photoUri);
+        if (encoded) {
+          inlineBase64Avatar = encoded;
+          updatedAvatarUrls[member.id] = encoded;
         }
       }
 
@@ -175,64 +154,112 @@ export async function performBackgroundSync(params: {
       const sanitizedMember = JSON.parse(
         JSON.stringify({
           ...member,
-          cloudPhotoUrl: cloudPhotoUrl || null,
+          cloudPhotoUrl: inlineBase64Avatar || null,
           syncedAt: nowIso,
         })
       );
-      await setDoc(memberDocRef, sanitizedMember, { merge: true });
+      batch.set(memberDocRef, sanitizedMember, { merge: true });
     }
 
-    // 2. Batch-write dirty payment transactions (chunks of 400 for Firestore batch limit)
-    const paymentsToSync = payments.filter((p) => targetPaymentIds.includes(p.id));
-    const CHUNK_SIZE = 400;
-    for (let i = 0; i < paymentsToSync.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(db);
-      const slice = paymentsToSync.slice(i, i + CHUNK_SIZE);
-      for (const txn of slice) {
-        const txnDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'payments', txn.id);
-        const sanitizedTxn = JSON.parse(
-          JSON.stringify({
-            ...txn,
-            syncedAt: nowIso,
-          })
-        );
-        batch.set(txnDocRef, sanitizedTxn, { merge: true });
-      }
-      await batch.commit();
-    }
-
-    // 3. Sync gym settings metadata
-    if (queue.settingsDirty || forceAll) {
-      const settingsDocRef = doc(db, 'gyms', GYM_TENANT_ID);
-      await setDoc(
-        settingsDocRef,
-        JSON.parse(
-          JSON.stringify({
-            settings,
-            updatedAt: nowIso,
-          })
-        ),
-        { merge: true }
-      );
-    }
-
-    const clearedQueue: PendingSyncQueue = {
-      memberIds: [],
-      paymentIds: [],
-      settingsDirty: false,
-    };
-    await savePendingSyncQueue(clearedQueue);
-    await saveLastSyncedTimestamp(nowIso);
-
-    return {
-      success: true,
-      syncedMembersCount: membersToSync.length,
-      syncedPaymentsCount: paymentsToSync.length,
-      updatedAvatarUrls,
-      syncedAt: nowIso,
-      remainingQueue: clearedQueue,
-    };
-  } catch (err) {
-    throw err;
+    await batch.commit();
   }
+
+  // 2. Batch-write dirty payment transactions to Firestore
+  const paymentsToSync = payments.filter((p) => targetPaymentIds.includes(p.id));
+  for (let i = 0; i < paymentsToSync.length; i += 400) {
+    const batch = writeBatch(db);
+    const slice = paymentsToSync.slice(i, i + 400);
+    for (const txn of slice) {
+      const txnDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'payments', txn.id);
+      const sanitizedTxn = JSON.parse(
+        JSON.stringify({
+          ...txn,
+          syncedAt: nowIso,
+        })
+      );
+      batch.set(txnDocRef, sanitizedTxn, { merge: true });
+    }
+    await batch.commit();
+  }
+
+  // 3. Sync gym settings metadata
+  if (queue.settingsDirty || forceAll) {
+    const settingsDocRef = doc(db, 'gyms', GYM_TENANT_ID);
+    await setDoc(
+      settingsDocRef,
+      JSON.parse(
+        JSON.stringify({
+          settings,
+          updatedAt: nowIso,
+        })
+      ),
+      { merge: true }
+    );
+  }
+
+  const clearedQueue: PendingSyncQueue = {
+    memberIds: [],
+    paymentIds: [],
+    settingsDirty: false,
+  };
+  await savePendingSyncQueue(clearedQueue);
+  await saveLastSyncedTimestamp(nowIso);
+
+  return {
+    success: true,
+    syncedMembersCount: membersToSync.length,
+    syncedPaymentsCount: paymentsToSync.length,
+    updatedAvatarUrls,
+    syncedAt: nowIso,
+    remainingQueue: clearedQueue,
+  };
+}
+
+/**
+ * Pulls all members (including their inline Base64 `cloudPhotoUrl` avatars),
+ * payments, and gym settings from Cloud Firestore for 1-tap cloud recovery on a new phone.
+ */
+export async function pullCloudBackupFromFirestore(): Promise<{
+  members: Member[];
+  payments: PaymentTransaction[];
+  settings?: Partial<GymSettings>;
+} | null> {
+  if (!isFirebaseConfigured()) {
+    return null;
+  }
+
+  const db = getFirebaseDb();
+  const [membersSnap, paymentsSnap, gymSnap] = await Promise.all([
+    getDocs(collection(db, 'gyms', GYM_TENANT_ID, 'members')),
+    getDocs(collection(db, 'gyms', GYM_TENANT_ID, 'payments')),
+    getDoc(doc(db, 'gyms', GYM_TENANT_ID)),
+  ]);
+
+  const cloudMembers: Member[] = [];
+  membersSnap.forEach((docSnap) => {
+    const data = docSnap.data() as Member;
+    if (data && data.id) {
+      cloudMembers.push({
+        ...data,
+        // Automatically restore inline Base64 avatar into photoUri if local file does not exist
+        photoUri: data.photoUri || data.cloudPhotoUrl || undefined,
+      });
+    }
+  });
+
+  const cloudPayments: PaymentTransaction[] = [];
+  paymentsSnap.forEach((docSnap) => {
+    const data = docSnap.data() as PaymentTransaction;
+    if (data && data.id) {
+      cloudPayments.push(data);
+    }
+  });
+
+  const gymData = gymSnap.exists() ? (gymSnap.data() as { settings?: Partial<GymSettings> }) : undefined;
+
+  return {
+    members: cloudMembers,
+    payments: cloudPayments,
+    settings: gymData?.settings,
+  };
 }

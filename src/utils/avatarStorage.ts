@@ -17,7 +17,7 @@ async function ensureAvatarDirExists(): Promise<void> {
 }
 
 /**
- * Center-crops and resizes any image to max 400x400 square, compresses to JPEG 0.7 (~30KB-50KB),
+ * Center-crops and resizes any image to max 400x400 square, compresses to JPEG 0.7 (~30KB-45KB),
  * and saves it persistently in `FileSystem.documentDirectory + 'avatars/'`.
  */
 export async function compressAndSaveAvatar(
@@ -73,6 +73,35 @@ export async function compressAndSaveAvatar(
   });
 
   return destUri;
+}
+
+/**
+ * Reads a local compressed 400x400 JPEG file (~30KB) and returns a compact
+ * `data:image/jpeg;base64,...` data URI so it can be stored directly inside
+ * a free Cloud Firestore document without needing paid Firebase Storage!
+ */
+export async function readAvatarAsBase64DataUri(localUri?: string | null): Promise<string | null> {
+  if (!localUri) return null;
+  if (localUri.startsWith('data:image/')) {
+    return localUri;
+  }
+  if (localUri.startsWith('http://') || localUri.startsWith('https://')) {
+    return localUri;
+  }
+
+  try {
+    if (Platform.OS !== 'web' && FileSystem.documentDirectory) {
+      const base64 = await FileSystem.readAsStringAsync(localUri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      if (base64) {
+        return `data:image/jpeg;base64,${base64}`;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**

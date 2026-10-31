@@ -33,6 +33,7 @@ import {
   getPendingSyncCount,
   loadLastSyncedTimestamp,
   performBackgroundSync,
+  pullCloudBackupFromFirestore,
 } from '../services/syncService';
 
 const STORAGE_KEY_DATABASE_V3 = '@royal_gym_database_v3';
@@ -430,6 +431,7 @@ interface GymContextType {
   updateSettings: (newSettings: Partial<GymSettings>) => void;
   resetToSampleData: () => void;
   triggerManualSync: () => Promise<boolean>;
+  restoreFromCloud: () => Promise<{ membersCount: number; paymentsCount: number } | null>;
 }
 
 const GymContext = createContext<GymContextType | null>(null);
@@ -756,6 +758,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const computed = computeMemberDueStatus(m, settings);
       return {
         ...m,
+        photoUri: m.photoUri || m.cloudPhotoUrl,
         dueAmount: computed.dueAmount,
         dueStatusText: computed.dueStatusText,
         status: computed.status,
@@ -1616,6 +1619,27 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return await runSyncWorker(true);
   };
 
+  const restoreFromCloud = async (): Promise<{ membersCount: number; paymentsCount: number } | null> => {
+    const cloudData = await pullCloudBackupFromFirestore();
+    if (!cloudData || (cloudData.members.length === 0 && cloudData.payments.length === 0)) {
+      return null;
+    }
+    const migrated = migrateToV3({
+      members: cloudData.members,
+      payments: cloudData.payments,
+      settings: cloudData.settings ? { ...settings, ...cloudData.settings } : settings,
+    });
+    setMembers(migrated.members);
+    setPayments(migrated.payments);
+    if (cloudData.settings) {
+      setSettings((prev) => ({ ...prev, ...cloudData.settings }));
+    }
+    return {
+      membersCount: migrated.members.length,
+      paymentsCount: migrated.payments.length,
+    };
+  };
+
   return (
     <GymContext.Provider
       value={{
@@ -1639,6 +1663,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateSettings,
         resetToSampleData,
         triggerManualSync,
+        restoreFromCloud,
       }}
     >
       {children}
