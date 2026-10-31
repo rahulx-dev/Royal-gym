@@ -5,10 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Linking,
-  Modal,
-  Pressable,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -23,16 +19,14 @@ import {
   QrCode,
   CircleDot,
   Receipt,
-  X,
-  Share2,
 } from 'lucide-react-native';
 import { useGym, parsePaymentDate } from '../../context/GymContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
-import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
+import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
-import { formatRupees, getWhatsAppReceiptUrl } from '../../utils/format';
+import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
-import { PaymentTransaction } from '../../types';
+import { PaymentTransaction, PaymentReceipt } from '../../types';
 
 type FilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
 
@@ -46,16 +40,7 @@ export default function PaymentsScreen() {
   // Month navigation state
   const [selectedMonthOffset, setSelectedMonthOffset] = useState(0);
 
-  const [celebration, setCelebration] = useState<{
-    visible: boolean;
-    amount: number;
-    memberName: string;
-    receiptNumber?: string;
-  }>({
-    visible: false,
-    amount: 0,
-    memberName: '',
-  });
+  const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
 
   // Calculate current month display with offset
   const targetDate = useMemo(() => {
@@ -158,47 +143,6 @@ export default function PaymentsScreen() {
     [yesterdayTxns]
   );
   const earlierSum = useMemo(() => earlierTxns.reduce((s, t) => s + t.amount, 0), [earlierTxns]);
-
-  // Handle WhatsApp Receipt share
-  const handleShareReceipt = async (txn: PaymentTransaction) => {
-    playTaptic('light');
-    const cleanPhone = (txn.memberPhone || '').replace(/\D/g, '');
-    if (!cleanPhone || cleanPhone.length < 10) {
-      Alert.alert(
-        'No Valid Phone',
-        `Cannot send receipt. Member ${txn.memberName} does not have a valid 10-digit phone number.`
-      );
-      return;
-    }
-
-    const member = members.find((m) => m.id === txn.memberId);
-    const receiptData = {
-      receiptNumber: txn.receiptNumber,
-      date: txn.dateStr,
-      time: txn.time,
-      memberName: txn.memberName,
-      phone: txn.memberPhone,
-      memberId: txn.memberId,
-      amount: txn.amount,
-      mode: txn.mode,
-      plan: member?.plan || 'Monthly Plan',
-      gymName: settings.gymName,
-      location: settings.location,
-      remainingDue: txn.remainingBalance || 0,
-    };
-
-    const url = getWhatsAppReceiptUrl(receiptData);
-    try {
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert('Cannot Open WhatsApp', 'WhatsApp application is not installed or available on this device.');
-      }
-    } catch {
-      Alert.alert('Sharing Error', 'Could not launch WhatsApp.');
-    }
-  };
 
   // Format subtitle cleanly from transaction fields
   const formatTxnSubtitle = (txn: PaymentTransaction) => {
@@ -682,78 +626,6 @@ export default function PaymentsScreen() {
         </ScalePressable>
       </View>
 
-      {/* ========================================================
-          RECEIPT DETAILS MODAL
-          ======================================================== */}
-      <Modal
-        visible={Boolean(selectedTxn)}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setSelectedTxn(null)}
-      >
-        <Pressable style={styles.modalOverlay} onPress={() => setSelectedTxn(null)}>
-          <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleRow}>
-                <Receipt size={18} color="#0066FF" strokeWidth={2.2} />
-                <Text style={styles.modalTitle}>Payment Receipt</Text>
-              </View>
-              <TouchableOpacity onPress={() => setSelectedTxn(null)}>
-                <X size={20} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            {selectedTxn && (
-              <View style={styles.receiptContent}>
-                <View style={styles.receiptBanner}>
-                  <Text style={styles.receiptAmountLarge}>{formatRupees(selectedTxn.amount)}</Text>
-                  <Text style={styles.receiptStatusLabel}>Payment Completed</Text>
-                  <Text style={styles.receiptNumberPill}>{selectedTxn.receiptNumber}</Text>
-                </View>
-
-                <View style={styles.receiptDetailsBox}>
-                  <View style={styles.receiptDetailRow}>
-                    <Text style={styles.detailLabel}>Member Name</Text>
-                    <Text style={styles.detailValue}>{selectedTxn.memberName}</Text>
-                  </View>
-                  <View style={styles.detailDivider} />
-                  <View style={styles.receiptDetailRow}>
-                    <Text style={styles.detailLabel}>Payment Mode</Text>
-                    <Text style={styles.detailValue}>{selectedTxn.mode}</Text>
-                  </View>
-                  <View style={styles.detailDivider} />
-                  <View style={styles.receiptDetailRow}>
-                    <Text style={styles.detailLabel}>Date &amp; Time</Text>
-                    <Text style={styles.detailValue}>
-                      {selectedTxn.dateStr} • {selectedTxn.time}
-                    </Text>
-                  </View>
-                  <View style={styles.detailDivider} />
-                  <View style={styles.receiptDetailRow}>
-                    <Text style={styles.detailLabel}>Remaining Due</Text>
-                    <Text style={[styles.detailValue, { color: selectedTxn.remainingBalance ? '#DC2626' : '#16A34A' }]}>
-                      {selectedTxn.remainingBalance ? formatRupees(selectedTxn.remainingBalance) : '₹0 (Cleared)'}
-                    </Text>
-                  </View>
-                </View>
-
-                <ScalePressable
-                  style={styles.whatsAppShareBtn}
-                  onPress={() => {
-                    handleShareReceipt(selectedTxn);
-                    setSelectedTxn(null);
-                  }}
-                  haptic="success"
-                >
-                  <Share2 size={16} color="#FFFFFF" strokeWidth={2.2} />
-                  <Text style={styles.whatsAppShareText}>Share Receipt via WhatsApp</Text>
-                </ScalePressable>
-              </View>
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
-
       {/* Record Payment Sheet */}
       <RecordPaymentModal
         visible={isRecordOpen}
@@ -762,23 +634,44 @@ export default function PaymentsScreen() {
         onRecord={(id, amt, m, note) => {
           const receipt = recordCustomPayment(id, amt, m, note);
           if (receipt) {
-            setCelebration({
-              visible: true,
-              amount: receipt.amount,
-              memberName: receipt.memberName,
-              receiptNumber: receipt.receiptNumber,
-            });
+            setActiveReceiptSlip(receipt);
           }
         }}
       />
 
-      {/* Apple Pay Style Pop Celebration */}
-      <SuccessCelebrationModal
-        visible={celebration.visible}
-        amount={celebration.amount}
-        memberName={celebration.memberName}
-        receiptNumber={celebration.receiptNumber}
-        onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
+      {/* Thermal POS Fee Receipt Slip Modal */}
+      <ReceiptSlipModal
+        receipt={
+          activeReceiptSlip ||
+          (selectedTxn
+            ? {
+                receiptNumber: selectedTxn.receiptNumber,
+                date: selectedTxn.dateStr,
+                time: selectedTxn.time,
+                memberName: selectedTxn.memberName,
+                phone: selectedTxn.memberPhone,
+                memberId: selectedTxn.memberId,
+                amount: selectedTxn.amount,
+                totalFee:
+                  selectedTxn.totalFee ||
+                  selectedTxn.amount + (selectedTxn.remainingBalance || 0),
+                mode: selectedTxn.mode,
+                plan:
+                  selectedTxn.planName ||
+                  members.find((m) => m.id === selectedTxn.memberId)?.plan ||
+                  'Monthly Plan',
+                periodLabel: selectedTxn.periodLabel,
+                gymName: settings.gymName,
+                location: settings.gymAddress || settings.location || 'Main Road, Bokaro',
+                remainingDue: selectedTxn.remainingBalance || 0,
+              }
+            : null)
+        }
+        visible={Boolean(activeReceiptSlip || selectedTxn)}
+        onClose={() => {
+          setActiveReceiptSlip(null);
+          setSelectedTxn(null);
+        }}
       />
     </SafeAreaView>
   );

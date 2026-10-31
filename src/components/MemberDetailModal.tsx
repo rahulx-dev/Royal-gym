@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   View,
@@ -20,11 +20,22 @@ import {
   CreditCard,
   ChevronLeft,
   Moon,
+  Camera,
+  Image as ImageIcon,
+  Receipt,
+  ChevronRight,
 } from 'lucide-react-native';
-import { Member } from '../types';
+import { Member, MemberHistoryItem, PaymentReceipt } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
+import { ReceiptSlipModal } from './ReceiptSlipModal';
+import { useGym } from '../context/GymContext';
+import {
+  pickAvatarFromCamera,
+  pickAvatarFromGallery,
+  deleteLocalAvatarFile,
+} from '../utils/avatarStorage';
 
 interface MemberDetailModalProps {
   member: Member | null;
@@ -47,7 +58,101 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onWaiveFee,
   onToggleAbsent,
 }) => {
+  const { settings, payments, updateMemberPhoto } = useGym();
+  const [isPhotoSheetOpen, setIsPhotoSheetOpen] = useState(false);
+  const [selectedSlipReceipt, setSelectedSlipReceipt] = useState<PaymentReceipt | null>(null);
+
   if (!member) return null;
+
+  // Handle Avatar Photo Actions (Camera, Gallery, Remove) with 400x400 @ 0.7 JPEG compression
+  const handleCameraPhoto = async () => {
+    setIsPhotoSheetOpen(false);
+    playTaptic('light');
+    try {
+      const newUri = await pickAvatarFromCamera();
+      if (newUri) {
+        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
+        updateMemberPhoto(member.id, newUri);
+        playTaptic('success');
+      }
+    } catch {
+      Alert.alert('Camera Error', 'Could not capture and compress photo.');
+    }
+  };
+
+  const handleGalleryPhoto = async () => {
+    setIsPhotoSheetOpen(false);
+    playTaptic('light');
+    try {
+      const newUri = await pickAvatarFromGallery();
+      if (newUri) {
+        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
+        updateMemberPhoto(member.id, newUri);
+        playTaptic('success');
+      }
+    } catch {
+      Alert.alert('Gallery Error', 'Could not select and compress photo.');
+    }
+  };
+
+  const handleRemoveAvatarPhoto = async () => {
+    setIsPhotoSheetOpen(false);
+    playTaptic('warning');
+    if (member.photoUri) {
+      await deleteLocalAvatarFile(member.photoUri);
+    }
+    updateMemberPhoto(member.id, undefined);
+  };
+
+  // Convert any Payment History item into a PaymentReceipt and open ReceiptSlipModal
+  const handleOpenHistoryReceipt = (h: MemberHistoryItem, index: number) => {
+    playTaptic('selection');
+    const matchedTxn = h.receiptNumber
+      ? payments.find((p) => p.receiptNumber === h.receiptNumber)
+      : undefined;
+
+    const inferredMode =
+      h.mode ||
+      matchedTxn?.mode ||
+      (h.details.toLowerCase().includes('cash') ? 'CASH' : 'UPI');
+
+    const remainingDue =
+      typeof h.remainingBalance === 'number'
+        ? h.remainingBalance
+        : typeof matchedTxn?.remainingBalance === 'number'
+        ? matchedTxn.remainingBalance
+        : h.status === 'Pending'
+        ? h.amount || member.dueAmount
+        : h.status === 'Partial'
+        ? Math.max(0, (member.planFee || 500) - h.amount)
+        : 0;
+
+    const totalFee =
+      typeof h.totalFee === 'number' && h.totalFee > 0
+        ? h.totalFee
+        : typeof matchedTxn?.totalFee === 'number' && matchedTxn.totalFee > 0
+        ? matchedTxn.totalFee
+        : h.amount + remainingDue || member.planFee || 500;
+
+    const receiptObj: PaymentReceipt = {
+      receiptNumber: h.receiptNumber || `RG-${new Date().getFullYear()}-${1000 + index}`,
+      date: h.date || h.monthYear || 'Recent',
+      time: matchedTxn?.time || '',
+      memberName: member.fullName,
+      phone: member.phone,
+      memberId: member.id,
+      amount: h.status === 'Pending' ? 0 : h.amount,
+      totalFee,
+      mode: inferredMode,
+      plan: h.planName || member.plan,
+      periodLabel: h.monthYear,
+      gymName: settings.gymName || 'Royal Gym',
+      location: settings.gymAddress || settings.location || 'Main Road, Bokaro',
+      remainingDue,
+    };
+
+    setSelectedSlipReceipt(receiptObj);
+  };
 
   const handleCall = async () => {
     if (!member.phone) {
@@ -145,15 +250,27 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-            {/* Centered Large Avatar & Identity */}
+            {/* Centered Large Tappable Avatar & Identity */}
             <View style={styles.identitySection}>
-              <View style={styles.largeAvatar}>
-                {member.photoUri ? (
-                  <Image source={{ uri: member.photoUri }} style={styles.largeAvatarImage} />
-                ) : (
-                  <Text style={styles.largeAvatarText}>{member.initials}</Text>
-                )}
-              </View>
+              <TouchableOpacity
+                style={styles.largeAvatarWrapper}
+                onPress={() => {
+                  playTaptic('selection');
+                  setIsPhotoSheetOpen(true);
+                }}
+                activeOpacity={0.82}
+              >
+                <View style={styles.largeAvatar}>
+                  {member.photoUri ? (
+                    <Image source={{ uri: member.photoUri }} style={styles.largeAvatarImage} />
+                  ) : (
+                    <Text style={styles.largeAvatarText}>{member.initials}</Text>
+                  )}
+                </View>
+                <View style={styles.cameraEditBadge}>
+                  <Camera size={14} color="#FFFFFF" strokeWidth={2.5} />
+                </View>
+              </TouchableOpacity>
 
               <Text style={styles.memberName}>{member.fullName}</Text>
               <Text style={styles.memberStatusSubtitle}>
@@ -176,19 +293,13 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
             {/* Quick Action Circle Buttons (Call, WhatsApp, SMS, Remove) */}
             <View style={styles.actionCirclesRow}>
-              {/* Call */}
-              <ScalePressable
-                style={styles.actionCircleItem}
-                onPress={handleCall}
-                haptic="light"
-              >
+              <ScalePressable style={styles.actionCircleItem} onPress={handleCall} haptic="light">
                 <View style={styles.actionCircle}>
                   <Phone size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.actionCircleLabel}>Call</Text>
               </ScalePressable>
 
-              {/* WhatsApp */}
               <ScalePressable
                 style={styles.actionCircleItem}
                 onPress={() => {
@@ -203,24 +314,14 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.actionCircleLabel}>WhatsApp</Text>
               </ScalePressable>
 
-              {/* Message */}
-              <ScalePressable
-                style={styles.actionCircleItem}
-                onPress={handleSMS}
-                haptic="light"
-              >
+              <ScalePressable style={styles.actionCircleItem} onPress={handleSMS} haptic="light">
                 <View style={styles.actionCircle}>
                   <MessageSquare size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.actionCircleLabel}>Message</Text>
               </ScalePressable>
 
-              {/* Delete / Remove */}
-              <ScalePressable
-                style={styles.actionCircleItem}
-                onPress={handleDelete}
-                haptic="warning"
-              >
+              <ScalePressable style={styles.actionCircleItem} onPress={handleDelete} haptic="warning">
                 <View style={styles.actionCircle}>
                   <Trash2 size={20} color="#DC2626" strokeWidth={2.2} />
                 </View>
@@ -312,7 +413,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               )}
             </View>
 
-            {/* Membership Details (Cupertino Inset Grouped) */}
+            {/* Membership Details */}
             <Text style={styles.sectionHeading}>MEMBERSHIP DETAILS</Text>
             <View style={styles.insetCard}>
               <View style={styles.detailRow}>
@@ -367,37 +468,50 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               </View>
             </View>
 
-            {/* Payment History Section */}
+            {/* Payment History Section (Tapping ANY row opens Thermal ReceiptSlipModal) */}
             {member.history && member.history.length > 0 && (
               <>
-                <Text style={styles.sectionHeading}>PAYMENT HISTORY</Text>
+                <View style={styles.historyHeaderRow}>
+                  <Text style={styles.sectionHeading}>PAYMENT HISTORY</Text>
+                  <Text style={styles.tapSlipHint}>Tap any row for Thermal Slip</Text>
+                </View>
                 <View style={styles.insetCard}>
                   {member.history.map((h, idx) => {
                     const isPending = h.status === 'Pending';
                     const isWaived = h.status === 'Waived';
                     return (
                       <View key={h.id}>
-                        <View style={styles.historyRow}>
+                        <TouchableOpacity
+                          style={styles.historyRow}
+                          onPress={() => handleOpenHistoryReceipt(h, idx)}
+                          activeOpacity={0.7}
+                        >
+                          <View style={styles.historyIconCircle}>
+                            <Receipt size={16} color="#C5A059" strokeWidth={2.2} />
+                          </View>
                           <View style={{ flex: 1, paddingRight: 10 }}>
                             <Text style={styles.historyDate}>{h.date || h.monthYear}</Text>
                             <Text style={styles.historyReceipt} numberOfLines={2}>
                               {h.receiptNumber ? `${h.receiptNumber} • ${h.details}` : h.details}
                             </Text>
                           </View>
-                          <Text
-                            style={[
-                              styles.historyAmount,
-                              isPending && { color: '#DC2626' },
-                              isWaived && { color: '#64748B' },
-                            ]}
-                          >
-                            {isPending
-                              ? `Due ${formatRupees(h.amount)}`
-                              : isWaived
-                              ? 'Waived'
-                              : `+${formatRupees(h.amount)}`}
-                          </Text>
-                        </View>
+                          <View style={styles.historyRightGroup}>
+                            <Text
+                              style={[
+                                styles.historyAmount,
+                                isPending && { color: '#DC2626' },
+                                isWaived && { color: '#64748B' },
+                              ]}
+                            >
+                              {isPending
+                                ? `Due ${formatRupees(h.totalFee || h.amount || member.dueAmount)}`
+                                : isWaived
+                                ? 'Waived'
+                                : `+${formatRupees(h.amount)}`}
+                            </Text>
+                            <ChevronRight size={15} color="#CBD5E1" strokeWidth={2.2} />
+                          </View>
+                        </TouchableOpacity>
                         {idx !== member.history.length - 1 && <View style={styles.divider} />}
                       </View>
                     );
@@ -406,8 +520,57 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               </>
             )}
           </ScrollView>
+
+          {/* In-Modal Photo Picker Action Sheet */}
+          {isPhotoSheetOpen && (
+            <Pressable
+              style={[StyleSheet.absoluteFill, styles.photoBackdrop]}
+              onPress={() => setIsPhotoSheetOpen(false)}
+            >
+              <Pressable style={styles.photoActionSheet} onPress={(e) => e.stopPropagation()}>
+                <Text style={styles.photoSheetHeader}>UPDATE MEMBER AVATAR (400×400 JPEG)</Text>
+
+                <TouchableOpacity style={styles.photoSheetOption} onPress={handleCameraPhoto} activeOpacity={0.7}>
+                  <Camera size={20} color="#C5A059" strokeWidth={2.2} />
+                  <Text style={styles.photoSheetOptionText}>Take Photo (Camera)</Text>
+                </TouchableOpacity>
+
+                <View style={styles.divider} />
+
+                <TouchableOpacity style={styles.photoSheetOption} onPress={handleGalleryPhoto} activeOpacity={0.7}>
+                  <ImageIcon size={20} color="#111827" strokeWidth={2.2} />
+                  <Text style={styles.photoSheetOptionText}>Choose from Gallery</Text>
+                </TouchableOpacity>
+
+                {member.photoUri ? (
+                  <>
+                    <View style={styles.divider} />
+                    <TouchableOpacity style={styles.photoSheetOption} onPress={handleRemoveAvatarPhoto} activeOpacity={0.7}>
+                      <Trash2 size={20} color="#DC2626" strokeWidth={2.2} />
+                      <Text style={[styles.photoSheetOptionText, { color: '#DC2626' }]}>Remove Photo</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : null}
+
+                <TouchableOpacity
+                  style={styles.photoSheetCancelBtn}
+                  onPress={() => setIsPhotoSheetOpen(false)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.photoSheetCancelText}>Cancel</Text>
+                </TouchableOpacity>
+              </Pressable>
+            </Pressable>
+          )}
         </Pressable>
       </Pressable>
+
+      {/* Thermal POS Fee Receipt Slip Modal */}
+      <ReceiptSlipModal
+        receipt={selectedSlipReceipt}
+        visible={Boolean(selectedSlipReceipt)}
+        onClose={() => setSelectedSlipReceipt(null)}
+      />
     </Modal>
   );
 };
@@ -424,6 +587,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     maxHeight: '92%',
     paddingBottom: 34,
+    overflow: 'hidden',
   },
   handleBar: {
     width: 36,
@@ -470,6 +634,10 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 22,
   },
+  largeAvatarWrapper: {
+    position: 'relative',
+    marginBottom: 14,
+  },
   largeAvatar: {
     width: 92,
     height: 92,
@@ -477,7 +645,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#D2E9FF',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 14,
     overflow: 'hidden',
     shadowColor: '#94A3B8',
     shadowOffset: { width: 0, height: 3 },
@@ -494,6 +661,19 @@ const styles = StyleSheet.create({
     fontSize: 32,
     fontWeight: '800',
     color: '#007AFF',
+  },
+  cameraEditBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#C5A059',
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   memberName: {
     fontSize: 26,
@@ -617,6 +797,18 @@ const styles = StyleSheet.create({
     marginLeft: 6,
     textTransform: 'uppercase',
   },
+  historyHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingRight: 6,
+  },
+  tapSlipHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#C5A059',
+    marginBottom: 8,
+  },
   insetCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
@@ -667,8 +859,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  historyIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: 'rgba(197, 160, 89, 0.3)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
   },
   historyDate: {
     fontSize: 15,
@@ -680,9 +883,61 @@ const styles = StyleSheet.create({
     color: '#8E8E93',
     marginTop: 2,
   },
+  historyRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   historyAmount: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '800',
     color: '#16A34A',
+  },
+
+  /* Photo Action Sheet */
+  photoBackdrop: {
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+    padding: 16,
+    zIndex: 60,
+  },
+  photoActionSheet: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 16,
+    marginBottom: 12,
+  },
+  photoSheetHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: '#8E8E93',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  photoSheetOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+  },
+  photoSheetOptionText: {
+    fontSize: 16.5,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  photoSheetCancelBtn: {
+    marginTop: 10,
+    backgroundColor: '#F2F2F7',
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  photoSheetCancelText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
   },
 });

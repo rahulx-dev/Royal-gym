@@ -9,6 +9,10 @@ export interface MemberHistoryItem {
   details: string;
   amount: number;
   receiptNumber?: string;
+  mode?: PaymentMode;
+  totalFee?: number;
+  remainingBalance?: number;
+  planName?: string;
 }
 
 export interface GymPlanConfig {
@@ -35,6 +39,7 @@ export interface Member {
   admissionFee: number;
   admissionStatus: 'Paid' | 'Waived' | 'Pending';
   photoUri?: string;
+  cloudPhotoUrl?: string;
   discount?: number;
   advanceCredit?: number;
   isArchived?: boolean;
@@ -47,6 +52,8 @@ export interface Member {
   nextDueDate?: string;
   planDurationMonths?: number;
   lastBilledPeriod?: string;
+  updatedAt?: string;
+  syncedAt?: string;
   history: MemberHistoryItem[];
 }
 
@@ -58,14 +65,18 @@ export interface PaymentTransaction {
   memberPhone: string;
   memberInitials: string;
   amount: number;
+  totalFee?: number;
   mode: PaymentMode;
   subMode?: string;
+  planName?: string;
+  periodLabel?: string;
   dateGroup: 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'EARLIER';
   dateStr: string;
   time: string;
   status: 'Completed' | 'Pending' | 'Refunded';
   remainingBalance?: number;
   createdAt?: string;
+  syncedAt?: string;
   dateConfidence?: 'exact' | 'legacy' | 'unknown';
 }
 
@@ -77,9 +88,11 @@ export interface PaymentReceipt {
   phone: string;
   memberId: string;
   amount: number;
+  totalFee?: number;
   mode: PaymentMode;
   subMode?: string;
   plan: string;
+  periodLabel?: string;
   gymName: string;
   location: string;
   remainingDue: number;
@@ -88,6 +101,7 @@ export interface PaymentReceipt {
 export interface GymSettings {
   gymName: string;
   location: string;
+  gymAddress?: string;
   ownerName: string;
   phone: string;
   monthlyFee: number;
@@ -111,8 +125,17 @@ export interface FinancialStats {
   activeCount: number;
   paidCount: number;
   pendingCount: number;
+  expiredCount: number;
   collectionGrowthPct: number; // Real derived growth %
   outstandingRatePct: number; // Real derived %
+}
+
+export interface SyncStatusState {
+  isOnline: boolean;
+  isSyncing: boolean;
+  pendingCount: number;
+  lastSyncedAt?: string;
+  lastError?: string;
 }
 
 export interface GymBackupData {

@@ -30,9 +30,16 @@ import {
   Sparkles,
   X,
   Tag,
+  Image as ImageIcon,
+  Trash2,
 } from 'lucide-react-native';
 import { isValidIndianPhone, cleanPhoneNumber, formatRupees, formatDate } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
+import {
+  pickAvatarFromCamera,
+  pickAvatarFromGallery,
+  deleteLocalAvatarFile,
+} from '../utils/avatarStorage';
 import { ScalePressable } from './animated/ScalePressable';
 import { PaymentMode } from '../types';
 import { useGym, DEFAULT_PLANS } from '../context/GymContext';
@@ -112,25 +119,50 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const netTotal = Math.max(0, grossTotal - finalDiscount);
   const payableNow = isPayLater ? 0 : netTotal;
 
-  // Toggle simulated demo avatar photos on tap
-  const sampleAvatars = [
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
-    'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80',
-  ];
+  const [isPhotoSheetOpen, setIsPhotoSheetOpen] = useState(false);
 
   const handlePickPhoto = () => {
     playTaptic('selection');
-    if (!selectedPhotoUri) {
-      setSelectedPhotoUri(sampleAvatars[0]);
-    } else {
-      const idx = sampleAvatars.indexOf(selectedPhotoUri);
-      if (idx === sampleAvatars.length - 1) {
-        setSelectedPhotoUri(null);
-      } else {
-        setSelectedPhotoUri(sampleAvatars[idx + 1]);
+    setIsPhotoSheetOpen(true);
+  };
+
+  const handleCameraCapture = async () => {
+    setIsPhotoSheetOpen(false);
+    playTaptic('light');
+    try {
+      const localUri = await pickAvatarFromCamera();
+      if (localUri) {
+        if (selectedPhotoUri) await deleteLocalAvatarFile(selectedPhotoUri);
+        setSelectedPhotoUri(localUri);
+        playTaptic('success');
       }
+    } catch {
+      Alert.alert('Camera Error', 'Could not capture and compress member photo.');
     }
+  };
+
+  const handleGallerySelect = async () => {
+    setIsPhotoSheetOpen(false);
+    playTaptic('light');
+    try {
+      const localUri = await pickAvatarFromGallery();
+      if (localUri) {
+        if (selectedPhotoUri) await deleteLocalAvatarFile(selectedPhotoUri);
+        setSelectedPhotoUri(localUri);
+        playTaptic('success');
+      }
+    } catch {
+      Alert.alert('Gallery Error', 'Could not select and compress member photo.');
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setIsPhotoSheetOpen(false);
+    playTaptic('warning');
+    if (selectedPhotoUri) {
+      await deleteLocalAvatarFile(selectedPhotoUri);
+    }
+    setSelectedPhotoUri(null);
   };
 
   const handleOpenCustomRate = () => {
@@ -717,6 +749,50 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                   </TouchableOpacity>
                 ))}
               </View>
+            </Pressable>
+          </Pressable>
+        )}
+
+        {/* ========================================================
+            IN-MODAL iOS ACTION SHEET: AVATAR PHOTO PICKER
+            ======================================================== */}
+        {isPhotoSheetOpen && (
+          <Pressable
+            style={[StyleSheet.absoluteFill, styles.modalBackdrop, { zIndex: 60, justifyContent: 'flex-end', padding: 16 }]}
+            onPress={() => setIsPhotoSheetOpen(false)}
+          >
+            <Pressable style={styles.photoActionSheet} onPress={(e) => e.stopPropagation()}>
+              <Text style={styles.photoSheetHeader}>MEMBER PROFILE PHOTO (400×400 JPEG)</Text>
+
+              <TouchableOpacity style={styles.photoSheetOption} onPress={handleCameraCapture} activeOpacity={0.7}>
+                <Camera size={20} color="#C5A059" strokeWidth={2.2} />
+                <Text style={styles.photoSheetOptionText}>Take Photo (Camera)</Text>
+              </TouchableOpacity>
+
+              <View style={styles.hairlineDivider} />
+
+              <TouchableOpacity style={styles.photoSheetOption} onPress={handleGallerySelect} activeOpacity={0.7}>
+                <ImageIcon size={20} color="#111827" strokeWidth={2.2} />
+                <Text style={styles.photoSheetOptionText}>Choose from Gallery</Text>
+              </TouchableOpacity>
+
+              {selectedPhotoUri ? (
+                <>
+                  <View style={styles.hairlineDivider} />
+                  <TouchableOpacity style={styles.photoSheetOption} onPress={handleRemovePhoto} activeOpacity={0.7}>
+                    <Trash2 size={20} color="#DC2626" strokeWidth={2.2} />
+                    <Text style={[styles.photoSheetOptionText, { color: '#DC2626' }]}>Remove Photo</Text>
+                  </TouchableOpacity>
+                </>
+              ) : null}
+
+              <TouchableOpacity
+                style={styles.photoSheetCancelBtn}
+                onPress={() => setIsPhotoSheetOpen(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.photoSheetCancelText}>Cancel</Text>
+              </TouchableOpacity>
             </Pressable>
           </Pressable>
         )}
@@ -1398,5 +1474,50 @@ const styles = StyleSheet.create({
   dateOptionTextActive: {
     fontWeight: '700',
     color: '#007AFF',
+  },
+  photoActionSheet: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 16,
+    marginBottom: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 6,
+  },
+  photoSheetHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: '#8E8E93',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  photoSheetOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+  },
+  photoSheetOptionText: {
+    fontSize: 16.5,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  photoSheetCancelBtn: {
+    marginTop: 10,
+    backgroundColor: '#F2F2F7',
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  photoSheetCancelText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
   },
 });

@@ -13,6 +13,7 @@ import {
   Share,
   Platform,
   KeyboardAvoidingView,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -24,7 +25,6 @@ import {
   Bell,
   Clock,
   Cloud,
-  CheckCircle2,
   Package,
   ChevronRight,
   X,
@@ -34,20 +34,27 @@ import {
   Trash2,
   Lock,
   Download,
+  FileText,
+  RefreshCw,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { GymPlanConfig } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { playTaptic } from '../../utils/haptics';
 import { setSecureItem, getSecureItem, hashPin, verifyOwnerPin } from '../../utils/secureStorage';
+import { generateAndShareGymReportPdf } from '../../services/pdfService';
+import { formatDate, formatTime } from '../../utils/format';
 
 export default function SettingsScreen() {
   const {
     settings,
     updateSettings,
+    members,
     payments,
+    stats,
+    syncState,
+    triggerManualSync,
     resetToSampleData,
-    exportBackup,
     restoreBackup,
   } = useGym();
 
@@ -70,6 +77,7 @@ export default function SettingsScreen() {
   const [currentPasscodeInput, setCurrentPasscodeInput] = useState('');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [hasExistingPin, setHasExistingPin] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [restoreJsonInput, setRestoreJsonInput] = useState('');
 
   // Plans & Admission form state
@@ -78,9 +86,6 @@ export default function SettingsScreen() {
 
   // WhatsApp template state
   const [whatsAppTemplateInput, setWhatsAppTemplateInput] = useState(settings.whatsAppTemplate);
-
-  // Sync state
-  const [syncStatusText, setSyncStatusText] = useState('Synced just now');
 
   // Derive initials for avatar
   const avatarInitials = (settings.gymName || 'Royal Gym')
@@ -220,41 +225,35 @@ export default function SettingsScreen() {
     updateSettings({ notificationReminders: val });
   };
 
-  const handleManualSync = async () => {
+  const handleDownloadPdfReport = async () => {
     playTaptic('medium');
-    setSyncStatusText('Creating Backup...');
+    setIsGeneratingPdf(true);
     try {
-      const backup = await exportBackup();
-      const jsonString = JSON.stringify(backup, null, 2);
-
-      if (Platform.OS === 'web') {
-        const blob = new Blob([jsonString], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute(
-          'download',
-          `royal_gym_backup_${new Date().toISOString().slice(0, 10)}.json`
-        );
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else {
-        await Share.share({
-          message: jsonString,
-          title: `Royal Gym Database Backup (${backup.members.length} members)`,
-        });
-      }
-
-      setSyncStatusText('Synced just now');
+      await generateAndShareGymReportPdf({
+        settings,
+        members,
+        stats,
+      });
       playTaptic('success');
-      Alert.alert(
-        'Database Backup Complete',
-        `Successfully exported ${backup.members.length} member records and ${backup.payments.length} transactions as a secure backup JSON.`
-      );
     } catch {
-      setSyncStatusText('Backup failed');
-      Alert.alert('Backup Error', 'Could not create database backup.');
+      playTaptic('warning');
+      Alert.alert('PDF Report Error', 'Could not generate the gym PDF report. Please try again.');
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  const handleFirebaseSyncNow = async () => {
+    playTaptic('medium');
+    const ok = await triggerManualSync();
+    if (ok) {
+      playTaptic('success');
+    } else {
+      playTaptic('warning');
+      Alert.alert(
+        'Offline Queue Saved',
+        'Your records and photos are safely saved on this device and will upload automatically when internet is available.'
+      );
     }
   };
 
@@ -281,15 +280,6 @@ export default function SettingsScreen() {
     }
   };
 
-  const openPasscodeModal = async () => {
-    playTaptic('light');
-    setCurrentPasscodeInput('');
-    setPasscodeInput('');
-    const existing = await getSecureItem('owner_pin_hash');
-    setHasExistingPin(Boolean(existing));
-    setActiveModal('passcode');
-  };
-
   const handleSavePasscode = async () => {
     try {
       const existingHash = await getSecureItem('owner_pin_hash');
@@ -303,17 +293,16 @@ export default function SettingsScreen() {
       }
       const cleanPin = passcodeInput.trim().replace(/[^0-9]/g, '');
       if (cleanPin.length !== 4) {
-        Alert.alert('Invalid New PIN', 'Please enter a 4-digit numeric passcode.');
+        Alert.alert('Invalid New PIN', 'Please enter a new 4-digit numeric passcode.');
         return;
       }
       await setSecureItem('owner_pin_hash', hashPin(cleanPin));
       updateSettings({ isPasscodeEnabled: true });
-      setHasExistingPin(true);
       playTaptic('success');
       setCurrentPasscodeInput('');
       setPasscodeInput('');
       setActiveModal(null);
-      Alert.alert('Passcode Saved', 'Your owner passcode has been securely hashed and activated.');
+      Alert.alert('Passcode Updated', 'Your owner passcode has been securely hashed and updated.');
     } catch {
       Alert.alert('Security Error', 'Failed to update passcode in secure storage.');
     }
@@ -587,25 +576,97 @@ export default function SettingsScreen() {
           </View>
 
           {/* =====================================
-              SECTION 3: BACKUP & DATA
+              SECTION 3: FIREBASE CLOUD SYNC & PDF REPORTS
               ===================================== */}
-          <Text style={styles.sectionHeader}>BACKUP &amp; DATA</Text>
+          <Text style={styles.sectionHeader}>CLOUD SYNC &amp; REPORTS</Text>
+
+          {/* Live Firebase Background Sync Dashboard Card */}
+          <View style={styles.syncDashboardCard}>
+            <View style={styles.syncDashboardTop}>
+              <View style={styles.syncStatusRow}>
+                <View
+                  style={[
+                    styles.syncIndicatorDot,
+                    syncState.pendingCount === 0
+                      ? { backgroundColor: '#10B981' }
+                      : { backgroundColor: '#F59E0B' },
+                  ]}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.syncDashboardTitle}>
+                    {syncState.pendingCount === 0
+                      ? 'All data & photos backed up to Firebase'
+                      : `${syncState.pendingCount} item${syncState.pendingCount === 1 ? '' : 's'} pending background upload`}
+                  </Text>
+                  <Text style={styles.syncDashboardSub}>
+                    {syncState.lastSyncedAt
+                      ? `Last synced: ${formatDate(new Date(syncState.lastSyncedAt))} • ${formatTime(new Date(syncState.lastSyncedAt))}`
+                      : '100% Offline-First • Syncs automatically in background'}
+                  </Text>
+                </View>
+              </View>
+
+              <ScalePressable
+                style={styles.syncNowBtn}
+                onPress={handleFirebaseSyncNow}
+                disabled={syncState.isSyncing}
+                haptic="medium"
+              >
+                {syncState.isSyncing ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <RefreshCw size={14} color="#FFFFFF" strokeWidth={2.4} />
+                    <Text style={styles.syncNowBtnText}>Sync Now</Text>
+                  </>
+                )}
+              </ScalePressable>
+            </View>
+          </View>
+
           <View style={styles.groupedCard}>
-            {/* Cloud Sync & Backup */}
+            {/* Primary Button: Download Full Gym Report (PDF) */}
             <ScalePressable
               style={styles.cellRow}
-              onPress={handleManualSync}
+              onPress={handleDownloadPdfReport}
+              disabled={isGeneratingPdf}
               haptic="medium"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#007AFF' }]}>
-                <Cloud size={18} color="#FFFFFF" strokeWidth={2.2} />
+              <View style={[styles.iconBox, { backgroundColor: '#C5A059' }]}>
+                <FileText size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.cellTitle}>Download Full Gym Report (PDF)</Text>
+                  <Text style={[styles.cellSub, { color: '#C5A059', fontWeight: '600' }]}>
+                    Branded A4 Directory, Collections &amp; Dues Report
+                  </Text>
+                </View>
+                {isGeneratingPdf ? (
+                  <ActivityIndicator size="small" color="#C5A059" />
+                ) : (
+                  <Download size={18} color="#C5A059" strokeWidth={2.4} />
+                )}
+              </View>
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* Export Ledger Report (CSV / Excel) */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={handleExportReport}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#10B981' }]}>
+                <Package size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
               <View style={styles.cellContent}>
                 <View>
-                  <Text style={styles.cellTitle}>Export Full Database Backup</Text>
-                  <Text style={[styles.cellSub, { color: '#16A34A' }]}>{syncStatusText}</Text>
+                  <Text style={styles.cellTitle}>Export Payment Ledger (CSV)</Text>
+                  <Text style={styles.cellSub}>Spreadsheet ({payments.length} transactions)</Text>
                 </View>
-                <CheckCircle2 size={20} color="#16A34A" strokeWidth={2.5} />
+                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
             </ScalePressable>
 
@@ -620,33 +681,13 @@ export default function SettingsScreen() {
               }}
               haptic="light"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#10B981' }]}>
-                <Download size={18} color="#FFFFFF" strokeWidth={2.2} />
+              <View style={[styles.iconBox, { backgroundColor: '#007AFF' }]}>
+                <Cloud size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
               <View style={styles.cellContent}>
                 <View>
-                  <Text style={styles.cellTitle}>Restore Database Backup</Text>
-                  <Text style={styles.cellSub}>Import records from JSON file</Text>
-                </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
-              </View>
-            </ScalePressable>
-
-            <View style={styles.rowDivider} />
-
-            {/* Export Ledger Report */}
-            <ScalePressable
-              style={styles.cellRow}
-              onPress={handleExportReport}
-              haptic="light"
-            >
-              <View style={[styles.iconBox, { backgroundColor: '#0066FF' }]}>
-                <Package size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
-              <View style={styles.cellContent}>
-                <View>
-                  <Text style={styles.cellTitle}>Export Ledger Report</Text>
-                  <Text style={styles.cellSub}>PDF / Excel ({payments.length} transactions)</Text>
+                  <Text style={styles.cellTitle}>Restore from Backup JSON</Text>
+                  <Text style={styles.cellSub}>Import previously saved backup</Text>
                 </View>
                 <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
@@ -662,38 +703,48 @@ export default function SettingsScreen() {
               <View style={styles.cellContent}>
                 <TouchableOpacity
                   style={{ flex: 1 }}
-                  onPress={openPasscodeModal}
+                  onPress={async () => {
+                    playTaptic('light');
+                    const existing = await getSecureItem('owner_pin_hash');
+                    setHasExistingPin(Boolean(existing));
+                    setCurrentPasscodeInput('');
+                    setPasscodeInput('');
+                    setActiveModal('passcode');
+                  }}
                   activeOpacity={0.7}
                 >
                   <Text style={styles.cellTitle}>Owner Passcode PIN</Text>
-                  <Text style={[styles.cellSub, { color: settings.isPasscodeEnabled ? '#007AFF' : '#8E8E93' }]}>
-                    {settings.isPasscodeEnabled ? 'Secure Store Active • Tap to change PIN' : 'Passcode Disabled • Tap to set PIN'}
+                  <Text style={[styles.cellSub, { color: '#007AFF' }]}>
+                    Secure Store Active • Tap to change PIN
                   </Text>
                 </TouchableOpacity>
                 <Switch
-                  value={settings.isPasscodeEnabled === true}
+                  value={settings.isPasscodeEnabled ?? true}
                   onValueChange={async (val) => {
                     playTaptic('light');
+                    const existing = await getSecureItem('owner_pin_hash');
+                    setHasExistingPin(Boolean(existing));
                     if (!val) {
-                      const existing = await getSecureItem('owner_pin_hash');
-                      if (existing) {
-                        openPasscodeModal();
-                        Alert.alert(
-                          'Verification Required',
-                          'To disable passcode lock, enter your current PIN in the security sheet.'
-                        );
-                      } else {
+                      if (!existing) {
                         updateSettings({ isPasscodeEnabled: false });
+                        return;
                       }
+                      setCurrentPasscodeInput('');
+                      setPasscodeInput('');
+                      setActiveModal('passcode');
+                      Alert.alert(
+                        'Verification Required',
+                        'To disable passcode lock, enter your current PIN in the security sheet.'
+                      );
                       return;
                     }
-                    const existing = await getSecureItem('owner_pin_hash');
-                    if (existing) {
-                      updateSettings({ isPasscodeEnabled: true });
-                    } else {
-                      openPasscodeModal();
-                      Alert.alert('Set Passcode', 'Please set a 4-digit PIN to enable passcode lock.');
+                    if (!existing) {
+                      setCurrentPasscodeInput('');
+                      setPasscodeInput('');
+                      setActiveModal('passcode');
+                      return;
                     }
+                    updateSettings({ isPasscodeEnabled: true });
                   }}
                   trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
                   thumbColor="#FFFFFF"
@@ -1046,9 +1097,7 @@ export default function SettingsScreen() {
             </View>
 
             <Text style={styles.modalSubHeader}>
-              {hasExistingPin
-                ? 'Verify your current 4-digit PIN to update or disable your gym security passcode.'
-                : 'Create a 4-digit numeric PIN to protect your gym records.'}
+              Verify your current 4-digit PIN to update or disable your gym security passcode.
             </Text>
 
             {hasExistingPin && (
@@ -1076,9 +1125,7 @@ export default function SettingsScreen() {
               </>
             )}
 
-            <Text style={styles.inputLabel}>
-              {hasExistingPin ? 'NEW 4-DIGIT PASSCODE' : 'SET 4-DIGIT PASSCODE'}
-            </Text>
+            <Text style={styles.inputLabel}>NEW 4-DIGIT PASSCODE</Text>
             <TextInput
               style={[
                 styles.textInput,
@@ -1104,12 +1151,10 @@ export default function SettingsScreen() {
               onPress={handleSavePasscode}
               haptic="success"
             >
-              <Text style={styles.saveActionText}>
-                {hasExistingPin ? 'Verify & Save New Passcode' : 'Set & Enable Passcode'}
-              </Text>
+              <Text style={styles.saveActionText}>Verify &amp; Save New Passcode</Text>
             </ScalePressable>
 
-            {settings.isPasscodeEnabled === true && hasExistingPin && (
+            {settings.isPasscodeEnabled !== false && (
               <TouchableOpacity
                 style={{ marginTop: 12, paddingVertical: 10, alignItems: 'center' }}
                 onPress={async () => {
@@ -1285,6 +1330,60 @@ const styles = StyleSheet.create({
   },
 
   /* Grouped Card */
+  syncDashboardCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(197, 160, 89, 0.3)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  syncDashboardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  syncStatusRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  syncIndicatorDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  syncDashboardTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  syncDashboardSub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  syncNowBtn: {
+    backgroundColor: '#111827',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  syncNowBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
   groupedCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 24,

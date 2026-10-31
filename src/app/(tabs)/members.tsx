@@ -24,10 +24,10 @@ import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
-import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
+import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
-import { Member } from '../../types';
+import { Member, PaymentReceipt } from '../../types';
 
 export default function MembersScreen() {
   const {
@@ -60,16 +60,7 @@ export default function MembersScreen() {
   const [reminderMember, setReminderMember] = useState<Member | null>(null);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
 
-  const [celebration, setCelebration] = useState<{
-    visible: boolean;
-    amount: number;
-    memberName: string;
-    receiptNumber?: string;
-  }>({
-    visible: false,
-    amount: 0,
-    memberName: '',
-  });
+  const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
 
   const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
   const allCount = activeMembers.length;
@@ -334,12 +325,7 @@ export default function MembersScreen() {
         onRecord={(id, amt, m, note) => {
           const receipt = recordCustomPayment(id, amt, m, note);
           if (receipt) {
-            setCelebration({
-              visible: true,
-              amount: receipt.amount,
-              memberName: receipt.memberName,
-              receiptNumber: receipt.receiptNumber,
-            });
+            setActiveReceiptSlip(receipt);
           }
         }}
       />
@@ -348,7 +334,10 @@ export default function MembersScreen() {
         visible={isAddOpen}
         onClose={() => setIsAddOpen(false)}
         onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-          addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+          const { receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+          if (receipt && initPaid > 0) {
+            setActiveReceiptSlip(receipt);
+          }
         }}
       />
 
@@ -363,12 +352,10 @@ export default function MembersScreen() {
         template={settings.whatsAppTemplate}
       />
 
-      <SuccessCelebrationModal
-        visible={celebration.visible}
-        amount={celebration.amount}
-        memberName={celebration.memberName}
-        receiptNumber={celebration.receiptNumber}
-        onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
+      <ReceiptSlipModal
+        receipt={activeReceiptSlip}
+        visible={Boolean(activeReceiptSlip)}
+        onClose={() => setActiveReceiptSlip(null)}
       />
     </SafeAreaView>
   );
