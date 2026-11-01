@@ -19,7 +19,6 @@ import {
   User,
   Phone,
   Calendar,
-  ChevronRight,
   Clock,
   Check,
   Camera,
@@ -104,21 +103,16 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const currentPlanName = activePlan?.name ?? '1 Month Plan';
   const currentDurationMonths = activePlan?.durationMonths ?? 1;
 
-  // Modals for Custom Rate & Date
+  // Modals for Custom Rate
   const [isCustomRateOpen, setIsCustomRateOpen] = useState(false);
-  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
-  const formatDateWithYear = (d: Date) => `${formatDate(d)} ${d.getFullYear()}`;
-  const [joiningDateStr, setJoiningDateStr] = useState(formatDateWithYear(new Date()));
-
-  const quickDateOptions = useMemo(() => {
-    const now = new Date();
-    return [
-      formatDateWithYear(now),
-      formatDateWithYear(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)),
-      formatDateWithYear(new Date(now.getFullYear(), now.getMonth(), 1)),
-      formatDateWithYear(new Date(now.getFullYear(), now.getMonth(), 15)),
-    ];
-  }, []);
+  const joiningDateStr = useMemo(() => {
+    if (visible) {
+      const d = new Date();
+      return `${formatDate(d)} ${d.getFullYear()}`;
+    }
+    const d = new Date();
+    return `${formatDate(d)} ${d.getFullYear()}`;
+  }, [visible]);
 
   // Input strings for Custom Rate modal
   const [inputPlanFee, setInputPlanFee] = useState('500');
@@ -378,15 +372,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
             <View style={styles.hairlineDivider} />
 
-            {/* Row 3: Joining Date */}
-            <TouchableOpacity
-              style={styles.detailRow}
-              onPress={() => {
-                playTaptic('selection');
-                setIsDatePickerOpen(true);
-              }}
-              activeOpacity={0.7}
-            >
+            {/* Row 3: Joining Date (Auto-selected Today) */}
+            <View style={styles.detailRow}>
               <View style={styles.rowIconBox}>
                 <Calendar size={18} color="#636366" strokeWidth={2} />
               </View>
@@ -394,8 +381,10 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                 <Text style={styles.microLabel}>JOINING DATE</Text>
                 <Text style={styles.dateDisplayText}>{joiningDateStr}</Text>
               </View>
-              <ChevronRight size={17} color="#8E8E93" strokeWidth={2.2} />
-            </TouchableOpacity>
+              <View style={styles.autoPill}>
+                <Text style={styles.autoPillText}>Auto</Text>
+              </View>
+            </View>
           </View>
 
           {/* ========================================================
@@ -750,44 +739,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
           </Pressable>
         )}
 
-        {/* ========================================================
-            IN-MODAL OVERLAY: JOINING DATE SELECTOR
-            ======================================================== */}
-        {isDatePickerOpen && (
-          <Pressable style={[StyleSheet.absoluteFill, styles.modalBackdrop, { zIndex: 50 }]} onPress={() => setIsDatePickerOpen(false)}>
-            <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
-              <Text style={styles.dialogTitle}>Select Joining Date</Text>
-              <Text style={styles.dialogSub}>Choose effective admission date:</Text>
 
-              <View style={{ gap: 8, marginVertical: 12 }}>
-                {quickDateOptions.map((dStr) => (
-                  <TouchableOpacity
-                    key={dStr}
-                    style={[
-                      styles.dateOptionRow,
-                      joiningDateStr === dStr && styles.dateOptionRowActive,
-                    ]}
-                    onPress={() => {
-                      playTaptic('selection');
-                      setJoiningDateStr(dStr);
-                      setIsDatePickerOpen(false);
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.dateOptionText,
-                        joiningDateStr === dStr && styles.dateOptionTextActive,
-                      ]}
-                    >
-                      {dStr}
-                    </Text>
-                    {joiningDateStr === dStr && <Check size={16} color="#007AFF" />}
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </Pressable>
-          </Pressable>
-        )}
 
         {/* ========================================================
             IN-MODAL iOS ACTION SHEET: AVATAR PHOTO PICKER
@@ -1005,6 +957,20 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '600',
     color: '#1C1C1E',
+  },
+  autoPill: {
+    backgroundColor: '#F2F2F7',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
+  },
+  autoPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#8E8E93',
+    letterSpacing: 0.4,
   },
   hairlineDivider: {
     height: StyleSheet.hairlineWidth,
@@ -1499,27 +1465,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  dateOptionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: '#F2F2F7',
-  },
-  dateOptionRowActive: {
-    backgroundColor: '#EFF6FF',
-  },
-  dateOptionText: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#1C1C1E',
-  },
-  dateOptionTextActive: {
-    fontWeight: '700',
-    color: '#007AFF',
-  },
   photoActionSheet: {
     width: '100%',
     maxWidth: 420,

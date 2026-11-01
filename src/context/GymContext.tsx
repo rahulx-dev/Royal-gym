@@ -89,7 +89,7 @@ const INITIAL_SETTINGS: GymSettings = {
   monthlyFee: 500,
   quarterlyFee: 1400,
   admissionFee: 800,
-  dueDatePolicy: '1st of every month',
+  dueDatePolicy: 'Same day as joining date',
   absentMonthPolicy: true,
   notificationReminders: true,
   dailySummaryTime: '08:00 AM',
@@ -137,15 +137,8 @@ export const computeMemberDueStatus = (
   if (member.nextDueDate) {
     targetDueDate = parseFlexibleDate(member.nextDueDate);
   } else {
-    let dueDay = 1;
-    const policyLower = (settings.dueDatePolicy || '').toLowerCase();
-    if (policyLower.includes('joining') || policyLower.includes('same')) {
-      const parsedJoined = parseFlexibleDate(member.joinedDate);
-      dueDay = !isNaN(parsedJoined.getDate()) ? parsedJoined.getDate() : 1;
-    } else {
-      const match = (settings.dueDatePolicy || '').match(/\d+/);
-      dueDay = match ? parseInt(match[0], 10) : 1;
-    }
+    const parsedJoined = parseFlexibleDate(member.joinedDate || member.billingStartDate || '');
+    const dueDay = !isNaN(parsedJoined.getDate()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
     const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     targetDueDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dueDay, daysInThisMonth));
   }
@@ -291,16 +284,19 @@ export const processRecurringBilling = (
     const planFee = typeof m.planFee === 'number' && m.planFee > 0 ? m.planFee : 500;
     const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
 
+    const preferredDay = parseFlexibleDate(m.joinedDate).getDate();
     let newNextDueDate = calculateNextDueDate(
       m.nextDueDate,
       m.planDurationMonths || 1,
-      currentSettings.dueDatePolicy
+      currentSettings.dueDatePolicy,
+      preferredDay
     );
     if (newNextDueDate <= todayStr) {
       newNextDueDate = calculateNextDueDate(
         todayStr,
         m.planDurationMonths || 1,
-        currentSettings.dueDatePolicy
+        currentSettings.dueDatePolicy,
+        preferredDay
       );
     }
 
@@ -983,17 +979,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const todayStr = toLocalISODate(now);
     const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
     const periodLabel = now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    const preferredDay = parseFlexibleDate(member.joinedDate).getDate();
     const baseDateStr = member.nextDueDate || todayStr;
     let nextDueDate = calculateNextDueDate(
       baseDateStr,
       member.planDurationMonths || 1,
-      settings.dueDatePolicy
+      settings.dueDatePolicy,
+      preferredDay
     );
     if (parseFlexibleDate(nextDueDate).getTime() <= now.getTime()) {
       nextDueDate = calculateNextDueDate(
         todayStr,
         member.planDurationMonths || 1,
-        settings.dueDatePolicy
+        settings.dueDatePolicy,
+        preferredDay
       );
     }
 
@@ -1104,17 +1103,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let nextDueDate = member.nextDueDate;
     if (remainingDue === 0) {
+      const preferredDay = parseFlexibleDate(member.joinedDate).getDate();
       const baseDateStr = member.nextDueDate || todayStr;
       nextDueDate = calculateNextDueDate(
         baseDateStr,
         member.planDurationMonths || 1,
-        settings.dueDatePolicy
+        settings.dueDatePolicy,
+        preferredDay
       );
       if (parseFlexibleDate(nextDueDate).getTime() <= now.getTime()) {
         nextDueDate = calculateNextDueDate(
           todayStr,
           member.planDurationMonths || 1,
-          settings.dueDatePolicy
+          settings.dueDatePolicy,
+          preferredDay
         );
       }
     }
@@ -1249,7 +1251,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextDueDate = calculateNextDueDate(
       billingStartIso,
       durationMonths,
-      settings.dueDatePolicy
+      settings.dueDatePolicy,
+      parsedJoinDate.getDate()
     );
 
     const receiptNumber = reserveReceiptNumber();
@@ -1479,10 +1482,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const todayStr = toLocalISODate(now);
+    const preferredDay = parseFlexibleDate(member.joinedDate).getDate();
     const nextDueDate = calculateNextDueDate(
       todayStr,
       member.planDurationMonths || 1,
-      settings.dueDatePolicy
+      settings.dueDatePolicy,
+      preferredDay
     );
 
     setMembers((prev) =>
@@ -1532,10 +1537,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             };
           } else {
             const restoredDue = m.pausedDueAmount !== undefined ? m.pausedDueAmount : m.dueAmount;
+            const preferredDay = parseFlexibleDate(m.joinedDate).getDate();
             const newNextDueDate = calculateNextDueDate(
               todayStr,
               m.planDurationMonths || 1,
-              settings.dueDatePolicy
+              settings.dueDatePolicy,
+              preferredDay
             );
             return {
               ...m,

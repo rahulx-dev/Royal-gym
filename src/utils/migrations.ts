@@ -84,28 +84,29 @@ export const resolvePlanDurationMonths = (
   return 1;
 };
 
-// Derive next due date given billing start date, plan duration, and due policy
+// Derive next due date given billing start date, plan duration, and anchor day
 export const calculateNextDueDate = (
   billingStartDateStr: string,
   durationMonths: number,
-  dueDatePolicy: string
+  _dueDatePolicy?: string,
+  preferredDay?: number
 ): string => {
   const baseDate = parseFlexibleDate(billingStartDateStr);
+  const targetDay =
+    preferredDay && preferredDay > 0
+      ? preferredDay
+      : !isNaN(baseDate.getDate()) && baseDate.getDate() > 0
+      ? baseDate.getDate()
+      : 1;
 
-  const next = new Date(baseDate.getFullYear(), baseDate.getMonth() + Math.max(1, durationMonths), 1);
+  const monthsToAdd = Math.max(1, durationMonths || 1);
+  const targetYear = baseDate.getFullYear();
+  const targetMonth = baseDate.getMonth() + monthsToAdd;
 
-  const policyLower = (dueDatePolicy || '').toLowerCase();
-  if (policyLower.includes('joining') || policyLower.includes('same')) {
-    const originalDay = baseDate.getDate();
-    const daysInTargetMonth = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-    next.setDate(Math.min(originalDay, daysInTargetMonth));
-  } else {
-    const match = (dueDatePolicy || '').match(/\d+/);
-    const policyDay = match ? parseInt(match[0], 10) : 1;
-    const daysInTargetMonth = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-    next.setDate(Math.min(policyDay, daysInTargetMonth));
-  }
+  const daysInTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const clampedDay = Math.min(targetDay, daysInTargetMonth);
 
+  const next = new Date(targetYear, targetMonth, clampedDay);
   return toLocalISODate(next);
 };
 
@@ -118,7 +119,7 @@ export const migrateToV3 = (raw: {
   receiptSeq?: number;
   memberSeq?: number;
 }): MigratedDataset => {
-  const dueDatePolicy = raw.settings?.dueDatePolicy || '1st of every month';
+  const dueDatePolicy = raw.settings?.dueDatePolicy || 'Same day as joining date';
   const todayStr = toLocalISODate(new Date());
 
   // 1. Migrate Members

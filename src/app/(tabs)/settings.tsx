@@ -18,7 +18,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Tag,
   Banknote,
-  Calendar,
   Moon,
   MessageSquare,
   Bell,
@@ -78,7 +77,6 @@ export default function SettingsScreen() {
     | 'profile'
     | 'membership'
     | 'admission'
-    | 'dueDate'
     | 'whatsApp'
     | 'summaryTime'
     | 'passcode'
@@ -216,12 +214,6 @@ export default function SettingsScreen() {
     updateSettings({
       admissionFee: admission,
     });
-    setActiveModal(null);
-  };
-
-  const handleSelectDueDatePolicy = (policy: string) => {
-    playTaptic('success');
-    updateSettings({ dueDatePolicy: policy });
     setActiveModal(null);
   };
 
@@ -549,28 +541,7 @@ export default function SettingsScreen() {
               </View>
             </ScalePressable>
 
-            <View style={styles.rowDivider} />
 
-            {/* Due Date Policy */}
-            <ScalePressable
-              style={styles.cellRow}
-              onPress={() => {
-                playTaptic('selection');
-                setActiveModal('dueDate');
-              }}
-              haptic="light"
-            >
-              <View style={[styles.iconBox, { backgroundColor: '#007AFF' }]}>
-                <Calendar size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
-              <View style={styles.cellContent}>
-                <View>
-                  <Text style={styles.cellTitle}>Due Date Policy</Text>
-                  <Text style={styles.cellSub}>{settings.dueDatePolicy || '5th of month'}</Text>
-                </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
-              </View>
-            </ScalePressable>
 
             <View style={styles.rowDivider} />
 
@@ -1122,51 +1093,6 @@ export default function SettingsScreen() {
               <ScalePressable style={styles.saveActionBtn} onPress={handleSaveAdmission} haptic="success">
                 <Text style={styles.saveActionText}>Save Admission Fee</Text>
               </ScalePressable>
-            </Pressable>
-          </Pressable>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* ========================================================
-          MODAL 4: DUE DATE POLICY
-          ======================================================== */}
-      <Modal
-        visible={activeModal === 'dueDate'}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setActiveModal(null)}
-      >
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Due Date Policy</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
-              </View>
-
-              {[
-                'Same day as joining date',
-                '1st of every month',
-                '5th of month',
-                '10th of month',
-                '15th of month',
-              ].map((policy) => {
-                const isSelected = settings.dueDatePolicy === policy;
-                return (
-                  <TouchableOpacity
-                    key={policy}
-                    style={[styles.optionRow, isSelected && styles.optionRowSelected]}
-                    onPress={() => handleSelectDueDatePolicy(policy)}
-                  >
-                    <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
-                      {policy}
-                    </Text>
-                    {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
-                  </TouchableOpacity>
-                );
-              })}
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
