@@ -139,7 +139,7 @@ export const computeMemberDueStatus = (
   } else {
     let dueDay = 1;
     const policyLower = (settings.dueDatePolicy || '').toLowerCase();
-    if (policyLower.includes('joining')) {
+    if (policyLower.includes('joining') || policyLower.includes('same')) {
       const parsedJoined = parseFlexibleDate(member.joinedDate);
       dueDay = !isNaN(parsedJoined.getDate()) ? parsedJoined.getDate() : 1;
     } else {
@@ -1540,11 +1540,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       memberSeq: memberSeqRef.current,
     };
 
-    setSettings((s) => ({ ...s, lastSynced: now }));
-    await AsyncStorage.setItem(
-      STORAGE_KEY_SETTINGS,
-      JSON.stringify({ ...settings, lastSynced: now })
-    ).catch(() => {});
     return backup;
   };
 
@@ -1640,7 +1635,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let mergedSettings: GymSettings | undefined;
     if (data.settings && typeof data.settings === 'object' && data.settings.gymName) {
-      mergedSettings = { ...settings, ...data.settings };
+      mergedSettings = {
+        ...settings,
+        ...data.settings,
+        // Preserve active device security settings & real cloud sync timestamp
+        isPasscodeEnabled: settings.isPasscodeEnabled,
+        lastSynced: settings.lastSynced,
+      };
     }
 
     const envelope: DatabaseEnvelope = {

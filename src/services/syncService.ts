@@ -152,90 +152,102 @@ export async function performBackgroundSync(params: {
 
   const db = getFirebaseDb();
 
-  // 1. Encode local 30KB avatar files to Base64 Data URIs and write member docs to Firestore
-  const membersToSync = members.filter((m) => targetMemberIds.includes(m.id));
-  const CHUNK_SIZE = 200;
+  try {
+    // 1. Encode local 30KB avatar files to Base64 Data URIs and write member docs to Firestore
+    const membersToSync = members.filter((m) => targetMemberIds.includes(m.id));
+    const CHUNK_SIZE = 200;
 
-  for (let i = 0; i < membersToSync.length; i += CHUNK_SIZE) {
-    const batch = writeBatch(db);
-    const slice = membersToSync.slice(i, i + CHUNK_SIZE);
+    for (let i = 0; i < membersToSync.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const slice = membersToSync.slice(i, i + CHUNK_SIZE);
 
-    for (const member of slice) {
-      let inlineBase64Avatar = member.cloudPhotoUrl;
-      if (member.photoUri && !inlineBase64Avatar) {
-        const encoded = await readAvatarAsBase64DataUri(member.photoUri);
-        if (encoded) {
-          inlineBase64Avatar = encoded;
-          updatedAvatarUrls[member.id] = encoded;
+      for (const member of slice) {
+        let inlineBase64Avatar = member.cloudPhotoUrl;
+        if (member.photoUri && !inlineBase64Avatar) {
+          const encoded = await readAvatarAsBase64DataUri(member.photoUri);
+          if (encoded) {
+            inlineBase64Avatar = encoded;
+            updatedAvatarUrls[member.id] = encoded;
+          }
         }
+
+        const memberDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'members', member.id);
+        const sanitizedMember = JSON.parse(
+          JSON.stringify({
+            ...member,
+            cloudPhotoUrl: inlineBase64Avatar || null,
+            syncedByEmail: googleUser?.email || null,
+            syncedAt: nowIso,
+          })
+        );
+        batch.set(memberDocRef, sanitizedMember, { merge: true });
       }
 
-      const memberDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'members', member.id);
-      const sanitizedMember = JSON.parse(
-        JSON.stringify({
-          ...member,
-          cloudPhotoUrl: inlineBase64Avatar || null,
-          syncedByEmail: googleUser?.email || null,
-          syncedAt: nowIso,
-        })
-      );
-      batch.set(memberDocRef, sanitizedMember, { merge: true });
+      await batch.commit();
     }
 
-    await batch.commit();
-  }
-
-  // 2. Batch-write dirty payment transactions to Firestore
-  const paymentsToSync = payments.filter((p) => targetPaymentIds.includes(p.id));
-  for (let i = 0; i < paymentsToSync.length; i += 400) {
-    const batch = writeBatch(db);
-    const slice = paymentsToSync.slice(i, i + 400);
-    for (const txn of slice) {
-      const txnDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'payments', txn.id);
-      const sanitizedTxn = JSON.parse(
-        JSON.stringify({
-          ...txn,
-          syncedByEmail: googleUser?.email || null,
-          syncedAt: nowIso,
-        })
-      );
-      batch.set(txnDocRef, sanitizedTxn, { merge: true });
+    // 2. Batch-write dirty payment transactions to Firestore
+    const paymentsToSync = payments.filter((p) => targetPaymentIds.includes(p.id));
+    for (let i = 0; i < paymentsToSync.length; i += 400) {
+      const batch = writeBatch(db);
+      const slice = paymentsToSync.slice(i, i + 400);
+      for (const txn of slice) {
+        const txnDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'payments', txn.id);
+        const sanitizedTxn = JSON.parse(
+          JSON.stringify({
+            ...txn,
+            syncedByEmail: googleUser?.email || null,
+            syncedAt: nowIso,
+          })
+        );
+        batch.set(txnDocRef, sanitizedTxn, { merge: true });
+      }
+      await batch.commit();
     }
-    await batch.commit();
+
+    // 3. Sync gym settings metadata & connected Google account info
+    if (queue.settingsDirty || forceAll) {
+      const settingsDocRef = doc(db, 'gyms', GYM_TENANT_ID);
+      await setDoc(
+        settingsDocRef,
+        JSON.parse(
+          JSON.stringify({
+            settings,
+            connectedGoogleUser: googleUser || null,
+            updatedAt: nowIso,
+          })
+        ),
+        { merge: true }
+      );
+    }
+
+    const clearedQueue: PendingSyncQueue = {
+      memberIds: [],
+      paymentIds: [],
+      settingsDirty: false,
+    };
+    await savePendingSyncQueue(clearedQueue);
+    await saveLastSyncedTimestamp(nowIso);
+
+    return {
+      success: true,
+      syncedMembersCount: membersToSync.length,
+      syncedPaymentsCount: paymentsToSync.length,
+      updatedAvatarUrls,
+      syncedAt: nowIso,
+      remainingQueue: clearedQueue,
+    };
+  } catch (error) {
+    console.error('Cloud Firestore sync failed, preserving pending queue:', error);
+    return {
+      success: false,
+      syncedMembersCount: 0,
+      syncedPaymentsCount: 0,
+      updatedAvatarUrls: {},
+      syncedAt: '',
+      remainingQueue: queue,
+    };
   }
-
-  // 3. Sync gym settings metadata & connected Google account info
-  if (queue.settingsDirty || forceAll) {
-    const settingsDocRef = doc(db, 'gyms', GYM_TENANT_ID);
-    await setDoc(
-      settingsDocRef,
-      JSON.parse(
-        JSON.stringify({
-          settings,
-          connectedGoogleUser: googleUser || null,
-          updatedAt: nowIso,
-        })
-      ),
-      { merge: true }
-    );
-  }
-
-  const clearedQueue: PendingSyncQueue = {
-    memberIds: [],
-    paymentIds: [],
-    settingsDirty: false,
-  };
-  await savePendingSyncQueue(clearedQueue);
-  await saveLastSyncedTimestamp(nowIso);
-
-  return {
-    success: true,
-    syncedMembersCount: membersToSync.length,
-    syncedPaymentsCount: paymentsToSync.length,
-    updatedAvatarUrls,
-    syncedAt: nowIso,
-    remainingQueue: clearedQueue,
-  };
 }
 
 /**

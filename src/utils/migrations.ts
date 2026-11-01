@@ -95,7 +95,7 @@ export const calculateNextDueDate = (
   const next = new Date(baseDate.getFullYear(), baseDate.getMonth() + Math.max(1, durationMonths), 1);
 
   const policyLower = (dueDatePolicy || '').toLowerCase();
-  if (policyLower.includes('joining')) {
+  if (policyLower.includes('joining') || policyLower.includes('same')) {
     const originalDay = baseDate.getDate();
     const daysInTargetMonth = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
     next.setDate(Math.min(originalDay, daysInTargetMonth));

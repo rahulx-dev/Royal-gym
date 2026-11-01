@@ -1115,7 +1115,13 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               </View>
 
-              {['1st of every month', '5th of month', '10th of month', '15th of month'].map((policy) => {
+              {[
+                'Same day as joining date',
+                '1st of every month',
+                '5th of month',
+                '10th of month',
+                '15th of month',
+              ].map((policy) => {
                 const isSelected = settings.dueDatePolicy === policy;
                 return (
                   <TouchableOpacity
