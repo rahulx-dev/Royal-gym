@@ -1,0 +1,339 @@
+import { describe, it, expect } from 'vitest';
+import {
+  computeMemberDueStatus,
+  processRecurringBilling,
+  calculateCustomPaymentDues,
+} from '../src/utils/billing';
+import {
+  calculateNextDueDate,
+  resolvePlanDurationMonths,
+  parseFlexibleDate,
+} from '../src/utils/migrations';
+import { Member, GymSettings } from '../src/types';
+
+const mockSettings: GymSettings = {
+  gymName: 'Royal Gym',
+  location: 'Bokaro',
+  gymAddress: 'Bokaro',
+  ownerName: 'Owner',
+  phone: '9999999999',
+  monthlyFee: 500,
+  quarterlyFee: 1400,
+  admissionFee: 800,
+  dueDatePolicy: 'Same day as joining date',
+  absentMonthPolicy: true,
+  notificationReminders: true,
+  dailySummaryTime: '08:00 AM',
+  whatsAppTemplate: 'Hello {name}',
+  isPasscodeEnabled: false,
+  plans: [
+    { id: 'p1', name: '1 Month Plan', durationMonths: 1, fee: 500 },
+    { id: 'p2', name: '3 Months Plan', durationMonths: 3, fee: 1400 },
+    { id: 'p3', name: '12 Months Plan', durationMonths: 12, fee: 5000 },
+  ],
+};
+
+const createMockMember = (overrides: Partial<Member> = {}): Member => ({
+  id: 'M-101',
+  fullName: 'Aman Kumar',
+  phone: '9876543210',
+  initials: 'AK',
+  status: 'PAID',
+  dueAmount: 0,
+  dueStatusText: 'Fees Cleared',
+  plan: '1 Month Plan',
+  planFee: 500,
+  totalPaid: 500,
+  joinedDate: '15 Jan 2026',
+  admissionFee: 800,
+  admissionStatus: 'Paid',
+  billingStartDate: '2026-01-15',
+  nextDueDate: '2026-02-15',
+  planDurationMonths: 1,
+  history: [],
+  ...overrides,
+});
+
+describe('Money & Billing Logic — computeMemberDueStatus', () => {
+  it('returns Fees Cleared for paid member before due date', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+    });
+    const refDate = new Date(2026, 1, 10); // 10 Feb 2026
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PAID');
+    expect(status.dueAmount).toBe(0);
+    expect(status.isOverdue).toBe(false);
+    expect(status.dueStatusText).toBe('Fees Cleared');
+  });
+
+  it('detects Due Today on the exact target due date', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 500,
+    });
+    const refDate = new Date(2026, 1, 15); // 15 Feb 2026
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PENDING');
+    expect(status.dueAmount).toBe(500);
+    expect(status.isOverdue).toBe(false);
+    expect(status.dueStatusText).toBe('Due today');
+  });
+
+  it('detects Overdue by exact days after due date passes', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 500,
+    });
+    const refDate = new Date(2026, 1, 18); // 18 Feb 2026 (3 days late)
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PENDING');
+    expect(status.dueAmount).toBe(500);
+    expect(status.isOverdue).toBe(true);
+    expect(status.daysRemainingOrOverdue).toBe(3);
+    expect(status.dueStatusText).toBe('Overdue by 3 days');
+  });
+
+  it('applies advance credit against overdue plan fee', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 500,
+      advanceCredit: 200, // Member previously overpaid 200
+    });
+    const refDate = new Date(2026, 1, 20); // 5 days late
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PENDING');
+    expect(status.dueAmount).toBe(300); // 500 - 200
+    expect(status.isOverdue).toBe(true);
+    expect(status.dueStatusText).toBe('Overdue by 5 days');
+  });
+
+  it('keeps member Cleared when advance credit covers the full plan fee', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 500,
+      advanceCredit: 500,
+    });
+    const refDate = new Date(2026, 1, 20);
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PAID');
+    expect(status.dueAmount).toBe(0);
+    expect(status.isOverdue).toBe(false);
+    expect(status.dueStatusText).toBe('Covered by Advance');
+  });
+
+  it('pauses dues when member is marked absent and absentMonthPolicy is enabled', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 500,
+      isAbsent: true,
+    });
+    const refDate = new Date(2026, 1, 20);
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PAID');
+    expect(status.dueAmount).toBe(0);
+    expect(status.dueStatusText).toBe('Absent (Fee Paused by Policy)');
+  });
+
+  it('returns Archived status with 0 dues for archived members', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-01-01',
+      dueAmount: 1000,
+      isArchived: true,
+    });
+    const refDate = new Date(2026, 1, 20);
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PAID');
+    expect(status.dueAmount).toBe(0);
+    expect(status.dueStatusText).toBe('Archived Member');
+  });
+});
+
+describe('Money & Billing Logic — calculateCustomPaymentDues', () => {
+  it('handles exact payment clearing dueAmount with 0 advance', () => {
+    const result = calculateCustomPaymentDues(500, 500, 0);
+
+    expect(result.remainingDue).toBe(0);
+    expect(result.newAdvance).toBe(0);
+    expect(result.newStatus).toBe('PAID');
+    expect(result.dueStatusText).toBe('Fees Cleared');
+  });
+
+  it('handles partial payment leaving correct remaining balance', () => {
+    const result = calculateCustomPaymentDues(500, 300, 0);
+
+    expect(result.remainingDue).toBe(200);
+    expect(result.newAdvance).toBe(0);
+    expect(result.newStatus).toBe('PARTIAL');
+    expect(result.dueStatusText).toBe('₹200 remaining');
+  });
+
+  it('handles overpayment crediting excess to advanceCredit', () => {
+    const result = calculateCustomPaymentDues(500, 800, 0);
+
+    expect(result.remainingDue).toBe(0);
+    expect(result.newAdvance).toBe(300); // 800 - 500
+    expect(result.newStatus).toBe('PAID');
+    expect(result.dueStatusText).toBe('Advance: ₹300');
+  });
+
+  it('accumulates on top of existing advance credit during overpayment', () => {
+    const result = calculateCustomPaymentDues(500, 700, 150);
+
+    expect(result.remainingDue).toBe(0);
+    expect(result.newAdvance).toBe(350); // 150 + 200 excess
+    expect(result.newStatus).toBe('PAID');
+  });
+});
+
+describe('Money & Billing Logic — calculateNextDueDate', () => {
+  it('advances 1 month to the exact same day of month', () => {
+    const next = calculateNextDueDate('2026-01-02', 1);
+    expect(next).toBe('2026-02-02');
+  });
+
+  it('advances 1 month from mid-month joining date', () => {
+    const next = calculateNextDueDate('2026-01-15', 1);
+    expect(next).toBe('2026-02-15');
+  });
+
+  it('clamps 31st Jan to 28th Feb (non-leap year)', () => {
+    const next = calculateNextDueDate('2026-01-31', 1);
+    expect(next).toBe('2026-02-28');
+  });
+
+  it('handles 3-month quarterly plan properly', () => {
+    const next = calculateNextDueDate('2026-01-10', 3);
+    expect(next).toBe('2026-04-10');
+  });
+
+  it('handles 12-month annual plan properly', () => {
+    const next = calculateNextDueDate('2026-01-10', 12);
+    expect(next).toBe('2027-01-10');
+  });
+
+  it('restores preferred anniversary day when previous month was clamped', () => {
+    // Member joined Jan 31st, February clamped to 28th.
+    // When renewing in March, preferredDay=31 restores to March 31st!
+    const next = calculateNextDueDate('2026-02-28', 1, undefined, 31);
+    expect(next).toBe('2026-03-31');
+  });
+});
+
+describe('Money & Billing Logic — processRecurringBilling', () => {
+  it('auto-renews member using advance credit when advance >= planFee', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 500,
+      advanceCredit: 800,
+      lastBilledPeriod: 'January 2026',
+    });
+
+    let receiptGenerated = false;
+    const reserveReceipt = () => {
+      receiptGenerated = true;
+      return 'RG-2026-1050';
+    };
+
+    const refDate = new Date(2026, 1, 16); // 16 Feb 2026 (due date passed)
+    const result = processRecurringBilling([member], mockSettings, reserveReceipt, refDate);
+
+    expect(result.updatedMembers).toHaveLength(1);
+    const updated = result.updatedMembers[0];
+
+    expect(updated.dueAmount).toBe(0);
+    expect(updated.status).toBe('PAID');
+    expect(updated.advanceCredit).toBe(300); // 800 - 500
+    expect(updated.totalPaid).toBe(1000); // 500 + 500
+    expect(updated.lastBilledPeriod).toBe('February 2026');
+    expect(updated.nextDueDate).toBe('2026-03-15');
+    expect(receiptGenerated).toBe(true);
+    expect(result.newTransactions).toHaveLength(1);
+    expect(result.newTransactions[0].amount).toBe(500);
+    expect(result.newTransactions[0].subMode).toBe('Advance Credit');
+  });
+
+  it('accrues plan fee as pending due when member has no advance credit', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 500,
+      advanceCredit: 0,
+      lastBilledPeriod: 'January 2026',
+    });
+
+    const reserveReceipt = () => 'RG-2026-1051';
+    const refDate = new Date(2026, 1, 16);
+    const result = processRecurringBilling([member], mockSettings, reserveReceipt, refDate);
+
+    const updated = result.updatedMembers[0];
+    expect(updated.dueAmount).toBe(500);
+    expect(updated.status).toBe('PENDING');
+    expect(updated.dueStatusText).toBe('Due ₹500');
+    expect(updated.lastBilledPeriod).toBe('February 2026');
+    expect(updated.nextDueDate).toBe('2026-03-15');
+    expect(result.newTransactions).toHaveLength(0);
+  });
+
+  it('applies partial advance credit and accrues the remainder', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 500,
+      advanceCredit: 200,
+      lastBilledPeriod: 'January 2026',
+    });
+
+    const reserveReceipt = () => 'RG-2026-1052';
+    const refDate = new Date(2026, 1, 16);
+    const result = processRecurringBilling([member], mockSettings, reserveReceipt, refDate);
+
+    const updated = result.updatedMembers[0];
+    expect(updated.dueAmount).toBe(300); // 500 - 200
+    expect(updated.advanceCredit).toBeUndefined();
+    expect(updated.status).toBe('PENDING');
+    expect(updated.dueStatusText).toBe('Due ₹300');
+  });
+
+  it('skips members who have already been billed for the current period', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      lastBilledPeriod: 'February 2026',
+    });
+
+    const reserveReceipt = () => 'RG-2026-1053';
+    const refDate = new Date(2026, 1, 16); // February 2026
+    const result = processRecurringBilling([member], mockSettings, reserveReceipt, refDate);
+
+    expect(result.updatedMembers[0]).toBe(member); // Exactly same reference
+    expect(result.newTransactions).toHaveLength(0);
+  });
+
+  it('skips absent members under absent month policy', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      isAbsent: true,
+      lastBilledPeriod: 'January 2026',
+    });
+
+    const reserveReceipt = () => 'RG-2026-1054';
+    const refDate = new Date(2026, 1, 16);
+    const result = processRecurringBilling([member], mockSettings, reserveReceipt, refDate);
+
+    expect(result.updatedMembers[0]).toBe(member);
+    expect(result.newTransactions).toHaveLength(0);
+  });
+});

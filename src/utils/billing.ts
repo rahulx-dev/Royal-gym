@@ -1,0 +1,371 @@
+import {
+  Member,
+  MemberHistoryItem,
+  PaymentTransaction,
+  GymSettings,
+  PaymentStatus,
+} from '../types';
+import {
+  formatDate,
+  formatTime,
+  toLocalISODate,
+} from './format';
+import {
+  calculateNextDueDate,
+  parseFlexibleDate,
+} from './migrations';
+
+export interface MemberDueStatusResult {
+  dueStatusText: string;
+  status: PaymentStatus;
+  dueAmount: number;
+  isOverdue: boolean;
+  daysRemainingOrOverdue: number;
+}
+
+/**
+ * Computes live due status, overdue days, and remaining amount for a member.
+ * Supports referenceDate for deterministic testing.
+ */
+export const computeMemberDueStatus = (
+  member: Member,
+  settings: GymSettings,
+  referenceDate?: Date
+): MemberDueStatusResult => {
+  if (member.isArchived) {
+    return {
+      dueStatusText: 'Archived Member',
+      status: 'PAID',
+      dueAmount: 0,
+      isOverdue: false,
+      daysRemainingOrOverdue: 0,
+    };
+  }
+
+  // Absent Month Policy: freeze dues when member is marked absent
+  if (settings.absentMonthPolicy && member.isAbsent) {
+    return {
+      dueStatusText: 'Absent (Fee Paused by Policy)',
+      status: 'PAID',
+      dueAmount: 0,
+      isOverdue: false,
+      daysRemainingOrOverdue: 0,
+    };
+  }
+
+  const now = referenceDate || new Date();
+  const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  let targetDueDate: Date;
+  if (member.nextDueDate) {
+    targetDueDate = parseFlexibleDate(member.nextDueDate);
+  } else {
+    const parsedJoined = parseFlexibleDate(member.joinedDate || member.billingStartDate || '');
+    const dueDay = !isNaN(parsedJoined.getDate()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
+    const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    targetDueDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dueDay, daysInThisMonth));
+  }
+
+  const targetZero = new Date(targetDueDate.getFullYear(), targetDueDate.getMonth(), targetDueDate.getDate());
+  const diffTime = todayZero.getTime() - targetZero.getTime();
+  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+
+  if (member.dueAmount > 0) {
+    if (diffDays > 0) {
+      return {
+        dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
+        status: 'PENDING',
+        dueAmount: member.dueAmount,
+        isOverdue: true,
+        daysRemainingOrOverdue: diffDays,
+      };
+    } else if (diffDays === 0) {
+      return {
+        dueStatusText: 'Due today',
+        status: 'PENDING',
+        dueAmount: member.dueAmount,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    } else {
+      const daysLeft = Math.abs(diffDays);
+      return {
+        dueStatusText: `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
+        status: 'PENDING',
+        dueAmount: member.dueAmount,
+        isOverdue: false,
+        daysRemainingOrOverdue: daysLeft,
+      };
+    }
+  }
+
+  if (diffDays > 0) {
+    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
+    if (effectiveDue > 0) {
+      return {
+        dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
+        status: 'PENDING',
+        dueAmount: effectiveDue,
+        isOverdue: true,
+        daysRemainingOrOverdue: diffDays,
+      };
+    } else {
+      return {
+        dueStatusText: (member.advanceCredit || 0) > 0 ? 'Covered by Advance' : 'Fees Cleared',
+        status: 'PAID',
+        dueAmount: 0,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    }
+  } else if (diffDays === 0) {
+    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
+    if (effectiveDue > 0) {
+      return {
+        dueStatusText: 'Due today',
+        status: 'PENDING',
+        dueAmount: effectiveDue,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    } else {
+      return {
+        dueStatusText: (member.advanceCredit || 0) > 0 ? 'Covered by Advance' : 'Fees Cleared',
+        status: 'PAID',
+        dueAmount: 0,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    }
+  } else {
+    const daysLeft = Math.abs(diffDays);
+    return {
+      dueStatusText:
+        (member.advanceCredit || 0) > 0 ? `Advance: ₹${member.advanceCredit}` : 'Fees Cleared',
+      status: 'PAID',
+      dueAmount: 0,
+      isOverdue: false,
+      daysRemainingOrOverdue: daysLeft,
+    };
+  }
+};
+
+/**
+ * Parses payment transaction date with confidence tagging.
+ */
+export const parsePaymentDate = (
+  p: PaymentTransaction
+): { date: Date; confidence: 'exact' | 'legacy' | 'unknown' } => {
+  if (p.createdAt) {
+    const d = new Date(p.createdAt);
+    if (!isNaN(d.getTime())) {
+      return { date: d, confidence: 'exact' };
+    }
+  }
+
+  if (p.dateStr === 'Today' || p.dateGroup === 'TODAY') {
+    return { date: new Date(), confidence: 'legacy' };
+  }
+  if (p.dateStr === 'Yesterday' || p.dateGroup === 'YESTERDAY') {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return { date: d, confidence: 'legacy' };
+  }
+
+  if (p.dateStr) {
+    const parsed = parseFlexibleDate(p.dateStr);
+    if (!isNaN(parsed.getTime())) {
+      return { date: parsed, confidence: 'legacy' };
+    }
+  }
+
+  return { date: new Date(1970, 0, 1), confidence: 'unknown' };
+};
+
+export interface BillingAccrualResult {
+  updatedMembers: Member[];
+  newTransactions: PaymentTransaction[];
+}
+
+/**
+ * Evaluates recurring billing rollover for all active members.
+ * Deducts advance credits where available; accrues pending dues otherwise.
+ * Supports referenceDate for deterministic testing.
+ */
+export const processRecurringBilling = (
+  currentMembers: Member[],
+  currentSettings: GymSettings,
+  reserveReceiptFn: () => string,
+  referenceDate?: Date
+): BillingAccrualResult => {
+  const now = referenceDate || new Date();
+  const todayStr = toLocalISODate(now);
+  const currentPeriod = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+
+  let hasChanges = false;
+  const newTxns: PaymentTransaction[] = [];
+
+  const updatedMembers = currentMembers.map((m) => {
+    if (m.isArchived) return m;
+    if (currentSettings.absentMonthPolicy && m.isAbsent) return m;
+    if (!m.nextDueDate || m.nextDueDate > todayStr) return m;
+    if (m.lastBilledPeriod === currentPeriod) return m;
+    if (m.waivedPeriods && m.waivedPeriods.includes(currentPeriod)) return m;
+
+    hasChanges = true;
+    const planFee = typeof m.planFee === 'number' && m.planFee > 0 ? m.planFee : 500;
+    const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
+
+    const preferredDay = parseFlexibleDate(m.joinedDate).getDate();
+    let newNextDueDate = calculateNextDueDate(
+      m.nextDueDate,
+      m.planDurationMonths || 1,
+      currentSettings.dueDatePolicy,
+      preferredDay
+    );
+    if (newNextDueDate <= todayStr) {
+      newNextDueDate = calculateNextDueDate(
+        todayStr,
+        m.planDurationMonths || 1,
+        currentSettings.dueDatePolicy,
+        preferredDay
+      );
+    }
+
+    if (advance >= planFee) {
+      const remainingAdvance = advance - planFee;
+      const receiptNumber = reserveReceiptFn();
+      const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
+
+      const historyItem: MemberHistoryItem = {
+        id: `H-ADV-${Date.now()}-${m.id}`,
+        monthYear: currentPeriod,
+        date: fullDateStr,
+        status: 'Cleared',
+        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${planFee})`,
+        amount: planFee,
+        totalFee: planFee,
+        remainingBalance: 0,
+        mode: 'UPI',
+        planName: m.plan,
+        receiptNumber,
+      };
+
+      const autoTxn: PaymentTransaction = {
+        id: `TXN-ADV-${Date.now()}-${m.id}`,
+        receiptNumber,
+        memberId: m.id,
+        memberName: m.fullName,
+        memberPhone: m.phone,
+        memberInitials: m.initials,
+        amount: planFee,
+        totalFee: planFee,
+        mode: 'UPI',
+        subMode: 'Advance Credit',
+        planName: m.plan,
+        periodLabel: now.toLocaleString('en-US', { month: 'short', year: 'numeric' }),
+        dateGroup: 'TODAY',
+        dateStr: fullDateStr,
+        time: formatTime(now),
+        status: 'Completed',
+        remainingBalance: 0,
+        createdAt: now.toISOString(),
+        dateConfidence: 'exact',
+      };
+      newTxns.push(autoTxn);
+
+      return {
+        ...m,
+        dueAmount: 0,
+        advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
+        status: 'PAID' as const,
+        dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
+        totalPaid: m.totalPaid + planFee,
+        lastBilledPeriod: currentPeriod,
+        nextDueDate: newNextDueDate,
+        billingStartDate: todayStr,
+        updatedAt: now.toISOString(),
+        history: [historyItem, ...(m.history || [])],
+      };
+    } else {
+      const effectiveCharge = planFee - advance;
+      const totalDue = m.dueAmount + effectiveCharge;
+      const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
+
+      const historyItem: MemberHistoryItem = {
+        id: `H-ACCRUE-${Date.now()}-${m.id}`,
+        monthYear: currentPeriod,
+        date: fullDateStr,
+        status: 'Pending',
+        details: `${formatDate(now)} • Plan Fee Accrued for ${currentPeriod} (₹${planFee}${
+          advance > 0 ? ` - ₹${advance} Advance Applied` : ''
+        })`,
+        amount: 0,
+        totalFee: totalDue,
+        remainingBalance: totalDue,
+        mode: 'UPI',
+        planName: m.plan,
+      };
+
+      return {
+        ...m,
+        dueAmount: totalDue,
+        advanceCredit: undefined,
+        status: 'PENDING' as const,
+        dueStatusText: `Due ₹${totalDue}`,
+        lastBilledPeriod: currentPeriod,
+        nextDueDate: newNextDueDate,
+        billingStartDate: todayStr,
+        updatedAt: now.toISOString(),
+        history: [historyItem, ...(m.history || [])],
+      };
+    }
+  });
+
+  return {
+    updatedMembers: hasChanges ? updatedMembers : currentMembers,
+    newTransactions: newTxns,
+  };
+};
+
+export interface CustomPaymentDuesResult {
+  remainingDue: number;
+  newAdvance: number;
+  newStatus: PaymentStatus;
+  dueStatusText: string;
+}
+
+/**
+ * Computes custom payment resolution: partial, full, and overpayment advances.
+ */
+export const calculateCustomPaymentDues = (
+  memberDueAmount: number,
+  amountPaid: number,
+  existingAdvance = 0
+): CustomPaymentDuesResult => {
+  let remainingDue = 0;
+  let newAdvance = existingAdvance > 0 ? existingAdvance : 0;
+
+  if (amountPaid > memberDueAmount) {
+    const excess = amountPaid - memberDueAmount;
+    newAdvance += excess;
+    remainingDue = 0;
+  } else {
+    remainingDue = memberDueAmount - amountPaid;
+  }
+
+  const newStatus: PaymentStatus = remainingDue === 0 ? 'PAID' : 'PARTIAL';
+  const dueStatusText =
+    remainingDue === 0
+      ? newAdvance > 0
+        ? `Advance: ₹${newAdvance}`
+        : 'Fees Cleared'
+      : `₹${remainingDue} remaining`;
+
+  return {
+    remainingDue,
+    newAdvance,
+    newStatus,
+    dueStatusText,
+  };
+};

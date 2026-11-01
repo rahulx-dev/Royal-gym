@@ -20,14 +20,11 @@ import {
   Banknote,
   Moon,
   MessageSquare,
-  Bell,
-  Clock,
   Cloud,
   Package,
   ChevronRight,
   X,
   RotateCcw,
-  Check,
   Plus,
   Trash2,
   Lock,
@@ -78,7 +75,6 @@ export default function SettingsScreen() {
     | 'membership'
     | 'admission'
     | 'whatsApp'
-    | 'summaryTime'
     | 'passcode'
     | 'restore'
   >(null);
@@ -217,12 +213,6 @@ export default function SettingsScreen() {
     setActiveModal(null);
   };
 
-  const handleSelectSummaryTime = (timeStr: string) => {
-    playTaptic('success');
-    updateSettings({ dailySummaryTime: timeStr });
-    setActiveModal(null);
-  };
-
   const handleSaveWhatsAppTemplate = () => {
     playTaptic('success');
     updateSettings({ whatsAppTemplate: whatsAppTemplateInput.trim() });
@@ -232,11 +222,6 @@ export default function SettingsScreen() {
   const handleToggleAbsentPolicy = (val: boolean) => {
     playTaptic('light');
     updateSettings({ absentMonthPolicy: val });
-  };
-
-  const handleToggleNotificationReminders = (val: boolean) => {
-    playTaptic('light');
-    updateSettings({ notificationReminders: val });
   };
 
   const handleDownloadPdfReport = async () => {
@@ -570,9 +555,9 @@ export default function SettingsScreen() {
           </View>
 
           {/* =====================================
-              SECTION 2: NOTIFICATIONS & WHATSAPP
+              SECTION 2: WHATSAPP REMINDERS
               ===================================== */}
-          <Text style={styles.sectionHeader}>NOTIFICATIONS &amp; WHATSAPP</Text>
+          <Text style={styles.sectionHeader}>WHATSAPP REMINDERS</Text>
           <View style={styles.groupedCard}>
             {/* WhatsApp Reminder */}
             <ScalePressable
@@ -593,47 +578,6 @@ export default function SettingsScreen() {
                   <Text style={[styles.cellSub, { color: '#16A34A' }]}>
                     Auto-draft template
                   </Text>
-                </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
-              </View>
-            </ScalePressable>
-
-            <View style={styles.rowDivider} />
-
-            {/* Overdue Alert Badges */}
-            <View style={styles.cellRow}>
-              <View style={[styles.iconBox, { backgroundColor: '#FF3B30' }]}>
-                <Bell size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
-              <View style={styles.cellContent}>
-                <Text style={styles.cellTitle}>Overdue Alert Badges</Text>
-                <Switch
-                  value={settings.notificationReminders}
-                  onValueChange={handleToggleNotificationReminders}
-                  trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-            </View>
-
-            <View style={styles.rowDivider} />
-
-            {/* Daily Summary Time */}
-            <ScalePressable
-              style={styles.cellRow}
-              onPress={() => {
-                playTaptic('selection');
-                setActiveModal('summaryTime');
-              }}
-              haptic="light"
-            >
-              <View style={[styles.iconBox, { backgroundColor: '#A0C4FF' }]}>
-                <Clock size={18} color="#0050D8" strokeWidth={2.2} />
-              </View>
-              <View style={styles.cellContent}>
-                <View>
-                  <Text style={styles.cellTitle}>Daily Summary Time</Text>
-                  <Text style={styles.cellSub}>{settings.dailySummaryTime || '08:00 AM'}</Text>
                 </View>
                 <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
@@ -1135,45 +1079,6 @@ export default function SettingsScreen() {
               <ScalePressable style={styles.saveActionBtn} onPress={handleSaveWhatsAppTemplate} haptic="success">
                 <Text style={styles.saveActionText}>Save Template</Text>
               </ScalePressable>
-            </Pressable>
-          </Pressable>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* ========================================================
-          MODAL 6: DAILY SUMMARY TIME
-          ======================================================== */}
-      <Modal
-        visible={activeModal === 'summaryTime'}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setActiveModal(null)}
-      >
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Daily Summary Time</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
-              </View>
-
-              {['08:00 AM', '10:00 AM', '06:00 PM', '08:00 PM', '09:00 PM'].map((timeStr) => {
-                const isSelected = settings.dailySummaryTime === timeStr;
-                return (
-                  <TouchableOpacity
-                    key={timeStr}
-                    style={[styles.optionRow, isSelected && styles.optionRowSelected]}
-                    onPress={() => handleSelectSummaryTime(timeStr)}
-                  >
-                    <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
-                      {timeStr}
-                    </Text>
-                    {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
-                  </TouchableOpacity>
-                );
-              })}
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>

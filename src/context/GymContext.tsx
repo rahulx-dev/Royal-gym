@@ -37,6 +37,28 @@ import {
   pullCloudBackupFromFirestore,
 } from '../services/syncService';
 import { signOutNativeGoogle } from '../services/nativeGoogleAuth';
+import {
+  computeMemberDueStatus,
+  parsePaymentDate,
+  processRecurringBilling,
+  calculateCustomPaymentDues,
+  BillingAccrualResult,
+} from '../utils/billing';
+import {
+  computeSafeReceiptSeq,
+  computeSafeMemberSeq,
+} from '../utils/sequence';
+import {
+  calculateFinancialStats,
+} from '../utils/stats';
+
+export {
+  computeMemberDueStatus,
+  parsePaymentDate,
+  processRecurringBilling,
+  calculateCustomPaymentDues,
+};
+export type { BillingAccrualResult };
 
 const STORAGE_KEY_DATABASE_V3 = '@royal_gym_database_v3';
 const STORAGE_KEY_MEMBERS = '@royal_gym_members_v2';
@@ -82,8 +104,8 @@ export const DEFAULT_PLANS: GymPlanConfig[] = [
 
 const INITIAL_SETTINGS: GymSettings = {
   gymName: 'Royal Gym',
-  location: 'Main Road, Bokaro',
-  gymAddress: 'Main Road, Bokaro',
+  location: 'Chandankiyari, Bokaro',
+  gymAddress: 'Chandankiyari, Bokaro',
   ownerName: 'Gym Admin',
   phone: '9826012345',
   monthlyFee: 500,
@@ -99,302 +121,7 @@ const INITIAL_SETTINGS: GymSettings = {
   plans: DEFAULT_PLANS,
 };
 
-export const computeMemberDueStatus = (
-  member: Member,
-  settings: GymSettings
-): {
-  dueStatusText: string;
-  status: 'PAID' | 'PENDING' | 'PARTIAL';
-  dueAmount: number;
-  isOverdue: boolean;
-  daysRemainingOrOverdue: number;
-} => {
-  if (member.isArchived) {
-    return {
-      dueStatusText: 'Archived Member',
-      status: 'PAID',
-      dueAmount: 0,
-      isOverdue: false,
-      daysRemainingOrOverdue: 0,
-    };
-  }
 
-  // Absent Month Policy: freeze dues when member is marked absent
-  if (settings.absentMonthPolicy && member.isAbsent) {
-    return {
-      dueStatusText: 'Absent (Fee Paused by Policy)',
-      status: 'PAID',
-      dueAmount: 0,
-      isOverdue: false,
-      daysRemainingOrOverdue: 0,
-    };
-  }
-
-  const now = new Date();
-  const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-  let targetDueDate: Date;
-  if (member.nextDueDate) {
-    targetDueDate = parseFlexibleDate(member.nextDueDate);
-  } else {
-    const parsedJoined = parseFlexibleDate(member.joinedDate || member.billingStartDate || '');
-    const dueDay = !isNaN(parsedJoined.getDate()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
-    const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    targetDueDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dueDay, daysInThisMonth));
-  }
-
-  const targetZero = new Date(targetDueDate.getFullYear(), targetDueDate.getMonth(), targetDueDate.getDate());
-  const diffTime = todayZero.getTime() - targetZero.getTime();
-  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-
-  if (member.dueAmount > 0) {
-    if (diffDays > 0) {
-      return {
-        dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
-        status: 'PENDING',
-        dueAmount: member.dueAmount,
-        isOverdue: true,
-        daysRemainingOrOverdue: diffDays,
-      };
-    } else if (diffDays === 0) {
-      return {
-        dueStatusText: 'Due today',
-        status: 'PENDING',
-        dueAmount: member.dueAmount,
-        isOverdue: false,
-        daysRemainingOrOverdue: 0,
-      };
-    } else {
-      const daysLeft = Math.abs(diffDays);
-      return {
-        dueStatusText: `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
-        status: 'PENDING',
-        dueAmount: member.dueAmount,
-        isOverdue: false,
-        daysRemainingOrOverdue: daysLeft,
-      };
-    }
-  }
-
-  if (diffDays > 0) {
-    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
-    if (effectiveDue > 0) {
-      return {
-        dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
-        status: 'PENDING',
-        dueAmount: effectiveDue,
-        isOverdue: true,
-        daysRemainingOrOverdue: diffDays,
-      };
-    } else {
-      return {
-        dueStatusText: (member.advanceCredit || 0) > 0 ? 'Covered by Advance' : 'Fees Cleared',
-        status: 'PAID',
-        dueAmount: 0,
-        isOverdue: false,
-        daysRemainingOrOverdue: 0,
-      };
-    }
-  } else if (diffDays === 0) {
-    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
-    if (effectiveDue > 0) {
-      return {
-        dueStatusText: 'Due today',
-        status: 'PENDING',
-        dueAmount: effectiveDue,
-        isOverdue: false,
-        daysRemainingOrOverdue: 0,
-      };
-    } else {
-      return {
-        dueStatusText: (member.advanceCredit || 0) > 0 ? 'Covered by Advance' : 'Fees Cleared',
-        status: 'PAID',
-        dueAmount: 0,
-        isOverdue: false,
-        daysRemainingOrOverdue: 0,
-      };
-    }
-  } else {
-    const daysLeft = Math.abs(diffDays);
-    return {
-      dueStatusText:
-        (member.advanceCredit || 0) > 0 ? `Advance: ₹${member.advanceCredit}` : 'Fees Cleared',
-      status: 'PAID',
-      dueAmount: 0,
-      isOverdue: false,
-      daysRemainingOrOverdue: daysLeft,
-    };
-  }
-};
-
-export const parsePaymentDate = (
-  p: PaymentTransaction
-): { date: Date; confidence: 'exact' | 'legacy' | 'unknown' } => {
-  if (p.createdAt) {
-    const d = new Date(p.createdAt);
-    if (!isNaN(d.getTime())) {
-      return { date: d, confidence: 'exact' };
-    }
-  }
-
-  if (p.dateStr === 'Today' || p.dateGroup === 'TODAY') {
-    return { date: new Date(), confidence: 'legacy' };
-  }
-  if (p.dateStr === 'Yesterday' || p.dateGroup === 'YESTERDAY') {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return { date: d, confidence: 'legacy' };
-  }
-
-  if (p.dateStr) {
-    const parsed = parseFlexibleDate(p.dateStr);
-    if (!isNaN(parsed.getTime())) {
-      return { date: parsed, confidence: 'legacy' };
-    }
-  }
-
-  return { date: new Date(1970, 0, 1), confidence: 'unknown' };
-};
-
-export interface BillingAccrualResult {
-  updatedMembers: Member[];
-  newTransactions: PaymentTransaction[];
-}
-
-export const processRecurringBilling = (
-  currentMembers: Member[],
-  currentSettings: GymSettings,
-  reserveReceiptFn: () => string
-): BillingAccrualResult => {
-  const now = new Date();
-  const todayStr = toLocalISODate(now);
-  const currentPeriod = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-
-  let hasChanges = false;
-  const newTxns: PaymentTransaction[] = [];
-
-  const updatedMembers = currentMembers.map((m) => {
-    if (m.isArchived) return m;
-    if (currentSettings.absentMonthPolicy && m.isAbsent) return m;
-    if (!m.nextDueDate || m.nextDueDate > todayStr) return m;
-    if (m.lastBilledPeriod === currentPeriod) return m;
-    if (m.waivedPeriods && m.waivedPeriods.includes(currentPeriod)) return m;
-
-    hasChanges = true;
-    const planFee = typeof m.planFee === 'number' && m.planFee > 0 ? m.planFee : 500;
-    const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
-
-    const preferredDay = parseFlexibleDate(m.joinedDate).getDate();
-    let newNextDueDate = calculateNextDueDate(
-      m.nextDueDate,
-      m.planDurationMonths || 1,
-      currentSettings.dueDatePolicy,
-      preferredDay
-    );
-    if (newNextDueDate <= todayStr) {
-      newNextDueDate = calculateNextDueDate(
-        todayStr,
-        m.planDurationMonths || 1,
-        currentSettings.dueDatePolicy,
-        preferredDay
-      );
-    }
-
-    if (advance >= planFee) {
-      const remainingAdvance = advance - planFee;
-      const receiptNumber = reserveReceiptFn();
-      const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
-
-      const historyItem: MemberHistoryItem = {
-        id: `H-ADV-${Date.now()}-${m.id}`,
-        monthYear: currentPeriod,
-        date: fullDateStr,
-        status: 'Cleared',
-        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${planFee})`,
-        amount: planFee,
-        totalFee: planFee,
-        remainingBalance: 0,
-        mode: 'UPI',
-        planName: m.plan,
-        receiptNumber,
-      };
-
-      const autoTxn: PaymentTransaction = {
-        id: `TXN-ADV-${Date.now()}-${m.id}`,
-        receiptNumber,
-        memberId: m.id,
-        memberName: m.fullName,
-        memberPhone: m.phone,
-        memberInitials: m.initials,
-        amount: planFee,
-        totalFee: planFee,
-        mode: 'UPI',
-        subMode: 'Advance Credit',
-        planName: m.plan,
-        periodLabel: now.toLocaleString('en-US', { month: 'short', year: 'numeric' }),
-        dateGroup: 'TODAY',
-        dateStr: fullDateStr,
-        time: formatTime(now),
-        status: 'Completed',
-        remainingBalance: 0,
-        createdAt: now.toISOString(),
-        dateConfidence: 'exact',
-      };
-      newTxns.push(autoTxn);
-
-      return {
-        ...m,
-        dueAmount: 0,
-        advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
-        status: 'PAID' as const,
-        dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
-        totalPaid: m.totalPaid + planFee,
-        lastBilledPeriod: currentPeriod,
-        nextDueDate: newNextDueDate,
-        billingStartDate: todayStr,
-        updatedAt: now.toISOString(),
-        history: [historyItem, ...(m.history || [])],
-      };
-    } else {
-      const effectiveCharge = planFee - advance;
-      const totalDue = m.dueAmount + effectiveCharge;
-      const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
-
-      const historyItem: MemberHistoryItem = {
-        id: `H-ACCRUE-${Date.now()}-${m.id}`,
-        monthYear: currentPeriod,
-        date: fullDateStr,
-        status: 'Pending',
-        details: `${formatDate(now)} • Plan Fee Accrued for ${currentPeriod} (₹${planFee}${
-          advance > 0 ? ` - ₹${advance} Advance Applied` : ''
-        })`,
-        amount: 0,
-        totalFee: totalDue,
-        remainingBalance: totalDue,
-        mode: 'UPI',
-        planName: m.plan,
-      };
-
-      return {
-        ...m,
-        dueAmount: totalDue,
-        advanceCredit: undefined,
-        status: 'PENDING' as const,
-        dueStatusText: `Due ₹${totalDue}`,
-        lastBilledPeriod: currentPeriod,
-        nextDueDate: newNextDueDate,
-        billingStartDate: todayStr,
-        updatedAt: now.toISOString(),
-        history: [historyItem, ...(m.history || [])],
-      };
-    }
-  });
-
-  return {
-    updatedMembers: hasChanges ? updatedMembers : currentMembers,
-    newTransactions: newTxns,
-  };
-};
 
 interface GymContextType {
   members: Member[];
@@ -641,26 +368,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           settings: rawSettings,
         });
 
-        let maxExistingReceipt = 0;
-        for (const p of migrated.payments) {
-          const match = p.receiptNumber.match(/\d+$/);
-          if (match) {
-            const num = parseInt(match[0], 10);
-            if (!isNaN(num) && num > maxExistingReceipt) maxExistingReceipt = num;
-          }
-        }
-
-        let maxExistingMember = 0;
-        for (const m of migrated.members) {
-          const match = m.id.match(/\d+$/);
-          if (match) {
-            const num = parseInt(match[0], 10);
-            if (!isNaN(num) && num > maxExistingMember) maxExistingMember = num;
-          }
-        }
-
-        const safeReceiptSeq = Math.max(rawReceiptSeq, maxExistingReceipt + 1, 1001);
-        const safeMemberSeq = Math.max(rawMemberSeq, maxExistingMember + 1, 101);
+        const safeReceiptSeq = computeSafeReceiptSeq(rawReceiptSeq, migrated.payments);
+        const safeMemberSeq = computeSafeMemberSeq(rawMemberSeq, migrated.members);
 
         receiptSeqRef.current = safeReceiptSeq;
         setReceiptSeq(safeReceiptSeq);
@@ -875,83 +584,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Derived Dynamic Financial & Member Stats
   const stats: FinancialStats = useMemo(() => {
-    const activeMembers = computedMembers.filter((m) => !m.isArchived);
-    const completedPayments = payments.filter((p) => !p.status || p.status === 'Completed');
-    const totalCollected = completedPayments.reduce((acc, curr) => acc + curr.amount, 0);
-    const totalPending = activeMembers.reduce((acc, curr) => acc + curr.dueAmount, 0);
-
-    const now = new Date();
-    const todayIso = toLocalISODate(now);
-    const thisMonthIsoPrefix = todayIso.slice(0, 7); // 'YYYY-MM'
-    const activeCount = activeMembers.length;
-
-    // Use computed status (consistent with absentMonthPolicy, advanceCredit & due policies)
-    const paidCount = activeMembers.filter((m) => m.status === 'PAID').length;
-    const pendingCount = activeMembers.filter((m) => m.status === 'PENDING' || m.status === 'PARTIAL').length;
-
-    // Expired / Overdue: only active members whose nextDueDate is strictly past today and not cleared
-    const expiredCount = activeMembers.filter(
-      (m) => m.status !== 'PAID' && Boolean(m.nextDueDate && m.nextDueDate < todayIso)
-    ).length;
-
-    const thisMonth = now.getMonth();
-    const thisYear = now.getFullYear();
-    const prevMonth = thisMonth === 0 ? 11 : thisMonth - 1;
-    const prevYear = thisMonth === 0 ? thisYear - 1 : thisYear;
-
-    const thisMonthTotal = completedPayments
-      .filter((p) => {
-        const parsed = parsePaymentDate(p);
-        if (parsed.confidence === 'unknown') return false;
-        return parsed.date.getMonth() === thisMonth && parsed.date.getFullYear() === thisYear;
-      })
-      .reduce((acc, c) => acc + c.amount, 0);
-
-    const prevMonthTotal = completedPayments
-      .filter((p) => {
-        const parsed = parsePaymentDate(p);
-        if (parsed.confidence === 'unknown') return false;
-        return parsed.date.getMonth() === prevMonth && parsed.date.getFullYear() === prevYear;
-      })
-      .reduce((acc, c) => acc + c.amount, 0);
-
-    // Monthly Target = collected this month + dues falling in or prior to this month
-    // (Prevents lifetime global debt from distorting monthly collection efficiency)
-    const currentMonthPending = activeMembers
-      .filter(
-        (m) =>
-          m.status !== 'PAID' &&
-          m.dueAmount > 0 &&
-          (!m.nextDueDate || m.nextDueDate.slice(0, 7) <= thisMonthIsoPrefix)
-      )
-      .reduce((acc, curr) => acc + curr.dueAmount, 0);
-
-    const monthlyTarget = thisMonthTotal + currentMonthPending;
-    const settlementRatio =
-      monthlyTarget > 0 ? Math.round((thisMonthTotal / monthlyTarget) * 100) : 100;
-
-    const collectionGrowthPct =
-      prevMonthTotal > 0
-        ? Math.round(((thisMonthTotal - prevMonthTotal) / prevMonthTotal) * 100)
-        : thisMonthTotal > 0
-        ? 100
-        : 0;
-
-    const outstandingRatePct =
-      monthlyTarget > 0 ? Number(((totalPending / monthlyTarget) * 100).toFixed(1)) : 0;
-
-    return {
-      totalCollected,
-      thisMonthCollected: thisMonthTotal,
-      totalPending,
-      settlementRatio,
-      activeCount,
-      paidCount,
-      pendingCount,
-      expiredCount,
-      collectionGrowthPct,
-      outstandingRatePct,
-    };
+    return calculateFinancialStats(computedMembers, payments);
   }, [computedMembers, payments]);
 
   const syncState: SyncStatusState = useMemo(
@@ -1088,18 +721,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
     const periodLabel = now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
     const baseTotalFee = member.dueAmount > 0 ? member.dueAmount : member.planFee || amount;
-    let remainingDue = 0;
-    let newAdvance = member.advanceCredit || 0;
-
-    if (amount > member.dueAmount) {
-      const excess = amount - member.dueAmount;
-      newAdvance += excess;
-      remainingDue = 0;
-    } else {
-      remainingDue = member.dueAmount - amount;
-    }
-
-    const newStatus = remainingDue === 0 ? ('PAID' as const) : ('PARTIAL' as const);
+    const { remainingDue, newAdvance, newStatus, dueStatusText } = calculateCustomPaymentDues(
+      member.dueAmount,
+      amount,
+      member.advanceCredit || 0
+    );
 
     let nextDueDate = member.nextDueDate;
     if (remainingDue === 0) {
@@ -1147,12 +773,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             dueAmount: remainingDue,
             advanceCredit: newAdvance > 0 ? newAdvance : undefined,
             status: newStatus,
-            dueStatusText:
-              remainingDue === 0
-                ? newAdvance > 0
-                  ? `Advance: ₹${newAdvance}`
-                  : 'Fees Cleared'
-                : `₹${remainingDue} remaining`,
+            dueStatusText,
             totalPaid: m.totalPaid + amount,
             nextDueDate: remainingDue === 0 ? nextDueDate : m.nextDueDate,
             billingStartDate: remainingDue === 0 ? todayStr : m.billingStartDate,
@@ -1653,25 +1274,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
-    let maxImportedReceipt = data.receiptSeq || 0;
-    for (const p of normalizedPayments) {
-      const match = p.receiptNumber.match(/\d+$/);
-      if (match) {
-        const num = parseInt(match[0], 10);
-        if (!isNaN(num) && num > maxImportedReceipt) maxImportedReceipt = num;
-      }
-    }
-    const safeReceiptSeq = Math.max(receiptSeqRef.current, maxImportedReceipt + 1, 1001);
-
-    let maxImportedMember = data.memberSeq || 0;
-    for (const m of normalizedMembers) {
-      const match = m.id.match(/\d+$/);
-      if (match) {
-        const num = parseInt(match[0], 10);
-        if (!isNaN(num) && num > maxImportedMember) maxImportedMember = num;
-      }
-    }
-    const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1, 101);
+    const safeReceiptSeq = computeSafeReceiptSeq(
+      Math.max(receiptSeqRef.current, data.receiptSeq || 0),
+      normalizedPayments
+    );
+    const safeMemberSeq = computeSafeMemberSeq(
+      Math.max(memberSeqRef.current, data.memberSeq || 0),
+      normalizedMembers
+    );
 
     let mergedSettings: GymSettings | undefined;
     if (data.settings && typeof data.settings === 'object' && data.settings.gymName) {
@@ -1791,25 +1401,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings: mergedSettings,
     });
 
-    let maxImportedReceipt = 0;
-    for (const p of migrated.payments) {
-      const match = p.receiptNumber.match(/\d+$/);
-      if (match) {
-        const num = parseInt(match[0], 10);
-        if (!isNaN(num) && num > maxImportedReceipt) maxImportedReceipt = num;
-      }
-    }
-    const safeReceiptSeq = Math.max(receiptSeqRef.current, maxImportedReceipt + 1, 1001);
-
-    let maxImportedMember = 0;
-    for (const m of migrated.members) {
-      const match = m.id.match(/\d+$/);
-      if (match) {
-        const num = parseInt(match[0], 10);
-        if (!isNaN(num) && num > maxImportedMember) maxImportedMember = num;
-      }
-    }
-    const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1, 101);
+    const safeReceiptSeq = computeSafeReceiptSeq(receiptSeqRef.current, migrated.payments);
+    const safeMemberSeq = computeSafeMemberSeq(memberSeqRef.current, migrated.members);
 
     const envelope: DatabaseEnvelope = {
       version: 3,
