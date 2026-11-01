@@ -251,7 +251,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const current = receiptSeqRef.current;
     receiptSeqRef.current = current + 1;
     setReceiptSeq(current + 1);
-    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(current + 1)).catch(() => {});
     return generateReceiptNumber(current, 'RG');
   };
 
@@ -259,7 +258,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const current = memberSeqRef.current;
     memberSeqRef.current = current + 1;
     setMemberSeq(current + 1);
-    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(current + 1)).catch(() => {});
     return `M-${current}`;
   };
 
@@ -448,11 +446,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       memberSeq: memberSeqRef.current,
     };
     AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(members)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(payments)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(receiptSeqRef.current)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(memberSeqRef.current)).catch(() => {});
   }, [members, payments, settings, isHydrated]);
 
   // Monitor network connectivity via @react-native-community/netinfo
@@ -1385,11 +1378,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       memberSeq: nextSafeMemberSeq,
     };
     AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_MEMBERS, JSON.stringify(INITIAL_MEMBERS)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(INITIAL_PAYMENTS)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(INITIAL_SETTINGS)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(nextSafeReceiptSeq)).catch(() => {});
-    AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(nextSafeMemberSeq)).catch(() => {});
   };
 
   const triggerManualSync = async (): Promise<boolean> => {
@@ -1433,8 +1421,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope));
-    await AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq));
-    await AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq));
 
     receiptSeqRef.current = safeReceiptSeq;
     setReceiptSeq(safeReceiptSeq);

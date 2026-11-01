@@ -27,6 +27,7 @@ import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
 import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
+import { FirstRunSetupModal } from '../../components/FirstRunSetupModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { FloatingCoin } from '../../components/animated/FloatingCoin';
 import { WaveBackground } from '../../components/animated/WaveBackground';
@@ -515,6 +516,9 @@ export default function OverviewScreen() {
           onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
         />
       )}
+
+      {/* First-Run Gym Profile Onboarding Modal */}
+      <FirstRunSetupModal />
     </SafeAreaView>
   );
 }

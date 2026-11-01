@@ -1,0 +1,304 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Modal,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Dumbbell, MapPin, Phone, IndianRupee, Sparkles, Check } from 'lucide-react-native';
+import { Colors } from '../constants/colors';
+import { useGym } from '../context/GymContext';
+import { playTaptic } from '../utils/haptics';
+
+const STORAGE_KEY_SETUP_ONBOARDING_DONE = '@royal_gym_setup_onboarding_done';
+
+export const FirstRunSetupModal: React.FC = () => {
+  const { settings, updateSettings, isHydrated, members } = useGym();
+  const [visible, setVisible] = useState(false);
+
+  const [gymName, setGymName] = useState(settings.gymName || 'Royal Gym');
+  const [phone, setPhone] = useState(settings.phone || '9826012345');
+  const [address, setAddress] = useState(settings.gymAddress || settings.location || 'Chandankiyari, Bokaro');
+  const [monthlyFee, setMonthlyFee] = useState(String(settings.monthlyFee || 500));
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    let isMounted = true;
+    (async () => {
+      try {
+        const done = await AsyncStorage.getItem(STORAGE_KEY_SETUP_ONBOARDING_DONE);
+        // Show only on first run if not previously done and member directory is fresh
+        if (!done && members.length === 0 && isMounted) {
+          setVisible(true);
+        }
+      } catch {
+        // Ignore read errors
+      }
+    })();
+    return () => {
+      isMounted = false;
+    };
+  }, [isHydrated, members.length]);
+
+  const handleSave = async () => {
+    playTaptic('success');
+    const parsedFee = parseInt(monthlyFee.replace(/[^0-9]/g, ''), 10) || 500;
+    const trimmedName = gymName.trim() || 'Royal Gym';
+    const trimmedPhone = phone.trim() || '9826012345';
+    const trimmedAddress = address.trim() || 'Chandankiyari, Bokaro';
+
+    // Synchronize 1-Month plan fee if present
+    const updatedPlans = (settings.plans || []).map((p) => {
+      if (p.durationMonths === 1) {
+        return { ...p, fee: parsedFee };
+      }
+      return p;
+    });
+
+    updateSettings({
+      gymName: trimmedName,
+      phone: trimmedPhone,
+      gymAddress: trimmedAddress,
+      location: trimmedAddress,
+      monthlyFee: parsedFee,
+      plans: updatedPlans.length > 0 ? updatedPlans : settings.plans,
+    });
+
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY_SETUP_ONBOARDING_DONE, 'true');
+    } catch {
+      // Ignore
+    }
+    setVisible(false);
+  };
+
+  const handleSkip = async () => {
+    playTaptic('light');
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY_SETUP_ONBOARDING_DONE, 'true');
+    } catch {
+      // Ignore
+    }
+    setVisible(false);
+  };
+
+  if (!visible) return null;
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent>
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.sheet}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+            <View style={styles.headerBadge}>
+              <Sparkles size={14} color={Colors.gold.dark} />
+              <Text style={styles.headerBadgeText}>FIRST RUN SETUP</Text>
+            </View>
+
+            <Text style={styles.title}>Welcome to Your Gym</Text>
+            <Text style={styles.subtitle}>
+              Confirm or customize your gym profile details and standard membership pricing.
+            </Text>
+
+            {/* Gym Name */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>GYM NAME</Text>
+              <View style={styles.inputRow}>
+                <Dumbbell size={18} color={Colors.text.muted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.input}
+                  value={gymName}
+                  onChangeText={setGymName}
+                  placeholder="Royal Gym"
+                  placeholderTextColor={Colors.text.tertiary}
+                />
+              </View>
+            </View>
+
+            {/* Owner Phone */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>OWNER / GYM PHONE</Text>
+              <View style={styles.inputRow}>
+                <Phone size={18} color={Colors.text.muted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.input}
+                  value={phone}
+                  onChangeText={setPhone}
+                  placeholder="9826012345"
+                  keyboardType="phone-pad"
+                  placeholderTextColor={Colors.text.tertiary}
+                />
+              </View>
+            </View>
+
+            {/* Gym Location / Address */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>GYM ADDRESS / CITY</Text>
+              <View style={styles.inputRow}>
+                <MapPin size={18} color={Colors.text.muted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.input}
+                  value={address}
+                  onChangeText={setAddress}
+                  placeholder="Chandankiyari, Bokaro"
+                  placeholderTextColor={Colors.text.tertiary}
+                />
+              </View>
+            </View>
+
+            {/* Default Monthly Fee */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>DEFAULT MONTHLY FEE (₹)</Text>
+              <View style={styles.inputRow}>
+                <IndianRupee size={18} color={Colors.text.muted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.input}
+                  value={monthlyFee}
+                  onChangeText={setMonthlyFee}
+                  placeholder="500"
+                  keyboardType="number-pad"
+                  placeholderTextColor={Colors.text.tertiary}
+                />
+              </View>
+            </View>
+
+            {/* Actions */}
+            <TouchableOpacity style={styles.saveBtn} onPress={handleSave} activeOpacity={0.85}>
+              <Check size={18} color="#FFFFFF" strokeWidth={2.4} />
+              <Text style={styles.saveBtnText}>Save &amp; Get Started</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.skipBtn} onPress={handleSkip} activeOpacity={0.7}>
+              <Text style={styles.skipBtnText}>Use Defaults for Now</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: Colors.overlay.backdrop,
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: Colors.surface.card,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 22,
+    paddingTop: 20,
+    paddingBottom: 36,
+    maxHeight: '90%',
+  },
+  content: {
+    paddingBottom: 20,
+  },
+  headerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.gold.subtle,
+    borderWidth: 1,
+    borderColor: Colors.gold.borderAlpha,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    alignSelf: 'center',
+    marginBottom: 10,
+  },
+  headerBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Colors.gold.deep,
+    letterSpacing: 0.6,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: Colors.text.primary,
+    textAlign: 'center',
+    letterSpacing: -0.4,
+    marginBottom: 6,
+  },
+  subtitle: {
+    fontSize: 13.5,
+    color: Colors.text.muted,
+    textAlign: 'center',
+    lineHeight: 19,
+    marginBottom: 20,
+    paddingHorizontal: 12,
+  },
+  inputGroup: {
+    marginBottom: 14,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.text.muted,
+    letterSpacing: 0.6,
+    marginBottom: 6,
+    paddingLeft: 2,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface.input,
+    borderWidth: 1,
+    borderColor: Colors.surface.inputBorder,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    height: 48,
+  },
+  inputIcon: {
+    marginRight: 10,
+  },
+  input: {
+    flex: 1,
+    fontSize: 15,
+    color: Colors.text.primary,
+    fontWeight: '600',
+  },
+  saveBtn: {
+    backgroundColor: Colors.gold.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 52,
+    borderRadius: 16,
+    marginTop: 14,
+    shadowColor: Colors.gold.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  skipBtn: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  skipBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.text.muted,
+  },
+});
+
+export default FirstRunSetupModal;

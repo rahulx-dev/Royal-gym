@@ -8,7 +8,7 @@
     "scheme": "royalgym",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.royal.gym"
     },
     "android": {
