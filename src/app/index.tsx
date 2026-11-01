@@ -37,6 +37,9 @@ import {
   checkLockoutStatus,
   recordFailedAttempt,
   resetFailedAttempts,
+  checkActivationLockoutStatus,
+  recordFailedActivationAttempt,
+  resetActivationAttempts,
 } from '../utils/secureStorage';
 
 const KEYPAD_ROWS = [
@@ -68,6 +71,7 @@ export default function RootIndex() {
     settings,
     isHydrated,
     isGoogleOnboardingDone,
+    setSessionUnlocked,
     loginWithGoogle,
     skipGoogleLogin,
   } = useGym();
@@ -79,6 +83,7 @@ export default function RootIndex() {
   const [activationInput, setActivationInput] = useState<string>('');
   const [isActivating, setIsActivating] = useState<boolean>(false);
   const [activationError, setActivationError] = useState<string>('');
+  const [activationLockoutSeconds, setActivationLockoutSeconds] = useState<number>(0);
   const [copied, setCopied] = useState<boolean>(false);
 
   // Passcode lock states
@@ -88,7 +93,7 @@ export default function RootIndex() {
 
   /**
    * Proceed after Gate 1 (Activation) and Gate 2 (Google 1-Time Onboarding) are satisfied:
-   * Checks if Owner Passcode is enabled; otherwise routes directly to `/(tabs)`.
+   * Checks if Owner Passcode is enabled; otherwise unlocks session and routes directly to `/(tabs)`.
    */
   const routeToPasscodeOrMainApp = useCallback(async () => {
     if (settings.isPasscodeEnabled === true) {
@@ -102,8 +107,9 @@ export default function RootIndex() {
         return;
       }
     }
+    setSessionUnlocked(true);
     router.replace('/(tabs)');
-  }, [settings.isPasscodeEnabled, router]);
+  }, [settings.isPasscodeEnabled, setSessionUnlocked, router]);
 
   // Initialize and check Gate 1 (Device Activation) -> Gate 2 (Google Onboarding) -> Gate 3 (Passcode / Main Tabs)
   useEffect(() => {
@@ -113,8 +119,6 @@ export default function RootIndex() {
 
     (async () => {
       try {
-        // Fast-path for Web: immediately route to passcode (if set) or main app
-        // Only when the web-preview bypass is explicitly enabled.
         if (Platform.OS === 'web' && isWebPreviewBypassEnabled()) {
           await routeToPasscodeOrMainApp();
           return;
@@ -128,6 +132,10 @@ export default function RootIndex() {
         if (!isMounted) return;
 
         if (!activated) {
+          const actLock = await checkActivationLockoutStatus();
+          if (actLock.isLocked && isMounted) {
+            setActivationLockoutSeconds(actLock.remainingSeconds);
+          }
           setScreenMode('activation');
           return;
         }
@@ -150,7 +158,7 @@ export default function RootIndex() {
     };
   }, [isHydrated, isGoogleOnboardingDone, routeToPasscodeOrMainApp]);
 
-  // Lockout countdown timer
+  // Passcode lockout countdown timer
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
     const timer = setInterval(() => {
@@ -167,6 +175,24 @@ export default function RootIndex() {
       clearInterval(timer);
     };
   }, [lockoutSeconds]);
+
+  // Activation lockout countdown timer
+  useEffect(() => {
+    if (activationLockoutSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setActivationLockoutSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, [activationLockoutSeconds]);
 
   // Handle Copy Device Code
   const handleCopyDeviceCode = async () => {
@@ -193,8 +219,14 @@ export default function RootIndex() {
     }
   };
 
-  // Perform Activation Verification (Gate 1 -> Gate 2)
+  // Fix Issue 4.1: Enforce activation brute-force lockout backoff in handleActivate
   const handleActivate = async () => {
+    if (activationLockoutSeconds > 0) {
+      playTaptic('warning');
+      setActivationError(`Locked for security: Retry in ${activationLockoutSeconds}s.`);
+      return;
+    }
+
     if (!activationInput.trim()) {
       setActivationError('Please enter the 10-character activation code.');
       playTaptic('warning');
@@ -205,15 +237,33 @@ export default function RootIndex() {
     setActivationError('');
 
     try {
-      const isValid = verifyActivationCode(activationInput, deviceCode);
-      if (!isValid) {
+      const currentActLock = await checkActivationLockoutStatus();
+      if (currentActLock.isLocked) {
         playTaptic('warning');
-        setActivationError('Invalid activation code. Please check with Lucky.');
+        setActivationLockoutSeconds(currentActLock.remainingSeconds);
+        setActivationError(`Locked for security: Retry in ${currentActLock.remainingSeconds}s.`);
         setIsActivating(false);
         return;
       }
 
-      // Valid activation code! Mark device activated in SecureStore
+      const isValid = verifyActivationCode(activationInput, deviceCode);
+      if (!isValid) {
+        playTaptic('warning');
+        const failStatus = await recordFailedActivationAttempt();
+        if (failStatus.isNowLocked) {
+          setActivationLockoutSeconds(failStatus.remainingSeconds);
+          setActivationError(
+            `Too many failed attempts. Locked for ${failStatus.remainingSeconds}s.`
+          );
+        } else {
+          setActivationError('Invalid activation code. Please check with Lucky.');
+        }
+        setIsActivating(false);
+        return;
+      }
+
+      // Valid activation code! Reset failed attempts and mark device activated in SecureStore
+      await resetActivationAttempts();
       await markDeviceActivated(activationInput);
       playTaptic('success');
 
@@ -278,6 +328,7 @@ export default function RootIndex() {
       const storedHash = await getSecureItem('owner_pin_hash');
       if (!storedHash) {
         await resetFailedAttempts();
+        setSessionUnlocked(true);
         playTaptic('success');
         router.replace('/(tabs)');
         return;
@@ -288,6 +339,7 @@ export default function RootIndex() {
 
       if (isValid) {
         await resetFailedAttempts();
+        setSessionUnlocked(true);
         playTaptic('success');
         setTimeout(() => {
           router.replace('/(tabs)');
@@ -307,8 +359,13 @@ export default function RootIndex() {
     }
   };
 
-  // Fast direct render for Web without loading delay:
-  if (isHydrated && Platform.OS === 'web' && !settings.isPasscodeEnabled) {
+  // Fix Issue 4.2: Check isWebPreviewBypassEnabled() before redirecting on Web
+  if (
+    isHydrated &&
+    Platform.OS === 'web' &&
+    isWebPreviewBypassEnabled() &&
+    !settings.isPasscodeEnabled
+  ) {
     return <Redirect href="/(tabs)" />;
   }
 
@@ -323,6 +380,7 @@ export default function RootIndex() {
 
   // 2. Gate 1: One-Time Device Activation Screen
   if (screenMode === 'activation') {
+    const isActLocked = activationLockoutSeconds > 0;
     return (
       <SafeAreaView style={styles.activationSafeArea}>
         <KeyboardAvoidingView
@@ -378,7 +436,7 @@ export default function RootIndex() {
               <TextInput
                 style={[
                   styles.activationInput,
-                  activationError ? styles.activationInputError : null,
+                  activationError || isActLocked ? styles.activationInputError : null,
                 ]}
                 placeholder="XXXXX-XXXXX"
                 placeholderTextColor="#A1A1AA"
@@ -387,26 +445,33 @@ export default function RootIndex() {
                 autoCapitalize="characters"
                 autoCorrect={false}
                 maxLength={11}
+                editable={!isActLocked}
                 keyboardType="ascii-capable"
                 returnKeyType="done"
                 onSubmitEditing={handleActivate}
               />
-              {activationError ? (
+              {isActLocked ? (
+                <Text style={styles.errorMessage}>
+                  Locked for security: Retry in {activationLockoutSeconds}s
+                </Text>
+              ) : activationError ? (
                 <Text style={styles.errorMessage}>{activationError}</Text>
               ) : null}
             </View>
 
             {/* Activate Action Button */}
             <ScalePressable
-              style={styles.activateButton}
+              style={[styles.activateButton, isActLocked && { opacity: 0.5 }]}
               onPress={handleActivate}
-              disabled={isActivating}
+              disabled={isActivating || isActLocked}
               haptic="medium"
             >
               {isActivating ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.activateButtonText}>Activate</Text>
+                <Text style={styles.activateButtonText}>
+                  {isActLocked ? `Wait ${activationLockoutSeconds}s` : 'Activate'}
+                </Text>
               )}
             </ScalePressable>
 
@@ -567,28 +632,6 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     marginBottom: 16,
   },
-  logoBadge: {
-    width: 68,
-    height: 68,
-    borderRadius: 22,
-    backgroundColor: '#FFFBF0',
-    borderWidth: 1.5,
-    borderColor: 'rgba(197, 160, 89, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#C5A059',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.16,
-        shadowRadius: 14,
-      },
-      android: {
-        elevation: 3,
-      },
-    }),
-  },
   appTitle: {
     fontSize: 24,
     fontWeight: '700',
@@ -744,17 +787,6 @@ const styles = StyleSheet.create({
   passcodeHeader: {
     alignItems: 'center',
     marginTop: 20,
-  },
-  lockBadge: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    backgroundColor: '#FFFBF0',
-    borderWidth: 1,
-    borderColor: 'rgba(197, 160, 89, 0.3)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
   },
   passcodeGymTitle: {
     fontSize: 22,

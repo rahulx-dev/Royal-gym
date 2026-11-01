@@ -41,8 +41,11 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
 
       const timer = setTimeout(() => {
         scale.value = withTiming(0.8, { duration: 150 });
-        opacity.value = withTiming(0, { duration: 150 }, () => {
-          runOnJS(onClose)();
+        // Fix Issue 5.3: Only invoke runOnJS(onClose) if animation finished without interruption
+        opacity.value = withTiming(0, { duration: 150 }, (finished) => {
+          if (finished) {
+            runOnJS(onClose)();
+          }
         });
       }, 1600);
 

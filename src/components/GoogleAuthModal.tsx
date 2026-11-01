@@ -108,7 +108,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       return;
     }
 
-    // Official Native Android Google Account Picker Dialog
+    // Official Native Android Google Account Picker Dialog + Firebase Auth exchange
     setIsSubmitting(true);
     try {
       const result = await promptNativeGoogleSignIn();
@@ -142,6 +142,9 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       onClose();
     }
   };
+
+  // Fix Issue 4.3: Only allow manual email override in __DEV__ or Web preview
+  const allowManualDevFallback = __DEV__ || Platform.OS === 'web';
 
   const renderCardContent = () => (
     <View style={[styles.cardContainer, mode === 'modal' && styles.cardContainerModal]}>
@@ -229,8 +232,8 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
         </View>
       </View>
 
-      {/* Google Account Input Sheet when 'Continue with Google' is tapped */}
-      {showEmailPrompt && (
+      {/* Google Account Input Sheet (Dev / Web Preview Fallback Only) */}
+      {allowManualDevFallback && showEmailPrompt && (
         <View style={styles.googleAccountForm}>
           <Text style={styles.inputLabel}>GOOGLE ACCOUNT EMAIL</Text>
           <TextInput
@@ -264,17 +267,19 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       {!showEmailPrompt && errorText ? (
         <View style={{ marginBottom: 12, paddingHorizontal: 4 }}>
           <Text style={styles.errorText}>{errorText}</Text>
-          <TouchableOpacity
-            style={{ marginTop: 6, alignSelf: 'center' }}
-            onPress={() => {
-              setShowEmailPrompt(true);
-              setErrorText('');
-            }}
-          >
-            <Text style={{ fontSize: 13, color: '#C5A059', fontWeight: '600' }}>
-              Or enter email manually →
-            </Text>
-          </TouchableOpacity>
+          {allowManualDevFallback && (
+            <TouchableOpacity
+              style={{ marginTop: 6, alignSelf: 'center' }}
+              onPress={() => {
+                setShowEmailPrompt(true);
+                setErrorText('');
+              }}
+            >
+              <Text style={{ fontSize: 13, color: '#C5A059', fontWeight: '600' }}>
+                Or enter test email manually →
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       ) : null}
 

@@ -8,7 +8,10 @@ import {
 import {
   formatDate,
   formatTime,
+  formatMonthYearPeriod,
+  formatShortMonthYear,
   toLocalISODate,
+  generateUniqueId,
 } from './format';
 import {
   calculateNextDueDate,
@@ -152,6 +155,7 @@ export const computeMemberDueStatus = (
 
 /**
  * Parses payment transaction date with confidence tagging.
+ * Rejects non-date strings like "Recent" so they don't fall back to Today's date.
  */
 export const parsePaymentDate = (
   p: PaymentTransaction
@@ -172,7 +176,7 @@ export const parsePaymentDate = (
     return { date: d, confidence: 'legacy' };
   }
 
-  if (p.dateStr) {
+  if (p.dateStr && p.dateStr !== 'Recent' && /\d/.test(p.dateStr)) {
     const parsed = parseFlexibleDate(p.dateStr);
     if (!isNaN(parsed.getTime())) {
       return { date: parsed, confidence: 'legacy' };
@@ -189,8 +193,8 @@ export interface BillingAccrualResult {
 
 /**
  * Evaluates recurring billing rollover for all active members.
- * Deducts advance credits where available; accrues pending dues otherwise.
- * Supports referenceDate for deterministic testing.
+ * Steps cycle-by-cycle through elapsed billing periods (up to 12 cycles) so multi-month
+ * arrears are accurately accrued, and deducts advance credits where available.
  */
 export const processRecurringBilling = (
   currentMembers: Member[],
@@ -200,7 +204,7 @@ export const processRecurringBilling = (
 ): BillingAccrualResult => {
   const now = referenceDate || new Date();
   const todayStr = toLocalISODate(now);
-  const currentPeriod = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const currentPeriod = formatMonthYearPeriod(now);
 
   let hasChanges = false;
   const newTxns: PaymentTransaction[] = [];
@@ -214,37 +218,41 @@ export const processRecurringBilling = (
 
     hasChanges = true;
     const planFee = typeof m.planFee === 'number' && m.planFee > 0 ? m.planFee : 500;
-    const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
-
+    const durationMonths = Math.max(1, m.planDurationMonths || 1);
     const preferredDay = parseFlexibleDate(m.joinedDate).getDate();
-    let newNextDueDate = calculateNextDueDate(
-      m.nextDueDate,
-      m.planDurationMonths || 1,
-      currentSettings.dueDatePolicy,
-      preferredDay
-    );
-    if (newNextDueDate <= todayStr) {
-      newNextDueDate = calculateNextDueDate(
-        todayStr,
-        m.planDurationMonths || 1,
+
+    // Step forward cycle-by-cycle to count all elapsed billing cycles (capped at 12)
+    let cyclesElapsed = 0;
+    let cursorDueDate = m.nextDueDate;
+    while (cursorDueDate <= todayStr && cyclesElapsed < 12) {
+      cyclesElapsed++;
+      const nextCandidate = calculateNextDueDate(
+        cursorDueDate,
+        durationMonths,
         currentSettings.dueDatePolicy,
         preferredDay
       );
+      if (nextCandidate <= cursorDueDate) break;
+      cursorDueDate = nextCandidate;
     }
 
-    if (advance >= planFee) {
-      const remainingAdvance = advance - planFee;
+    const newNextDueDate = cursorDueDate;
+    const totalCycleCharge = planFee * Math.max(1, cyclesElapsed);
+    const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
+
+    if (advance >= totalCycleCharge) {
+      const remainingAdvance = advance - totalCycleCharge;
       const receiptNumber = reserveReceiptFn();
       const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
 
       const historyItem: MemberHistoryItem = {
-        id: `H-ADV-${Date.now()}-${m.id}`,
+        id: `${generateUniqueId('H-ADV')}-${m.id}`,
         monthYear: currentPeriod,
         date: fullDateStr,
         status: 'Cleared',
-        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${planFee})`,
-        amount: planFee,
-        totalFee: planFee,
+        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${totalCycleCharge})`,
+        amount: totalCycleCharge,
+        totalFee: totalCycleCharge,
         remainingBalance: 0,
         mode: 'UPI',
         planName: m.plan,
@@ -252,18 +260,18 @@ export const processRecurringBilling = (
       };
 
       const autoTxn: PaymentTransaction = {
-        id: `TXN-ADV-${Date.now()}-${m.id}`,
+        id: `${generateUniqueId('TXN-ADV')}-${m.id}`,
         receiptNumber,
         memberId: m.id,
         memberName: m.fullName,
         memberPhone: m.phone,
         memberInitials: m.initials,
-        amount: planFee,
-        totalFee: planFee,
+        amount: totalCycleCharge,
+        totalFee: totalCycleCharge,
         mode: 'UPI',
         subMode: 'Advance Credit',
         planName: m.plan,
-        periodLabel: now.toLocaleString('en-US', { month: 'short', year: 'numeric' }),
+        periodLabel: formatShortMonthYear(now),
         dateGroup: 'TODAY',
         dateStr: fullDateStr,
         time: formatTime(now),
@@ -280,7 +288,7 @@ export const processRecurringBilling = (
         advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
         status: 'PAID' as const,
         dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
-        totalPaid: m.totalPaid + planFee,
+        totalPaid: m.totalPaid + totalCycleCharge,
         lastBilledPeriod: currentPeriod,
         nextDueDate: newNextDueDate,
         billingStartDate: todayStr,
@@ -288,16 +296,16 @@ export const processRecurringBilling = (
         history: [historyItem, ...(m.history || [])],
       };
     } else {
-      const effectiveCharge = planFee - advance;
+      const effectiveCharge = totalCycleCharge - advance;
       const totalDue = m.dueAmount + effectiveCharge;
       const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
 
       const historyItem: MemberHistoryItem = {
-        id: `H-ACCRUE-${Date.now()}-${m.id}`,
+        id: `${generateUniqueId('H-ACCRUE')}-${m.id}`,
         monthYear: currentPeriod,
         date: fullDateStr,
         status: 'Pending',
-        details: `${formatDate(now)} • Plan Fee Accrued for ${currentPeriod} (₹${planFee}${
+        details: `${formatDate(now)} • Plan Fee Accrued for ${currentPeriod} (₹${totalCycleCharge}${
           advance > 0 ? ` - ₹${advance} Advance Applied` : ''
         })`,
         amount: 0,

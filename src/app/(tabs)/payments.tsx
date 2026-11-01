@@ -27,12 +27,27 @@ import { generateAndShareMonthlyStatementPdf } from '../../services/pdfService';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
-import { formatRupees } from '../../utils/format';
+import { formatRupees, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
+import { parseFlexibleDate } from '../../utils/migrations';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentTransaction, PaymentReceipt } from '../../types';
 import { styles } from './payments.styles';
 
 type FilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
+
+/**
+ * Fix Issue 2.4: Safely resolves a member's joining month as ISO 'YYYY-MM'
+ * instead of slicing human-readable 'DD MMM YYYY' strings.
+ */
+function getMemberJoinMonthIso(m: { billingStartDate?: string; joinedDate?: string }): string {
+  if (m.billingStartDate && /^\d{4}-\d{2}/.test(m.billingStartDate)) {
+    return m.billingStartDate.slice(0, 7);
+  }
+  if (m.joinedDate) {
+    return toLocalISODate(parseFlexibleDate(m.joinedDate)).slice(0, 7);
+  }
+  return '1970-01';
+}
 
 export default function PaymentsScreen() {
   const { payments, members, settings, stats, recordCustomPayment } = useGym();
@@ -57,7 +72,7 @@ export default function PaymentsScreen() {
   }, [selectedMonthOffset]);
 
   const displayMonthString = useMemo(() => {
-    return targetDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    return formatMonthYearPeriod(targetDate);
   }, [targetDate]);
 
   const isCurrentMonth = selectedMonthOffset === 0;
@@ -108,7 +123,7 @@ export default function PaymentsScreen() {
 
     const monthRemaining = monthPayments.reduce((acc, p) => acc + (p.remainingBalance ?? 0), 0);
     const expectedPlanFees = members
-      .filter((m) => !m.isArchived && !m.isAbsent && (!m.joinedDate || m.joinedDate.slice(0, 7) <= targetMonthIso))
+      .filter((m) => !m.isArchived && !m.isAbsent && getMemberJoinMonthIso(m) <= targetMonthIso)
       .reduce((acc, m) => acc + (m.planFee || 0), 0);
 
     const target = Math.max(monthTotalCollected + monthRemaining, expectedPlanFees);
@@ -216,8 +231,8 @@ export default function PaymentsScreen() {
         if (isCurrentMonth) {
           return m.dueAmount > 0;
         }
-        // Past month: check if member had already joined by this month
-        if (m.joinedDate && m.joinedDate.slice(0, 7) > targetMonthIso) {
+        // Fix Issue 2.4: Compare canonical ISO join month instead of slicing human-readable joinedDate
+        if (getMemberJoinMonthIso(m) > targetMonthIso) {
           return false;
         }
         const paidThisMonth = monthPayments
@@ -570,10 +585,8 @@ export default function PaymentsScreen() {
                             }}
                             haptic="none"
                           >
-                            {/* Illustrated Vector Icon */}
                             {getTxnIcon(txn, idx)}
 
-                            {/* Center Info */}
                             <View style={styles.txnCenterInfo}>
                               <View style={styles.nameBadgeRow}>
                                 <Text style={styles.memberNameText} numberOfLines={1}>
@@ -594,7 +607,6 @@ export default function PaymentsScreen() {
                               </Text>
                             </View>
 
-                            {/* Right Amount & Chevron */}
                             <View style={styles.txnRightGroup}>
                               <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
@@ -633,10 +645,8 @@ export default function PaymentsScreen() {
                             }}
                             haptic="none"
                           >
-                            {/* Illustrated Vector Icon */}
                             {getTxnIcon(txn, idx)}
 
-                            {/* Center Info */}
                             <View style={styles.txnCenterInfo}>
                               <View style={styles.nameBadgeRow}>
                                 <Text style={styles.memberNameText} numberOfLines={1}>
@@ -657,7 +667,6 @@ export default function PaymentsScreen() {
                               </Text>
                             </View>
 
-                            {/* Right Amount & Chevron */}
                             <View style={styles.txnRightGroup}>
                               <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />

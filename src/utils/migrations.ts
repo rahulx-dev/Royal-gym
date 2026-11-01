@@ -1,5 +1,5 @@
 import { Member, PaymentTransaction, GymSettings } from '../types';
-import { toLocalISODate } from './format';
+import { toLocalISODate, formatMonthYearPeriod } from './format';
 
 export const CURRENT_DATA_VERSION = 3;
 
@@ -141,10 +141,16 @@ export const migrateToV3 = (raw: {
       }
     }
 
-    const currentPeriodStr = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    const currentPeriodStr = formatMonthYearPeriod(new Date());
+    // Fix Issue 2.2: Only default to currentPeriodStr if member's nextDueDate is in the future;
+    // otherwise leave undefined so processRecurringBilling can bill overdue migrated members.
+    const fallbackPeriod =
+      nextDueDate && nextDueDate > todayStr ? currentPeriodStr : undefined;
     const lastBilledPeriod =
       m.lastBilledPeriod ||
-      (m.history && m.history.length > 0 && m.history[0].monthYear ? m.history[0].monthYear : currentPeriodStr);
+      (m.history && m.history.length > 0 && m.history[0].monthYear
+        ? m.history[0].monthYear
+        : fallbackPeriod);
 
     return {
       ...m,

@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import {
   getFirebaseDb,
+  getFirebaseAuth,
   GYM_TENANT_ID,
   isFirebaseConfigured,
 } from './firebase';
@@ -100,6 +101,7 @@ export interface SyncExecutionResult {
  * 100% FREE SPARK-PLAN SYNC ENGINE (Zero Firebase Storage / Zero Credit Card Required):
  * - Guards execution: only syncs to Firestore when `isAuthenticated === true`.
  *   If false (Offline Mode), skips silently and preserves the local pending queue.
+ * - Preserves already-synced batch progress if a mid-sync network drop occurs.
  * - Converts local compressed 400x400 JPEG avatars (~30 KB) into inline Base64 Data URIs
  *   (`data:image/jpeg;base64,...`) and stores them directly inside the member's Firestore
  *   document (`gyms/royal_gym/members/{memberId}`), alongside payment transactions.
@@ -135,17 +137,6 @@ export async function performBackgroundSync(params: {
     };
   }
 
-  const nowIso = new Date().toISOString();
-
-  const targetMemberIds = forceAll
-    ? members.map((m) => m.id)
-    : Array.from(new Set(queue.memberIds));
-  const targetPaymentIds = forceAll
-    ? payments.map((p) => p.id)
-    : Array.from(new Set(queue.paymentIds));
-
-  const updatedAvatarUrls: Record<string, string> = {};
-
   // Guard: If Firebase is not configured with valid production credentials,
   // do NOT clear the queue or fake a successful sync. Preserve all pending records!
   if (!isFirebaseConfigured()) {
@@ -159,10 +150,49 @@ export async function performBackgroundSync(params: {
     };
   }
 
+  const nowIso = new Date().toISOString();
+
+  const targetMemberIds = forceAll
+    ? members.map((m) => m.id)
+    : Array.from(new Set(queue.memberIds));
+  const targetPaymentIds = forceAll
+    ? payments.map((p) => p.id)
+    : Array.from(new Set(queue.paymentIds));
+
+  const updatedAvatarUrls: Record<string, string> = {};
+  const completedMemberIds = new Set<string>();
+  const completedPaymentIds = new Set<string>();
+  const completedDeletedMemberIds = new Set<string>();
+  const completedDeletedPaymentIds = new Set<string>();
+
   const db = getFirebaseDb();
+  let ownerUid: string | null = null;
+  try {
+    ownerUid = getFirebaseAuth().currentUser?.uid || null;
+  } catch {
+    ownerUid = null;
+  }
 
   try {
-    // 1. Encode local 30KB avatar files to Base64 Data URIs and write member docs to Firestore
+    // 1. Sync gym tenant root first (establishes ownerId / syncedByEmail for tenant rules)
+    if (queue.settingsDirty || forceAll) {
+      const settingsDocRef = doc(db, 'gyms', GYM_TENANT_ID);
+      await setDoc(
+        settingsDocRef,
+        JSON.parse(
+          JSON.stringify({
+            settings,
+            connectedGoogleUser: googleUser || null,
+            ownerId: ownerUid,
+            syncedByEmail: googleUser?.email || null,
+            updatedAt: nowIso,
+          })
+        ),
+        { merge: true }
+      );
+    }
+
+    // 2. Encode local 30KB avatar files to Base64 Data URIs and write member docs to Firestore
     const membersToSync = members.filter((m) => targetMemberIds.includes(m.id));
     const CHUNK_SIZE = 200;
 
@@ -178,6 +208,9 @@ export async function performBackgroundSync(params: {
             inlineBase64Avatar = encoded;
             updatedAvatarUrls[member.id] = encoded;
           }
+        } else if (!member.photoUri) {
+          // User explicitly removed member photo
+          inlineBase64Avatar = undefined;
         }
 
         const memberDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'members', member.id);
@@ -193,9 +226,12 @@ export async function performBackgroundSync(params: {
       }
 
       await batch.commit();
+      for (const m of slice) {
+        completedMemberIds.add(m.id);
+      }
     }
 
-    // 2. Batch-write dirty payment transactions to Firestore
+    // 3. Batch-write dirty payment transactions to Firestore
     const paymentsToSync = payments.filter((p) => targetPaymentIds.includes(p.id));
     for (let i = 0; i < paymentsToSync.length; i += 400) {
       const batch = writeBatch(db);
@@ -212,22 +248,9 @@ export async function performBackgroundSync(params: {
         batch.set(txnDocRef, sanitizedTxn, { merge: true });
       }
       await batch.commit();
-    }
-
-    // 3. Sync gym settings metadata & connected Google account info
-    if (queue.settingsDirty || forceAll) {
-      const settingsDocRef = doc(db, 'gyms', GYM_TENANT_ID);
-      await setDoc(
-        settingsDocRef,
-        JSON.parse(
-          JSON.stringify({
-            settings,
-            connectedGoogleUser: googleUser || null,
-            updatedAt: nowIso,
-          })
-        ),
-        { merge: true }
-      );
+      for (const txn of slice) {
+        completedPaymentIds.add(txn.id);
+      }
     }
 
     // 4. Delete purged members & payments from Firestore
@@ -235,12 +258,14 @@ export async function performBackgroundSync(params: {
     for (const memberId of targetDeletedMemberIds) {
       const memberDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'members', memberId);
       await deleteDoc(memberDocRef).catch(() => {});
+      completedDeletedMemberIds.add(memberId);
     }
 
     const targetDeletedPaymentIds = forceAll ? [] : (queue.deletedPaymentIds || []);
     for (const paymentId of targetDeletedPaymentIds) {
       const txnDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'payments', paymentId);
       await deleteDoc(txnDocRef).catch(() => {});
+      completedDeletedPaymentIds.add(paymentId);
     }
 
     const clearedQueue: PendingSyncQueue = {
@@ -250,26 +275,37 @@ export async function performBackgroundSync(params: {
       deletedMemberIds: [],
       deletedPaymentIds: [],
     };
-    await savePendingSyncQueue(clearedQueue);
     await saveLastSyncedTimestamp(nowIso);
 
     return {
       success: true,
-      syncedMembersCount: membersToSync.length,
-      syncedPaymentsCount: paymentsToSync.length,
+      syncedMembersCount: completedMemberIds.size,
+      syncedPaymentsCount: completedPaymentIds.size,
       updatedAvatarUrls,
       syncedAt: nowIso,
       remainingQueue: clearedQueue,
     };
   } catch (error) {
-    console.error('Cloud Firestore sync failed, preserving pending queue:', error);
+    console.error('Cloud Firestore sync failed, preserving unsynced items in queue:', error);
+    // Retain only the items that did not complete before the network error
+    const partialRemainingQueue: PendingSyncQueue = {
+      memberIds: queue.memberIds.filter((id) => !completedMemberIds.has(id)),
+      paymentIds: queue.paymentIds.filter((id) => !completedPaymentIds.has(id)),
+      settingsDirty: queue.settingsDirty,
+      deletedMemberIds: (queue.deletedMemberIds || []).filter(
+        (id) => !completedDeletedMemberIds.has(id)
+      ),
+      deletedPaymentIds: (queue.deletedPaymentIds || []).filter(
+        (id) => !completedDeletedPaymentIds.has(id)
+      ),
+    };
     return {
       success: false,
-      syncedMembersCount: 0,
-      syncedPaymentsCount: 0,
-      updatedAvatarUrls: {},
+      syncedMembersCount: completedMemberIds.size,
+      syncedPaymentsCount: completedPaymentIds.size,
+      updatedAvatarUrls,
       syncedAt: '',
-      remainingQueue: queue,
+      remainingQueue: partialRemainingQueue,
     };
   }
 }
@@ -314,7 +350,9 @@ export async function pullCloudBackupFromFirestore(): Promise<{
     }
   });
 
-  const gymData = gymSnap.exists() ? (gymSnap.data() as { settings?: Partial<GymSettings> }) : undefined;
+  const gymData = gymSnap.exists()
+    ? (gymSnap.data() as { settings?: Partial<GymSettings> })
+    : undefined;
 
   return {
     members: cloudMembers,

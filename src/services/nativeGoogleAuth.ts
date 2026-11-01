@@ -6,6 +6,7 @@ import {
 } from '@react-native-google-signin/google-signin';
 import { Platform } from 'react-native';
 import { GoogleAuthUser } from '../types';
+import { signInFirebaseWithGoogleIdToken, signOutFirebase } from './firebase';
 
 let isConfigured = false;
 
@@ -21,8 +22,7 @@ export function configureGoogleSignIn(): void {
 
   try {
     GoogleSignin.configure({
-      // Web Client ID is optional on Android if google-services.json is present,
-      // but recommended for token verification.
+      // Web Client ID is required to obtain idToken for Firebase Auth credential exchange
       ...(webClientId ? { webClientId } : {}),
       scopes: ['profile', 'email'],
       offlineAccess: false,
@@ -41,7 +41,8 @@ export interface NativeSignInResult {
 }
 
 /**
- * Trigger the official native Google Account Picker dialog ("Choose an account").
+ * Trigger the official native Google Account Picker dialog ("Choose an account")
+ * and exchange the resulting idToken with Firebase Auth so Firestore rules succeed.
  */
 export async function promptNativeGoogleSignIn(): Promise<NativeSignInResult> {
   if (Platform.OS === 'web') {
@@ -62,6 +63,17 @@ export async function promptNativeGoogleSignIn(): Promise<NativeSignInResult> {
 
     if (isSuccessResponse(response)) {
       const gUser = response.data.user;
+      const idToken = response.data.idToken;
+
+      // 3. Exchange Google idToken with Firebase Authentication (`request.auth != null`)
+      if (idToken) {
+        try {
+          await signInFirebaseWithGoogleIdToken(idToken);
+        } catch (firebaseAuthErr) {
+          console.warn('[GoogleAuth] Firebase credential exchange warning:', firebaseAuthErr);
+        }
+      }
+
       return {
         success: true,
         user: {
@@ -100,7 +112,8 @@ export async function promptNativeGoogleSignIn(): Promise<NativeSignInResult> {
       }
     }
 
-    const fallbackMessage = error instanceof Error ? error.message : 'Unexpected error during Google Sign-In.';
+    const fallbackMessage =
+      error instanceof Error ? error.message : 'Unexpected error during Google Sign-In.';
     return {
       success: false,
       error: fallbackMessage,
@@ -109,9 +122,10 @@ export async function promptNativeGoogleSignIn(): Promise<NativeSignInResult> {
 }
 
 /**
- * Sign out from Google Play Services on device.
+ * Sign out from Google Play Services and Firebase Auth on device.
  */
 export async function signOutNativeGoogle(): Promise<void> {
+  await signOutFirebase();
   if (Platform.OS === 'web') return;
   try {
     configureGoogleSignIn();

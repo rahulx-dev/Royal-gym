@@ -1,10 +1,17 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getFirestore, Firestore } from 'firebase/firestore';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithCredential,
+  signOut,
+  Auth,
+} from 'firebase/auth';
 
 /**
- * Modular Firebase JS SDK v10/v11 Configuration for Royal Gym (100% Spark Free Tier).
- * Uses ONLY Cloud Firestore (no Firebase Storage / Blaze credit-card plan required).
- * Member avatars are compressed to ~30KB and stored inline as Base64 data URIs inside Firestore docs.
+ * Modular Firebase JS SDK Configuration for Royal Gym (100% Spark Free Tier).
+ * Uses Cloud Firestore + Firebase Auth (Google credential exchange so `request.auth != null`
+ * in `firestore.rules`). Member avatars are compressed to ~30KB and stored inline as Base64 data URIs.
  */
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || 'AIzaSyBK_jMrK3NItsaNkjraMeC63hRzpvprCWU',
@@ -42,6 +49,7 @@ export const isFirebaseConfigured = (): boolean => {
 
 let appInstance: FirebaseApp | null = null;
 let firestoreInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
 
 export function getFirebaseApp(): FirebaseApp {
   if (!appInstance) {
@@ -55,4 +63,29 @@ export function getFirebaseDb(): Firestore {
     firestoreInstance = getFirestore(getFirebaseApp());
   }
   return firestoreInstance;
+}
+
+export function getFirebaseAuth(): Auth {
+  if (!authInstance) {
+    authInstance = getAuth(getFirebaseApp());
+  }
+  return authInstance;
+}
+
+/**
+ * Exchanges native Google Sign-In idToken with Firebase Auth so Firestore rules
+ * recognize `request.auth != null` and `request.auth.uid`.
+ */
+export async function signInFirebaseWithGoogleIdToken(idToken: string): Promise<string | null> {
+  if (!isFirebaseConfigured() || !idToken) return null;
+  const auth = getFirebaseAuth();
+  const credential = GoogleAuthProvider.credential(idToken);
+  const userCredential = await signInWithCredential(auth, credential);
+  return userCredential.user?.uid || null;
+}
+
+export async function signOutFirebase(): Promise<void> {
+  if (authInstance) {
+    await signOut(authInstance).catch(() => {});
+  }
 }

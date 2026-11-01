@@ -18,7 +18,10 @@ import {
 import {
   formatDate,
   formatTime,
+  formatMonthYearPeriod,
+  formatShortMonthYear,
   generateReceiptNumber,
+  generateUniqueId,
   toLocalISODate,
 } from '../utils/format';
 import {
@@ -122,8 +125,6 @@ const INITIAL_SETTINGS: GymSettings = {
   plans: DEFAULT_PLANS,
 };
 
-
-
 interface GymContextType {
   members: Member[];
   payments: PaymentTransaction[];
@@ -133,6 +134,8 @@ interface GymContextType {
   googleUser: GoogleAuthUser | null;
   isGoogleOnboardingDone: boolean;
   isHydrated: boolean;
+  isSessionUnlocked: boolean;
+  setSessionUnlocked: (unlocked: boolean) => void;
   loginWithGoogle: (user?: GoogleAuthUser) => Promise<void>;
   skipGoogleLogin: () => Promise<void>;
   logoutGoogle: () => Promise<void>;
@@ -183,6 +186,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [receiptSeq, setReceiptSeq] = useState(1001);
   const [memberSeq, setMemberSeq] = useState(101);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [isSessionUnlocked, setSessionUnlocked] = useState(false);
 
   // Google Auth & 1-Time Onboarding state
   const [googleUser, setGoogleUser] = useState<GoogleAuthUser | null>(null);
@@ -193,6 +197,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     memberIds: [],
     paymentIds: [],
     settingsDirty: false,
+    deletedMemberIds: [],
+    deletedPaymentIds: [],
   });
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -202,6 +208,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const receiptSeqRef = useRef(1001);
   const memberSeqRef = useRef(101);
   const syncInFlightRef = useRef(false);
+  const writeChainRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     receiptSeqRef.current = receiptSeq;
@@ -391,11 +398,30 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? [...newTransactions, ...migrated.payments]
             : migrated.payments;
 
+        // Fix Issue 1.1: Enqueue any recurring billing accruals & auto-renewal transactions
+        // AND persist the updated envelope to AsyncStorage even when storedEnvelope existed!
+        const hasBillingRollover =
+          updatedMembers !== migrated.members || newTransactions.length > 0;
+
+        let nextSyncQueue = storedSyncQueue;
+        if (hasBillingRollover) {
+          const changedMemberIds = updatedMembers
+            .filter((m, idx) => m !== migrated.members[idx])
+            .map((m) => m.id);
+          const newTxnIds = newTransactions.map((t) => t.id);
+          nextSyncQueue = {
+            ...storedSyncQueue,
+            memberIds: Array.from(new Set([...storedSyncQueue.memberIds, ...changedMemberIds])),
+            paymentIds: Array.from(new Set([...storedSyncQueue.paymentIds, ...newTxnIds])),
+          };
+          await savePendingSyncQueue(nextSyncQueue);
+        }
+
         if (isMounted) {
           setMembers(updatedMembers);
           setPayments(finalPayments);
           setSettings(rawSettings);
-          setSyncQueue(storedSyncQueue);
+          setSyncQueue(nextSyncQueue);
           setLastSyncedAt(storedLastSynced || rawSettings.lastSynced);
           setGoogleUser(parsedGoogleUser);
           setIsGoogleOnboardingDone(
@@ -403,7 +429,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
 
-        if (!storedEnvelope) {
+        if (!storedEnvelope || hasBillingRollover) {
           const initialEnvelope: DatabaseEnvelope = {
             version: 3,
             timestamp: new Date().toISOString(),
@@ -428,7 +454,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Synchronize unified atomic envelope whenever state updates (skip first mount to avoid redundant I/O)
+  // Fix Issue 1.2: Include receiptSeq & memberSeq in dependencies and chain writes sequentially
   const isFirstSyncRef = useRef(true);
   useEffect(() => {
     if (!isHydrated) return;
@@ -442,11 +468,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings,
       members,
       payments,
-      receiptSeq: receiptSeqRef.current,
-      memberSeq: memberSeqRef.current,
+      receiptSeq: Math.max(receiptSeq, receiptSeqRef.current),
+      memberSeq: Math.max(memberSeq, memberSeqRef.current),
     };
-    AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch(() => {});
-  }, [members, payments, settings, isHydrated]);
+    const serialized = JSON.stringify(envelope);
+    writeChainRef.current = writeChainRef.current
+      .then(() => AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, serialized))
+      .catch((err) => console.warn('DatabaseEnvelope write failed:', err));
+  }, [members, payments, settings, receiptSeq, memberSeq, isHydrated]);
 
   // Monitor network connectivity via @react-native-community/netinfo
   useEffect(() => {
@@ -474,6 +503,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsSyncing(true);
       setLastSyncError(undefined);
 
+      const snapshotMemberIds = new Set(
+        forceAll ? members.map((m) => m.id) : syncQueue.memberIds
+      );
+      const snapshotPaymentIds = new Set(
+        forceAll ? payments.map((p) => p.id) : syncQueue.paymentIds
+      );
+      const snapshotDelMembers = new Set(syncQueue.deletedMemberIds || []);
+      const snapshotDelPayments = new Set(syncQueue.deletedPaymentIds || []);
+
       try {
         const result = await performBackgroundSync({
           queue: syncQueue,
@@ -485,14 +523,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           forceAll,
         });
 
-        if (!result.success) {
-          return false;
-        }
-
-        setSyncQueue(result.remainingQueue);
-        setLastSyncedAt(result.syncedAt);
-
-        // Update any member cloudPhotoUrl returned by Base64 encoding
+        // Update any member cloudPhotoUrl returned by Base64 encoding (even on partial completion)
         const uploadedIds = Object.keys(result.updatedAvatarUrls);
         if (uploadedIds.length > 0) {
           setMembers((prev) =>
@@ -504,6 +535,50 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
 
+        if (!result.success) {
+          // Preserve partial progress if some chunks succeeded before error
+          setSyncQueue((currentQueue) => {
+            const mergedRemaining: PendingSyncQueue = {
+              memberIds: Array.from(
+                new Set([
+                  ...result.remainingQueue.memberIds,
+                  ...currentQueue.memberIds.filter((id) => !snapshotMemberIds.has(id)),
+                ])
+              ),
+              paymentIds: Array.from(
+                new Set([
+                  ...result.remainingQueue.paymentIds,
+                  ...currentQueue.paymentIds.filter((id) => !snapshotPaymentIds.has(id)),
+                ])
+              ),
+              settingsDirty: result.remainingQueue.settingsDirty || currentQueue.settingsDirty,
+              deletedMemberIds: result.remainingQueue.deletedMemberIds,
+              deletedPaymentIds: result.remainingQueue.deletedPaymentIds,
+            };
+            savePendingSyncQueue(mergedRemaining);
+            return mergedRemaining;
+          });
+          return false;
+        }
+
+        // Fix Issue 3.3: Remove only the snapshot IDs that were synced, keeping any new items added while in-flight!
+        setSyncQueue((currentQueue) => {
+          const remaining: PendingSyncQueue = {
+            memberIds: currentQueue.memberIds.filter((id) => !snapshotMemberIds.has(id)),
+            paymentIds: currentQueue.paymentIds.filter((id) => !snapshotPaymentIds.has(id)),
+            settingsDirty: false,
+            deletedMemberIds: (currentQueue.deletedMemberIds || []).filter(
+              (id) => !snapshotDelMembers.has(id)
+            ),
+            deletedPaymentIds: (currentQueue.deletedPaymentIds || []).filter(
+              (id) => !snapshotDelPayments.has(id)
+            ),
+          };
+          savePendingSyncQueue(remaining);
+          return remaining;
+        });
+
+        setLastSyncedAt(result.syncedAt);
         setSettings((prev) => ({ ...prev, lastSynced: result.syncedAt }));
         return true;
       } catch (err) {
@@ -583,14 +658,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [members, settings]);
 
-  // Automatically sync local push notifications for members fee dues
+  // Fix Issue 5.2: Debounce local push notification scheduling by 800ms to prevent concurrent race conditions
   useEffect(() => {
     if (!isHydrated || !settings.notificationReminders) return;
-    syncDueNotifications(
-      computedMembers,
-      true,
-      settings.dailySummaryTime
-    ).catch(() => {});
+    const timer = setTimeout(() => {
+      syncDueNotifications(
+        computedMembers,
+        true,
+        settings.dailySummaryTime
+      ).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
   }, [isHydrated, computedMembers, settings.notificationReminders, settings.dailySummaryTime]);
 
   // Derived Dynamic Financial & Member Stats
@@ -622,27 +700,36 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date();
     const todayStr = toLocalISODate(now);
     const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
-    const periodLabel = now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    const periodLabel = formatShortMonthYear(now);
+    const currentPeriod = formatMonthYearPeriod(now);
     const preferredDay = parseFlexibleDate(member.joinedDate).getDate();
-    const baseDateStr = member.nextDueDate || todayStr;
-    let nextDueDate = calculateNextDueDate(
-      baseDateStr,
-      member.planDurationMonths || 1,
-      settings.dueDatePolicy,
-      preferredDay
-    );
-    if (parseFlexibleDate(nextDueDate).getTime() <= now.getTime()) {
+
+    // Fix Issue 2.1: Do not advance nextDueDate a second time if processRecurringBilling already advanced it
+    const alreadyAdvancedByAccrual =
+      member.lastBilledPeriod === currentPeriod &&
+      Boolean(member.nextDueDate && member.nextDueDate > todayStr);
+
+    let nextDueDate = member.nextDueDate || todayStr;
+    if (!alreadyAdvancedByAccrual) {
       nextDueDate = calculateNextDueDate(
-        todayStr,
+        nextDueDate,
         member.planDurationMonths || 1,
         settings.dueDatePolicy,
         preferredDay
       );
+      if (parseFlexibleDate(nextDueDate).getTime() <= now.getTime()) {
+        nextDueDate = calculateNextDueDate(
+          todayStr,
+          member.planDurationMonths || 1,
+          settings.dueDatePolicy,
+          preferredDay
+        );
+      }
     }
 
     const historyItem: MemberHistoryItem = {
-      id: `H-${Date.now()}`,
-      monthYear: now.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+      id: generateUniqueId('H'),
+      monthYear: currentPeriod,
       date: fullDateStr,
       status: 'Cleared',
       details: `${formatDate(now)} • Full Clearance • ${mode}`,
@@ -657,12 +744,21 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMembers((prev) =>
       prev.map((m) => {
         if (m.id === memberId) {
+          // Fix Issue 2.2: If raw m.dueAmount was 0, computeMemberDueStatus applied m.advanceCredit toward m.planFee
+          const wasSyntheticDue = m.dueAmount === 0 && (m.advanceCredit || 0) > 0;
+          const remainingAdvance = wasSyntheticDue
+            ? Math.max(0, (m.advanceCredit || 0) - m.planFee)
+            : m.advanceCredit || 0;
+
           return {
             ...m,
             dueAmount: 0,
+            advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
             status: 'PAID',
-            dueStatusText: (m.advanceCredit || 0) > 0 ? `Advance: ₹${m.advanceCredit}` : 'Fees Cleared',
+            dueStatusText:
+              remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
             totalPaid: m.totalPaid + amountPaid,
+            lastBilledPeriod: currentPeriod,
             nextDueDate,
             billingStartDate: todayStr,
             updatedAt: now.toISOString(),
@@ -674,7 +770,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const newTxn: PaymentTransaction = {
-      id: `TXN-${Date.now()}`,
+      id: generateUniqueId('TXN'),
       receiptNumber,
       memberId: member.id,
       memberName: member.fullName,
@@ -730,7 +826,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date();
     const todayStr = toLocalISODate(now);
     const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
-    const periodLabel = now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    const periodLabel = formatShortMonthYear(now);
+    const currentPeriod = formatMonthYearPeriod(now);
     const baseTotalFee = member.dueAmount > 0 ? member.dueAmount : member.planFee || amount;
     const { remainingDue, newAdvance, newStatus, dueStatusText } = calculateCustomPaymentDues(
       member.dueAmount,
@@ -741,26 +838,33 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let nextDueDate = member.nextDueDate;
     if (remainingDue === 0) {
       const preferredDay = parseFlexibleDate(member.joinedDate).getDate();
-      const baseDateStr = member.nextDueDate || todayStr;
-      nextDueDate = calculateNextDueDate(
-        baseDateStr,
-        member.planDurationMonths || 1,
-        settings.dueDatePolicy,
-        preferredDay
-      );
-      if (parseFlexibleDate(nextDueDate).getTime() <= now.getTime()) {
+      // Fix Issue 2.1: Do not double-advance nextDueDate if processRecurringBilling already advanced it
+      const alreadyAdvancedByAccrual =
+        member.lastBilledPeriod === currentPeriod &&
+        Boolean(member.nextDueDate && member.nextDueDate > todayStr);
+
+      if (!alreadyAdvancedByAccrual) {
+        const baseDateStr = member.nextDueDate || todayStr;
         nextDueDate = calculateNextDueDate(
-          todayStr,
+          baseDateStr,
           member.planDurationMonths || 1,
           settings.dueDatePolicy,
           preferredDay
         );
+        if (parseFlexibleDate(nextDueDate).getTime() <= now.getTime()) {
+          nextDueDate = calculateNextDueDate(
+            todayStr,
+            member.planDurationMonths || 1,
+            settings.dueDatePolicy,
+            preferredDay
+          );
+        }
       }
     }
 
     const historyItem: MemberHistoryItem = {
-      id: `H-${Date.now()}`,
-      monthYear: now.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+      id: generateUniqueId('H'),
+      monthYear: currentPeriod,
       date: fullDateStr,
       status: remainingDue === 0 ? 'Cleared' : 'Partial',
       details:
@@ -786,6 +890,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status: newStatus,
             dueStatusText,
             totalPaid: m.totalPaid + amount,
+            lastBilledPeriod: remainingDue === 0 ? currentPeriod : m.lastBilledPeriod,
             nextDueDate: remainingDue === 0 ? nextDueDate : m.nextDueDate,
             billingStartDate: remainingDue === 0 ? todayStr : m.billingStartDate,
             updatedAt: now.toISOString(),
@@ -797,7 +902,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const newTxn: PaymentTransaction = {
-      id: `TXN-${Date.now()}`,
+      id: generateUniqueId('TXN'),
       receiptNumber,
       memberId: member.id,
       memberName: member.fullName,
@@ -876,7 +981,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const parsedJoinDate = joiningDate ? parseFlexibleDate(joiningDate) : new Date();
     const finalJoinDate = joiningDate || `${formatDate(parsedJoinDate)} ${parsedJoinDate.getFullYear()}`;
     const billingStartIso = toLocalISODate(parsedJoinDate);
-    const periodLabel = parsedJoinDate.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    const periodLabel = formatShortMonthYear(parsedJoinDate);
 
     const durationMonths = resolvePlanDurationMonths(plan, settings);
 
@@ -893,8 +998,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isDateToday = txnDate.toDateString() === now.toDateString();
 
     const initialHistoryItem: MemberHistoryItem = {
-      id: `H-${Date.now()}`,
-      monthYear: parsedJoinDate.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+      id: generateUniqueId('H'),
+      monthYear: formatMonthYearPeriod(parsedJoinDate),
       date: finalJoinDate,
       status: dueAmount === 0 ? 'Cleared' : initialPaid > 0 ? 'Partial' : 'Pending',
       details:
@@ -931,6 +1036,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       billingStartDate: billingStartIso,
       nextDueDate,
       planDurationMonths: durationMonths,
+      lastBilledPeriod: formatMonthYearPeriod(parsedJoinDate),
       isAbsent: false,
       waivedPeriods: [],
       admissionFee,
@@ -947,7 +1053,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let createdTxnId: string | undefined;
     if (initialPaid > 0) {
       const newTxn: PaymentTransaction = {
-        id: `TXN-${Date.now()}`,
+        id: generateUniqueId('TXN'),
         receiptNumber,
         memberId: id,
         memberName: name,
@@ -1005,7 +1111,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? {
               ...m,
               photoUri,
-              cloudPhotoUrl: photoUri ? undefined : undefined,
+              cloudPhotoUrl: undefined,
               updatedAt: nowIso,
             }
           : m
@@ -1096,7 +1202,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!member || member.dueAmount <= 0) return false;
 
     const now = new Date();
-    const currentPeriod = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    const currentPeriod = formatMonthYearPeriod(now);
 
     if (member.waivedPeriods && member.waivedPeriods.includes(currentPeriod)) {
       return false;
@@ -1104,7 +1210,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const waivedAmount = member.dueAmount;
     const historyItem: MemberHistoryItem = {
-      id: `H-${Date.now()}`,
+      id: generateUniqueId('H'),
       monthYear: currentPeriod,
       date: `${formatDate(now)} ${now.getFullYear()}`,
       status: 'Waived',
@@ -1135,6 +1241,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             isAbsent: true,
             absentFrom: m.absentFrom || todayStr,
             waivedPeriods: updatedPeriods,
+            lastBilledPeriod: currentPeriod,
             nextDueDate,
             dueStatusText: 'Fees Cleared (Waived)',
             updatedAt: now.toISOString(),
@@ -1359,10 +1466,23 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enqueueSyncItems({ settingsDirty: true });
   };
 
+  // Fix Issue 1.3: Clear syncQueue and legacy v2 storage keys on reset
   const resetToSampleData = () => {
     setMembers(INITIAL_MEMBERS);
     setPayments(INITIAL_PAYMENTS);
     setSettings(INITIAL_SETTINGS);
+    setDeletedBackup(null);
+
+    const emptyQueue: PendingSyncQueue = {
+      memberIds: [],
+      paymentIds: [],
+      settingsDirty: false,
+      deletedMemberIds: [],
+      deletedPaymentIds: [],
+    };
+    setSyncQueue(emptyQueue);
+    savePendingSyncQueue(emptyQueue);
+
     const nextSafeReceiptSeq = Math.max(receiptSeqRef.current, 1001);
     const nextSafeMemberSeq = Math.max(memberSeqRef.current, 101);
     setReceiptSeq(nextSafeReceiptSeq);
@@ -1380,12 +1500,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       memberSeq: nextSafeMemberSeq,
     };
     AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope)).catch(() => {});
+    AsyncStorage.multiRemove([
+      STORAGE_KEY_MEMBERS,
+      STORAGE_KEY_PAYMENTS,
+      STORAGE_KEY_SETTINGS,
+      STORAGE_KEY_RECEIPT_SEQ,
+      STORAGE_KEY_MEMBER_SEQ,
+    ]).catch(() => {});
   };
 
   const triggerManualSync = async (): Promise<boolean> => {
     return await runSyncWorker(true);
   };
 
+  // Fix Issue 3.3: Preserve unsynced local records when pulling cloud backup
   const restoreFromCloud = async (): Promise<{ membersCount: number; paymentsCount: number } | null> => {
     if (!googleUser) return null;
     const cloudData = await pullCloudBackupFromFirestore();
@@ -1397,15 +1525,43 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? {
           ...settings,
           ...cloudData.settings,
-          // Preserve active device security settings & real cloud sync timestamp
           isPasscodeEnabled: settings.isPasscodeEnabled,
           lastSynced: new Date().toISOString(),
         }
       : settings;
 
+    // Merge unsynced local members & payments so pending offline records are not overwritten
+    const unsyncedMemberSet = new Set(syncQueue.memberIds);
+    const deletedMemberSet = new Set(syncQueue.deletedMemberIds || []);
+    const cloudMemberMap = new Map<string, Member>();
+    for (const cm of cloudData.members) {
+      if (!deletedMemberSet.has(cm.id)) {
+        cloudMemberMap.set(cm.id, cm);
+      }
+    }
+    for (const lm of members) {
+      if (unsyncedMemberSet.has(lm.id)) {
+        cloudMemberMap.set(lm.id, lm);
+      }
+    }
+
+    const unsyncedPaymentSet = new Set(syncQueue.paymentIds);
+    const deletedPaymentSet = new Set(syncQueue.deletedPaymentIds || []);
+    const cloudPaymentMap = new Map<string, PaymentTransaction>();
+    for (const cp of cloudData.payments) {
+      if (!deletedPaymentSet.has(cp.id)) {
+        cloudPaymentMap.set(cp.id, cp);
+      }
+    }
+    for (const lp of payments) {
+      if (unsyncedPaymentSet.has(lp.id)) {
+        cloudPaymentMap.set(lp.id, lp);
+      }
+    }
+
     const migrated = migrateToV3({
-      members: cloudData.members,
-      payments: cloudData.payments,
+      members: Array.from(cloudMemberMap.values()),
+      payments: Array.from(cloudPaymentMap.values()),
       settings: mergedSettings,
     });
 
@@ -1451,6 +1607,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         googleUser,
         isGoogleOnboardingDone,
         isHydrated,
+        isSessionUnlocked,
+        setSessionUnlocked,
         loginWithGoogle,
         skipGoogleLogin,
         logoutGoogle,
@@ -1498,6 +1656,8 @@ const FALLBACK_GYM_CONTEXT: GymContextType = {
   googleUser: null,
   isGoogleOnboardingDone: true,
   isHydrated: false,
+  isSessionUnlocked: false,
+  setSessionUnlocked: () => {},
   loginWithGoogle: async () => {},
   skipGoogleLogin: async () => {},
   logoutGoogle: async () => {},

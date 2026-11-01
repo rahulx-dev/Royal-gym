@@ -1,14 +1,45 @@
 import { PaymentReceipt } from '../types';
 
+const SHORT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+const LONG_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 export function formatRupees(amount: number): string {
   if (isNaN(amount)) return '₹0';
   return `₹${amount.toLocaleString('en-IN')}`;
 }
 
+/**
+ * Deterministic Hermes-safe date formatter ("01 Nov").
+ * Avoids Date.prototype.toLocaleString options bugs on stripped Android ICU builds.
+ */
 export function formatDate(d: Date = new Date()): string {
+  if (isNaN(d.getTime())) return '01 Jan';
   const day = d.getDate().toString().padStart(2, '0');
-  const month = d.toLocaleString('en-US', { month: 'short' });
+  const month = SHORT_MONTHS[d.getMonth()] || 'Jan';
   return `${day} ${month}`;
+}
+
+/**
+ * Deterministic Hermes-safe full month + year formatter ("November 2026").
+ */
+export function formatMonthYearPeriod(d: Date = new Date()): string {
+  if (isNaN(d.getTime())) return 'January 1970';
+  return `${LONG_MONTHS[d.getMonth()] || 'January'} ${d.getFullYear()}`;
+}
+
+/**
+ * Deterministic Hermes-safe short month + year formatter ("Nov 2026").
+ */
+export function formatShortMonthYear(d: Date = new Date()): string {
+  if (isNaN(d.getTime())) return 'Jan 1970';
+  return `${SHORT_MONTHS[d.getMonth()] || 'Jan'} ${d.getFullYear()}`;
 }
 
 export function toLocalISODate(d: Date = new Date()): string {
