@@ -203,6 +203,58 @@ export default function PaymentsScreen() {
     );
   };
 
+  // Members who have pending / unpaid dues for this statement period
+  const dueMembersList = useMemo(() => {
+    const targetMonth = targetDate.getMonth();
+    const targetYear = targetDate.getFullYear();
+    const targetMonthIso = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`;
+
+    return members
+      .filter((m) => {
+        if (m.isArchived || m.isAbsent) return false;
+        // Current month: check computed dueAmount
+        if (isCurrentMonth) {
+          return m.dueAmount > 0;
+        }
+        // Past month: check if member had already joined by this month
+        if (m.joinedDate && m.joinedDate.slice(0, 7) > targetMonthIso) {
+          return false;
+        }
+        const paidThisMonth = monthPayments
+          .filter((p) => p.memberId === m.id)
+          .reduce((sum, p) => sum + p.amount, 0);
+        const expectedFee = m.planFee || 500;
+        return paidThisMonth < expectedFee || m.dueAmount > 0;
+      })
+      .map((m) => {
+        const paidThisMonth = monthPayments
+          .filter((p) => p.memberId === m.id)
+          .reduce((sum, p) => sum + p.amount, 0);
+
+        let dueAmount = m.dueAmount;
+        if (!isCurrentMonth) {
+          const expectedFee = m.planFee || 500;
+          dueAmount = Math.max(m.dueAmount, Math.max(0, expectedFee - paidThisMonth));
+        }
+
+        return {
+          id: m.id,
+          name: m.fullName,
+          phone: m.phone,
+          planName: m.plan || 'Standard Plan',
+          dueAmount,
+          dueDateStr: m.nextDueDate || '—',
+          dueStatusText: m.dueStatusText || (m.status === 'PENDING' ? 'Pending' : 'Due'),
+          paidThisMonth,
+        };
+      })
+      .sort((a, b) => b.dueAmount - a.dueAmount);
+  }, [members, monthPayments, isCurrentMonth, targetDate]);
+
+  const totalOutstandingDues = useMemo(() => {
+    return dueMembersList.reduce((acc, m) => acc + m.dueAmount, 0);
+  }, [dueMembersList]);
+
   const handleDownloadStatement = async () => {
     playTaptic('medium');
     setIsGeneratingPdf(true);
@@ -211,7 +263,9 @@ export default function PaymentsScreen() {
         settings,
         monthString: displayMonthString,
         transactions: monthPayments,
+        dueMembers: dueMembersList,
         totalCollected: monthTotalCollected,
+        totalPendingDues: totalOutstandingDues,
         upiTotal,
         upiCount,
         cashTotal,

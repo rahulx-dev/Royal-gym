@@ -69,11 +69,24 @@ async function deliverPdf(html: string, title: string): Promise<void> {
   }
 }
 
+export interface DueMemberPdfRecord {
+  id: string;
+  name: string;
+  phone: string;
+  planName: string;
+  dueAmount: number;
+  dueDateStr: string;
+  dueStatusText: string;
+  paidThisMonth?: number;
+}
+
 export interface MonthlyStatementPdfParams {
   settings: GymSettings;
   monthString: string;
   transactions: PaymentTransaction[];
+  dueMembers?: DueMemberPdfRecord[];
   totalCollected: number;
+  totalPendingDues?: number;
   upiTotal: number;
   upiCount: number;
   cashTotal: number;
@@ -93,7 +106,9 @@ export async function generateAndShareMonthlyStatementPdf(
     settings,
     monthString,
     transactions,
+    dueMembers = [],
     totalCollected,
+    totalPendingDues,
     upiTotal,
     upiCount,
     cashTotal,
@@ -106,6 +121,11 @@ export async function generateAndShareMonthlyStatementPdf(
   const gymAddress = settings.gymAddress || settings.location || 'Main Road, Bokaro';
 
   let totalBalanceDue = 0;
+
+  const calculatedPendingDues =
+    totalPendingDues !== undefined
+      ? totalPendingDues
+      : dueMembers.reduce((acc, m) => acc + m.dueAmount, 0);
 
   const rowsHtml = transactions
     .map((t, idx) => {
@@ -148,8 +168,40 @@ export async function generateAndShareMonthlyStatementPdf(
 
   const emptyRowHtml = `
     <tr>
-      <td colspan="9" style="text-align: center; padding: 32px 16px; color: #6B7280; font-size: 13px;">
+      <td colspan="9" style="text-align: center; padding: 24px 16px; color: #6B7280; font-size: 12px;">
         No payment transactions recorded for ${escapeHtml(monthString)}.
+      </td>
+    </tr>
+  `;
+
+  const dueRowsHtml = dueMembers
+    .map((m, idx) => {
+      const isPartial = (m.paidThisMonth ?? 0) > 0;
+      const statusBadge = isPartial
+        ? `<span style="display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 10px; font-weight: 700; background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A;">PARTIAL (${escapeHtml(formatRupees(m.paidThisMonth || 0))} Paid)</span>`
+        : `<span style="display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 10px; font-weight: 800; background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA;">UNPAID</span>`;
+
+      return `
+        <tr>
+          <td style="text-align: center; color: #6B7280; font-weight: 600;">${idx + 1}</td>
+          <td style="font-family: monospace; font-weight: 700; color: #111827;">${escapeHtml(m.id || '—')}</td>
+          <td style="font-weight: 700; color: #111827;">${escapeHtml(m.name)}</td>
+          <td style="color: #4B5563; font-family: monospace;">${escapeHtml(m.phone ? `+91 ${m.phone}` : '—')}</td>
+          <td style="color: #374151;">${escapeHtml(m.planName || 'Standard Plan')}</td>
+          <td style="color: #4B5563; font-size: 11px;">${escapeHtml(m.dueDateStr || '—')}</td>
+          <td style="text-align: center;">${statusBadge}</td>
+          <td style="text-align: right; font-weight: 800; color: #DC2626;">
+            ${escapeHtml(formatRupees(m.dueAmount))}
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const emptyDueRowHtml = `
+    <tr>
+      <td colspan="8" style="text-align: center; padding: 18px 12px; color: #15803D; background: #F0FDF4; font-weight: 700; font-size: 11.5px;">
+        ✓ All member fees are 100% cleared! Zero outstanding dues for this period.
       </td>
     </tr>
   `;
@@ -245,33 +297,45 @@ export async function generateAndShareMonthlyStatementPdf(
         }
         .summary-grid {
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
-          gap: 10px;
+          grid-template-columns: repeat(5, 1fr);
+          gap: 8px;
           margin-bottom: 20px;
         }
         .summary-card {
           background: #F9FAFB;
           border: 1px solid #E5E7EB;
           border-radius: 10px;
-          padding: 10px 12px;
+          padding: 10px 10px;
         }
         .summary-label {
-          font-size: 9.5px;
+          font-size: 9px;
           font-weight: 700;
-          letter-spacing: 0.6px;
+          letter-spacing: 0.5px;
           color: #6B7280;
           text-transform: uppercase;
           margin-bottom: 4px;
         }
         .summary-value {
-          font-size: 17px;
+          font-size: 16px;
           font-weight: 800;
           color: #111827;
         }
         .summary-sub {
-          font-size: 10px;
+          font-size: 9.5px;
           color: #6B7280;
           margin-top: 2px;
+        }
+        .section-header-row {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin: 18px 0 8px;
+        }
+        .section-title {
+          font-size: 12px;
+          font-weight: 800;
+          letter-spacing: 0.5px;
+          text-transform: uppercase;
         }
         table {
           width: 100%;
@@ -280,21 +344,26 @@ export async function generateAndShareMonthlyStatementPdf(
           border-radius: 8px;
           overflow: hidden;
           margin-bottom: 18px;
+          page-break-inside: auto;
+        }
+        tr {
+          page-break-inside: avoid;
+          page-break-after: auto;
         }
         th {
           background: #111827;
           color: #FFFFFF;
-          font-size: 10.5px;
+          font-size: 10px;
           font-weight: 700;
           letter-spacing: 0.5px;
           text-transform: uppercase;
-          padding: 9px 8px;
+          padding: 8px 8px;
           text-align: left;
         }
         td {
-          padding: 8px 8px;
+          padding: 7px 8px;
           border-bottom: 1px solid #E5E7EB;
-          font-size: 11px;
+          font-size: 10.5px;
         }
         tr:nth-child(even) td {
           background: #F9FAFB;
@@ -359,6 +428,11 @@ export async function generateAndShareMonthlyStatementPdf(
           <div class="summary-sub">${transactions.length} Total Txns</div>
         </div>
         <div class="summary-card">
+          <div class="summary-label">Pending Dues</div>
+          <div class="summary-value" style="color: ${calculatedPendingDues > 0 ? '#DC2626' : '#15803D'};">${escapeHtml(formatRupees(calculatedPendingDues))}</div>
+          <div class="summary-sub">${dueMembers.length} Members Pending</div>
+        </div>
+        <div class="summary-card">
           <div class="summary-label">UPI Digital</div>
           <div class="summary-value" style="color: #0066FF;">${escapeHtml(formatRupees(upiTotal))}</div>
           <div class="summary-sub">${upiCount} UPI Transfers</div>
@@ -372,6 +446,15 @@ export async function generateAndShareMonthlyStatementPdf(
           <div class="summary-label">Settlement Rate</div>
           <div class="summary-value" style="color: #111827;">${escapeHtml(String(settlementRatio))}%</div>
           <div class="summary-sub">Fee Recovery</div>
+        </div>
+      </div>
+
+      <div class="section-header-row">
+        <div class="section-title" style="color: #111827; border-left: 3.5px solid #C5A059; padding-left: 8px;">
+          1. Payments Collected (${transactions.length} Transactions)
+        </div>
+        <div style="font-size: 11px; font-weight: 700; color: #15803D;">
+          Total: ${escapeHtml(formatRupees(totalCollected))}
         </div>
       </div>
 
@@ -413,6 +496,49 @@ export async function generateAndShareMonthlyStatementPdf(
         }
       </table>
 
+      <div class="section-header-row" style="margin-top: 26px;">
+        <div class="section-title" style="color: #DC2626; border-left: 3.5px solid #DC2626; padding-left: 8px;">
+          2. Outstanding Fee Dues &amp; Unpaid Members (${dueMembers.length} Members)
+        </div>
+        <div style="font-size: 11px; font-weight: 700; color: #DC2626;">
+          Total Due: ${escapeHtml(formatRupees(calculatedPendingDues))}
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 32px; text-align: center;">#</th>
+            <th style="width: 75px;">Member ID</th>
+            <th>Member Name</th>
+            <th style="width: 105px;">Phone</th>
+            <th>Plan</th>
+            <th style="width: 95px;">Due Date</th>
+            <th style="width: 110px; text-align: center;">Status</th>
+            <th style="width: 95px; text-align: right;">Pending Due</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${dueRowsHtml || emptyDueRowHtml}
+        </tbody>
+        ${
+          dueMembers.length > 0
+            ? `
+        <tfoot>
+          <tr style="background: #FEF2F2; font-weight: 800;">
+            <td colspan="7" style="text-align: right; padding: 10px 8px; font-size: 11.5px; color: #991B1B;">
+              TOTAL OUTSTANDING DUES (${dueMembers.length} Members):
+            </td>
+            <td style="text-align: right; padding: 10px 8px; font-size: 12.5px; color: #DC2626; font-weight: 900;">
+              ${escapeHtml(formatRupees(calculatedPendingDues))}
+            </td>
+          </tr>
+        </tfoot>
+        `
+            : ''
+        }
+      </table>
+
       <div class="verification-row">
         <div class="disclaimer">
           This is an official system-generated monthly account statement for <strong>${escapeHtml(monthString)}</strong>.<br/>
@@ -426,7 +552,7 @@ export async function generateAndShareMonthlyStatementPdf(
 
       <div class="footer">
         <span>${escapeHtml(settings.gymName || 'Royal Gym')} — Monthly Statement (${escapeHtml(monthString)})</span>
-        <span>Page 1 of 1 • Total Records: ${transactions.length}</span>
+        <span>Collections: ${transactions.length} • Pending Dues: ${dueMembers.length} Members</span>
       </div>
     </body>
     </html>
