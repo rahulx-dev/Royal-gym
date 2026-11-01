@@ -1,7 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 const AVATAR_DIR = `${FileSystem.documentDirectory || ''}avatars/`;
 
@@ -111,11 +111,7 @@ export async function readAvatarAsBase64DataUri(localUri?: string | null): Promi
 export async function pickAvatarFromCamera(): Promise<string | null> {
   const permission = await ImagePicker.requestCameraPermissionsAsync();
   if (!permission.granted) {
-    Alert.alert(
-      'Camera Permission Required',
-      'Please allow camera access in Settings to take member photos.'
-    );
-    return null;
+    throw new Error('Camera permission was not granted by the device.');
   }
 
   const result = await ImagePicker.launchCameraAsync({
@@ -140,11 +136,7 @@ export async function pickAvatarFromCamera(): Promise<string | null> {
 export async function pickAvatarFromGallery(): Promise<string | null> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    Alert.alert(
-      'Gallery Permission Required',
-      'Please allow photo library access in Settings to select a member photo.'
-    );
-    return null;
+    throw new Error('Gallery permission was not granted by the device.');
   }
 
   const result = await ImagePicker.launchImageLibraryAsync({

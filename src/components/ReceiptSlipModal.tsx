@@ -8,7 +8,6 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
-  Alert,
   Linking,
   Platform,
 } from 'react-native';
@@ -27,6 +26,7 @@ import { formatRupees, getWhatsAppReceiptUrl } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { generateThermalReceiptPdfUri } from '../services/pdfService';
+import { RoyalAlertDialog } from './RoyalActionSheet';
 
 interface ReceiptSlipModalProps {
   receipt: PaymentReceipt | null;
@@ -45,6 +45,15 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   const slipViewRef = useRef<any>(null);
   const [isSharingWa, setIsSharingWa] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [alertDialog, setAlertDialog] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
 
   // Deterministic barcode pattern derived from receiptNumber
   const barcodeBars = useMemo(() => {
@@ -149,7 +158,11 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         }
       }
     } catch {
-      Alert.alert('Share Error', 'Could not share receipt slip.');
+      setAlertDialog({
+        visible: true,
+        title: 'Share Error',
+        message: 'Could not share receipt slip. Please try again.',
+      });
     } finally {
       setIsSharingWa(false);
     }
@@ -193,7 +206,11 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         await Print.printAsync({ uri: pdfUri });
       }
     } catch {
-      Alert.alert('Print / Save Error', 'Unable to save or print this receipt right now.');
+      setAlertDialog({
+        visible: true,
+        title: 'Print / Save Error',
+        message: 'Unable to save or print this receipt right now.',
+      });
     } finally {
       setIsDownloading(false);
     }
@@ -429,6 +446,13 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
           </ScrollView>
         </Pressable>
       </Pressable>
+
+      <RoyalAlertDialog
+        visible={alertDialog.visible}
+        title={alertDialog.title}
+        message={alertDialog.message}
+        onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
+      />
     </Modal>
   );
 };

@@ -8,7 +8,6 @@ import {
   Pressable,
   TextInput,
   ScrollView,
-  Alert,
   Switch,
   Image,
   KeyboardAvoidingView,
@@ -32,6 +31,7 @@ import {
   Tag,
   Image as ImageIcon,
   Trash2,
+  AlertTriangle,
 } from 'lucide-react-native';
 import { isValidIndianPhone, cleanPhoneNumber, formatRupees, formatDate } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
@@ -43,6 +43,7 @@ import {
 import { ScalePressable } from './animated/ScalePressable';
 import { PaymentMode } from '../types';
 import { useGym, DEFAULT_PLANS } from '../context/GymContext';
+import { RoyalAlertDialog } from './RoyalActionSheet';
 
 interface AddMemberModalProps {
   visible: boolean;
@@ -77,6 +78,17 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   const [selectedPhotoUri, setSelectedPhotoUri] = useState<string | null>(null);
   const [discountStr, setDiscountStr] = useState('');
+  const [alertDialog, setAlertDialog] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    icon?: React.ReactNode;
+    iconBgColor?: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
 
   // Custom rates overrides (defaults from settings)
   const [customPlanFee, setCustomPlanFee] = useState<number | null>(null);
@@ -137,7 +149,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         playTaptic('success');
       }
     } catch {
-      Alert.alert('Camera Error', 'Could not capture and compress member photo.');
+      setAlertDialog({
+        visible: true,
+        title: 'Camera Error',
+        message: 'Could not capture and compress member photo.',
+        icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+        iconBgColor: '#FF9500',
+      });
     }
   };
 
@@ -152,7 +170,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         playTaptic('success');
       }
     } catch {
-      Alert.alert('Gallery Error', 'Could not select and compress member photo.');
+      setAlertDialog({
+        visible: true,
+        title: 'Gallery Error',
+        message: 'Could not select and compress member photo.',
+        icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+        iconBgColor: '#FF9500',
+      });
     }
   };
 
@@ -187,15 +211,24 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     const finalPayLater = payLaterOverride !== undefined ? payLaterOverride : isPayLater;
 
     if (!fullName.trim()) {
-      Alert.alert('Missing Name', 'Please enter the member full name.');
+      setAlertDialog({
+        visible: true,
+        title: 'Missing Name',
+        message: 'Please enter the member full name.',
+        icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+        iconBgColor: '#FF9500',
+      });
       return;
     }
 
     if (phone.trim() && !isValidIndianPhone(phone.trim())) {
-      Alert.alert(
-        'Invalid Mobile Number',
-        'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9 (e.g. 9876543210).'
-      );
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Mobile Number',
+        message: 'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9 (e.g. 9876543210).',
+        icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+        iconBgColor: '#FF9500',
+      });
       return;
     }
 
@@ -205,10 +238,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         (m) => !m.isArchived && m.phone && cleanPhoneNumber(m.phone) === cleanedNew
       );
       if (duplicate) {
-        Alert.alert(
-          'Duplicate Phone Number',
-          `An active member (${duplicate.fullName}) is already registered with +91 ${cleanedNew}.`
-        );
+        setAlertDialog({
+          visible: true,
+          title: 'Duplicate Phone Number',
+          message: `An active member (${duplicate.fullName}) is already registered with +91 ${cleanedNew}.`,
+          icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+          iconBgColor: '#FF9500',
+        });
         return;
       }
     }
@@ -796,6 +832,15 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             </Pressable>
           </Pressable>
         )}
+        {/* Custom iOS Royal Alert Dialog */}
+        <RoyalAlertDialog
+          visible={alertDialog.visible}
+          title={alertDialog.title}
+          message={alertDialog.message}
+          icon={alertDialog.icon}
+          iconBgColor={alertDialog.iconBgColor}
+          onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
+        />
       </SafeAreaView>
     </Modal>
   );

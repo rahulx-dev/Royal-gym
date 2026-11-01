@@ -6,7 +6,6 @@ import {
   ScrollView,
   TextInput,
   Switch,
-  Alert,
   Modal,
   Pressable,
   TouchableOpacity,
@@ -53,6 +52,7 @@ import {
   verifyOwnerPin,
 } from '../../utils/secureStorage';
 import { generateAndShareGymReportPdf } from '../../services/pdfService';
+import { useRoyalAlert } from '../../context/AlertContext';
 import { formatDate, formatTime } from '../../utils/format';
 
 export default function SettingsScreen() {
@@ -70,6 +70,7 @@ export default function SettingsScreen() {
     resetToSampleData,
     restoreBackup,
   } = useGym();
+  const { showAlert } = useRoyalAlert();
 
   // Modal visibility states
   const [activeModal, setActiveModal] = useState<
@@ -124,7 +125,7 @@ export default function SettingsScreen() {
   const handleSaveProfile = () => {
     const trimmedName = gymNameInput.trim();
     if (!trimmedName) {
-      Alert.alert('Required', 'Gym Name cannot be empty.');
+      showAlert({ title: 'Required', message: 'Gym Name cannot be empty.', type: 'warning' });
       return;
     }
 
@@ -169,7 +170,7 @@ export default function SettingsScreen() {
 
   const handleRemovePlan = (index: number) => {
     if (editablePlans.length <= 1) {
-      Alert.alert('Cannot Remove', 'You must have at least one membership plan.');
+      showAlert({ title: 'Cannot Remove', message: 'You must have at least one membership plan.', type: 'warning' });
       return;
     }
     playTaptic('warning');
@@ -178,20 +179,20 @@ export default function SettingsScreen() {
 
   const handleSaveMembership = () => {
     if (editablePlans.length === 0) {
-      Alert.alert('Required', 'You must have at least one membership plan.');
+      showAlert({ title: 'Required', message: 'You must have at least one membership plan.', type: 'warning' });
       return;
     }
     for (const p of editablePlans) {
       if (!p.name.trim()) {
-        Alert.alert('Required', 'Plan name cannot be empty.');
+        showAlert({ title: 'Required', message: 'Plan name cannot be empty.', type: 'warning' });
         return;
       }
       if (p.durationMonths <= 0) {
-        Alert.alert('Invalid Duration', 'Duration in months must be at least 1.');
+        showAlert({ title: 'Invalid Duration', message: 'Duration in months must be at least 1.', type: 'warning' });
         return;
       }
       if (typeof p.fee !== 'number' || isNaN(p.fee) || p.fee <= 0) {
-        Alert.alert('Invalid Fee', `Fee for "${p.name.trim()}" must be greater than 0.`);
+        showAlert({ title: 'Invalid Fee', message: `Fee for "${p.name.trim()}" must be greater than 0.`, type: 'warning' });
         return;
       }
     }
@@ -258,7 +259,11 @@ export default function SettingsScreen() {
       playTaptic('success');
     } catch {
       playTaptic('warning');
-      Alert.alert('PDF Report Error', 'Could not generate the gym PDF report. Please try again.');
+      showAlert({
+        title: 'PDF Report Error',
+        message: 'Could not generate the gym PDF report. Please try again.',
+        type: 'warning',
+      });
     } finally {
       setIsGeneratingPdf(false);
     }
@@ -271,30 +276,27 @@ export default function SettingsScreen() {
       playTaptic('success');
     } else {
       playTaptic('warning');
-      Alert.alert(
-        'Offline Queue Saved',
-        'Your records and photos are safely saved on this device and will upload automatically when internet is available.'
-      );
+      showAlert({
+        title: 'Offline Queue Saved',
+        message: 'Your records and photos are safely saved on this device and will upload automatically when internet is available.',
+        type: 'info',
+      });
     }
   };
 
   const handleSignOutGoogle = () => {
     playTaptic('warning');
-    Alert.alert(
-      'Sign Out of Google?',
-      'Cloud Sync will be turned off and the app will switch to 100% Offline Mode. All your existing members, photos, and payments on this phone will remain completely safe.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign Out',
-          style: 'destructive',
-          onPress: async () => {
-            await logoutGoogle();
-            playTaptic('success');
-          },
-        },
-      ]
-    );
+    showAlert({
+      title: 'Sign Out of Google?',
+      message: 'Cloud Sync will be turned off and the app will switch to 100% Offline Mode. All your existing members, photos, and payments on this phone will remain completely safe.',
+      confirmText: 'Sign Out',
+      cancelText: 'Cancel',
+      destructive: true,
+      onConfirm: async () => {
+        await logoutGoogle();
+        playTaptic('success');
+      },
+    });
   };
 
   const handleRestoreFromCloudPress = async () => {
@@ -304,20 +306,26 @@ export default function SettingsScreen() {
       const restored = await restoreFromCloud();
       if (!restored) {
         playTaptic('warning');
-        Alert.alert(
-          'No Cloud Backup Found',
-          'No cloud records were found in Firebase Firestore yet, or Firebase credentials are not configured.'
-        );
+        showAlert({
+          title: 'No Cloud Backup Found',
+          message: 'No cloud records were found in Firebase Firestore yet, or Firebase credentials are not configured.',
+          type: 'warning',
+        });
       } else {
         playTaptic('success');
-        Alert.alert(
-          'Cloud Recovery Complete',
-          `Restored ${restored.membersCount} members (with inline photos) and ${restored.paymentsCount} payment transactions from Firebase.`
-        );
+        showAlert({
+          title: 'Cloud Recovery Complete',
+          message: `Restored ${restored.membersCount} members (with inline photos) and ${restored.paymentsCount} payment transactions from Firebase.`,
+          type: 'success',
+        });
       }
     } catch {
       playTaptic('warning');
-      Alert.alert('Cloud Restore Error', 'Could not pull backup from Firebase. Check your connection.');
+      showAlert({
+        title: 'Cloud Restore Error',
+        message: 'Could not pull backup from Firebase. Check your connection.',
+        type: 'error',
+      });
     } finally {
       setIsRestoringCloud(false);
     }
@@ -325,7 +333,11 @@ export default function SettingsScreen() {
 
   const handlePerformRestore = async () => {
     if (!restoreJsonInput.trim()) {
-      Alert.alert('Empty Input', 'Please paste your Royal Gym backup JSON string.');
+      showAlert({
+        title: 'Empty Input',
+        message: 'Please paste your Royal Gym backup JSON string.',
+        type: 'warning',
+      });
       return;
     }
 
@@ -335,14 +347,19 @@ export default function SettingsScreen() {
       playTaptic('success');
       setActiveModal(null);
       setRestoreJsonInput('');
-      Alert.alert(
-        'Restore Complete',
-        `Successfully restored ${parsed.members?.length || 0} members and ${parsed.payments?.length || 0} payment records.`
-      );
+      showAlert({
+        title: 'Restore Complete',
+        message: `Successfully restored ${parsed.members?.length || 0} members and ${parsed.payments?.length || 0} payment records.`,
+        type: 'success',
+      });
     } catch (err: unknown) {
       playTaptic('warning');
       const msg = err instanceof Error ? err.message : 'Invalid Royal Gym backup JSON.';
-      Alert.alert('Restore Failed', msg);
+      showAlert({
+        title: 'Restore Failed',
+        message: msg,
+        type: 'error',
+      });
     }
   };
 
@@ -353,16 +370,21 @@ export default function SettingsScreen() {
         const isCurrentValid = await verifyOwnerPin(currentPasscodeInput);
         if (!isCurrentValid) {
           playTaptic('warning');
-          Alert.alert(
-            'Incorrect Current PIN',
-            'Please enter your current 4-digit Owner PIN to authorize this change.'
-          );
+          showAlert({
+            title: 'Incorrect Current PIN',
+            message: 'Please enter your current 4-digit Owner PIN to authorize this change.',
+            type: 'warning',
+          });
           return;
         }
       }
       const cleanPin = passcodeInput.trim().replace(/[^0-9]/g, '');
       if (cleanPin.length !== 4) {
-        Alert.alert('Invalid New PIN', 'Please enter a new 4-digit numeric passcode.');
+        showAlert({
+          title: 'Invalid New PIN',
+          message: 'Please enter a new 4-digit numeric passcode.',
+          type: 'warning',
+        });
         return;
       }
       await setSecureItem('owner_pin_hash', hashPin(cleanPin));
@@ -371,9 +393,17 @@ export default function SettingsScreen() {
       setCurrentPasscodeInput('');
       setPasscodeInput('');
       setActiveModal(null);
-      Alert.alert('Passcode Updated', 'Your owner passcode has been securely hashed and updated.');
+      showAlert({
+        title: 'Passcode Updated',
+        message: 'Your owner passcode has been securely hashed and updated.',
+        type: 'success',
+      });
     } catch {
-      Alert.alert('Security Error', 'Failed to update passcode in secure storage.');
+      showAlert({
+        title: 'Security Error',
+        message: 'Failed to update passcode in secure storage.',
+        type: 'error',
+      });
     }
   };
 
@@ -406,7 +436,7 @@ export default function SettingsScreen() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        Alert.alert('Export Complete', 'Ledger report downloaded as CSV.');
+        showAlert({ title: 'Export Complete', message: 'Ledger report downloaded as CSV.', type: 'success' });
       } else {
         await Share.share({
           message: csvContent,
@@ -414,27 +444,23 @@ export default function SettingsScreen() {
         });
       }
     } catch {
-      Alert.alert('Export', 'Ledger ready for export.');
+      showAlert({ title: 'Export', message: 'Ledger ready for export.', type: 'info' });
     }
   };
 
   const handleResetData = () => {
-    Alert.alert(
-      'Reset Gym Records',
-      'This will reset all members and payment transactions back to an empty zero-data state. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset Records',
-          style: 'destructive',
-          onPress: () => {
-            playTaptic('warning');
-            resetToSampleData();
-            Alert.alert('Reset Complete', 'Gym data has been cleared.');
-          },
-        },
-      ]
-    );
+    showAlert({
+      title: 'Reset Gym Records',
+      message: 'This will reset all members and payment transactions back to an empty zero-data state. This cannot be undone.',
+      confirmText: 'Reset Records',
+      cancelText: 'Cancel',
+      destructive: true,
+      onConfirm: () => {
+        playTaptic('warning');
+        resetToSampleData();
+        showAlert({ title: 'Reset Complete', message: 'Gym data has been cleared.', type: 'success' });
+      },
+    });
   };
 
   return (
@@ -861,10 +887,11 @@ export default function SettingsScreen() {
                       setCurrentPasscodeInput('');
                       setPasscodeInput('');
                       setActiveModal('passcode');
-                      Alert.alert(
-                        'Verification Required',
-                        'To disable passcode lock, enter your current PIN in the security sheet.'
-                      );
+                      showAlert({
+                        title: 'Verification Required',
+                        message: 'To disable passcode lock, enter your current PIN in the security sheet.',
+                        type: 'info',
+                      });
                       return;
                     }
                     // Enabling passcode: Always require setting or confirming PIN in modal
@@ -1312,10 +1339,11 @@ export default function SettingsScreen() {
                     const isValid = await verifyOwnerPin(currentPasscodeInput);
                     if (!isValid) {
                       playTaptic('warning');
-                      Alert.alert(
-                        'Current PIN Required',
-                        'Enter your current 4-digit PIN above to disable the passcode lock.'
-                      );
+                      showAlert({
+                        title: 'Current PIN Required',
+                        message: 'Enter your current 4-digit PIN above to disable the passcode lock.',
+                        type: 'warning',
+                      });
                       return;
                     }
                     playTaptic('selection');
@@ -1326,7 +1354,11 @@ export default function SettingsScreen() {
                     setCurrentPasscodeInput('');
                     setPasscodeInput('');
                     setActiveModal(null);
-                    Alert.alert('Passcode Disabled', 'Owner passcode lock has been removed.');
+                    showAlert({
+                      title: 'Passcode Disabled',
+                      message: 'Owner passcode lock has been removed.',
+                      type: 'success',
+                    });
                   }}
                 >
                   <Text style={{ color: '#DC2626', fontSize: 13.5, fontWeight: '600' }}>

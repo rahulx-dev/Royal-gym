@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Sentry from '@sentry/react-native';
 import { GymProvider } from '../context/GymContext';
+import { AlertProvider } from '../context/AlertContext';
 
 // Sentry configuration for org: arise-r1, project: royal-gym
 Sentry.init({
@@ -29,12 +30,14 @@ function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#F8F9FA' }}>
       <SafeAreaProvider>
         <GymProvider>
-          <StatusBar style="dark" />
-          <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
-            <Stack.Screen name="index" options={{ headerShown: false }} />
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="add-member" options={{ headerShown: false, presentation: 'card' }} />
-          </Stack>
+          <AlertProvider>
+            <StatusBar style="dark" />
+            <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
+              <Stack.Screen name="index" options={{ headerShown: false }} />
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen name="add-member" options={{ headerShown: false, presentation: 'card' }} />
+            </Stack>
+          </AlertProvider>
         </GymProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

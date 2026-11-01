@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   View,
@@ -7,12 +7,12 @@ import {
   TouchableOpacity,
   Pressable,
   Linking,
-  Alert,
 } from 'react-native';
 import { MessageSquare, X, Send } from 'lucide-react-native';
 import { Member } from '../types';
 import { formatRupees, getWhatsAppPhone, getWhatsAppReminderMessage } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
+import { RoyalAlertDialog } from './RoyalActionSheet';
 
 interface WhatsAppReminderModalProps {
   member: Member | null;
@@ -29,6 +29,16 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
   gymName = 'Royal Gym',
   template,
 }) => {
+  const [alertDialog, setAlertDialog] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
   if (!member) return null;
 
   const message = getWhatsAppReminderMessage(
@@ -42,7 +52,11 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
     playTaptic('success');
     const phone = getWhatsAppPhone(member.phone);
     if (!phone) {
-      Alert.alert('No Phone Number', 'This member does not have a registered phone number.');
+      setAlertDialog({
+        visible: true,
+        title: 'No Phone Number',
+        message: 'This member does not have a registered phone number.',
+      });
       return;
     }
 
@@ -53,22 +67,32 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
       const canOpen = await Linking.canOpenURL(url);
       if (canOpen) {
         await Linking.openURL(url);
+        onClose();
       } else {
         const canOpenWeb = await Linking.canOpenURL(webUrl);
         if (canOpenWeb) {
           await Linking.openURL(webUrl);
+          onClose();
         } else {
-          Alert.alert('Cannot Open WhatsApp', 'Unable to open WhatsApp on this device.');
+          setAlertDialog({
+            visible: true,
+            title: 'Cannot Open WhatsApp',
+            message: 'Unable to open WhatsApp on this device.',
+          });
         }
       }
     } catch {
       try {
         await Linking.openURL(webUrl);
+        onClose();
       } catch {
-        Alert.alert('Error', 'Could not launch WhatsApp or browser.');
+        setAlertDialog({
+          visible: true,
+          title: 'Error',
+          message: 'Could not launch WhatsApp or browser.',
+        });
       }
     }
-    onClose();
   };
 
   return (
@@ -112,6 +136,13 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
           </TouchableOpacity>
         </Pressable>
       </Pressable>
+
+      <RoyalAlertDialog
+        visible={alertDialog.visible}
+        title={alertDialog.title}
+        message={alertDialog.message}
+        onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
+      />
     </Modal>
   );
 };

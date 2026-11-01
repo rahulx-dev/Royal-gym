@@ -9,7 +9,6 @@ import {
   TextInput,
   ScrollView,
   FlatList,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -28,6 +27,7 @@ import { Member, PaymentMode } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
+import { RoyalAlertDialog } from './RoyalActionSheet';
 
 interface RecordPaymentModalProps {
   visible: boolean;
@@ -48,6 +48,20 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [amountStr, setAmountStr] = useState<string>('');
   const [mode, setMode] = useState<PaymentMode>('UPI');
   const [note, setNote] = useState<string>('');
+  const [alertDialog, setAlertDialog] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    onConfirm: () => void;
+    onCancel?: () => void;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+    onConfirm: () => {},
+  });
 
   // In-Modal Search & Picker View State (avoids nested iOS <Modal> freeze)
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -120,29 +134,40 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const handleSubmit = () => {
     const amount = Number(amountStr);
     if (!selectedMember) {
-      Alert.alert('Error', 'Please select a member.');
+      setAlertDialog({
+        visible: true,
+        title: 'Select Member',
+        message: 'Please select a member to record fee payment.',
+        onConfirm: () => setAlertDialog((prev) => ({ ...prev, visible: false })),
+      });
       return;
     }
     if (isNaN(amount) || amount <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid payment amount.');
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Amount',
+        message: 'Please enter a valid payment amount greater than ₹0.',
+        onConfirm: () => setAlertDialog((prev) => ({ ...prev, visible: false })),
+      });
       return;
     }
 
     const memberDue = selectedMember.dueAmount ?? 0;
     if (memberDue > 0 && amount > memberDue) {
-      Alert.alert(
-        'Overpayment Confirmation',
-        `Entered amount (₹${amount}) exceeds the current pending due (₹${memberDue}). The extra ₹${amount - memberDue} will be recorded as advance payment.\n\nDo you want to proceed?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Confirm & Record',
-            onPress: () => {
-              proceedRecord(amount);
-            },
-          },
-        ]
-      );
+      setAlertDialog({
+        visible: true,
+        title: 'Overpayment Confirmation',
+        message: `Entered amount (${formatRupees(amount)}) exceeds the current pending due (${formatRupees(
+          memberDue
+        )}). The extra ${formatRupees(amount - memberDue)} will be recorded as advance payment.\n\nDo you want to proceed?`,
+        confirmText: 'Confirm & Record',
+        cancelText: 'Cancel',
+        onConfirm: () => {
+          setAlertDialog((prev) => ({ ...prev, visible: false }));
+          proceedRecord(amount);
+        },
+        onCancel: () => setAlertDialog((prev) => ({ ...prev, visible: false })),
+      });
       return;
     }
 
@@ -535,6 +560,17 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
+
+      {/* Royal iOS Alert Dialog */}
+      <RoyalAlertDialog
+        visible={alertDialog.visible}
+        title={alertDialog.title}
+        message={alertDialog.message}
+        confirmText={alertDialog.confirmText}
+        cancelText={alertDialog.cancelText}
+        onConfirm={alertDialog.onConfirm}
+        onCancel={alertDialog.onCancel}
+      />
     </Modal>
   );
 };

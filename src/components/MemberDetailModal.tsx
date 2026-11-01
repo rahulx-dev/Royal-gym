@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Pressable,
   ScrollView,
-  Alert,
   Linking,
   Image,
 } from 'react-native';
@@ -24,12 +23,14 @@ import {
   Image as ImageIcon,
   Receipt,
   ChevronRight,
+  Archive,
 } from 'lucide-react-native';
 import { Member, MemberHistoryItem, PaymentReceipt } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { ReceiptSlipModal } from './ReceiptSlipModal';
+import { RoyalActionSheet, RoyalAlertDialog } from './RoyalActionSheet';
 import { useGym } from '../context/GymContext';
 import {
   pickAvatarFromCamera,
@@ -61,6 +62,26 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   const { settings, payments, updateMemberPhoto } = useGym();
   const [isPhotoSheetOpen, setIsPhotoSheetOpen] = useState(false);
   const [selectedSlipReceipt, setSelectedSlipReceipt] = useState<PaymentReceipt | null>(null);
+  const [removeSheetVisible, setRemoveSheetVisible] = useState(false);
+  const [waiveSheetVisible, setWaiveSheetVisible] = useState(false);
+  const [alertDialog, setAlertDialog] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
+  const memberPayments = useMemo(() => {
+    if (!member) return [];
+    return payments.filter((p) => p.memberId === member.id);
+  }, [payments, member]);
+
+  const memberPaymentsTotal = useMemo(() => {
+    return memberPayments.reduce((sum: number, p: { amount: number }) => sum + p.amount, 0);
+  }, [memberPayments]);
 
   if (!member) return null;
 
@@ -76,7 +97,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         playTaptic('success');
       }
     } catch {
-      Alert.alert('Camera Error', 'Could not capture and compress photo.');
+      setAlertDialog({
+        visible: true,
+        title: 'Camera Error',
+        message: 'Could not capture and compress photo.',
+      });
     }
   };
 
@@ -91,7 +116,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         playTaptic('success');
       }
     } catch {
-      Alert.alert('Gallery Error', 'Could not select and compress photo.');
+      setAlertDialog({
+        visible: true,
+        title: 'Gallery Error',
+        message: 'Could not select and compress photo.',
+      });
     }
   };
 
@@ -156,7 +185,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
   const handleCall = async () => {
     if (!member.phone) {
-      Alert.alert('No Phone', 'No contact number available for this member.');
+      setAlertDialog({
+        visible: true,
+        title: 'No Phone',
+        message: 'No contact number available for this member.',
+      });
       return;
     }
     playTaptic('light');
@@ -166,16 +199,28 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Call Not Supported', `Cannot place calls to ${member.phone} on this device.`);
+        setAlertDialog({
+          visible: true,
+          title: 'Call Not Supported',
+          message: `Cannot place calls to ${member.phone} on this device.`,
+        });
       }
     } catch {
-      Alert.alert('Call Error', 'Could not open the phone dialer.');
+      setAlertDialog({
+        visible: true,
+        title: 'Call Error',
+        message: 'Could not open the phone dialer.',
+      });
     }
   };
 
   const handleSMS = async () => {
     if (!member.phone) {
-      Alert.alert('No Phone', 'No contact number available for this member.');
+      setAlertDialog({
+        visible: true,
+        title: 'No Phone',
+        message: 'No contact number available for this member.',
+      });
       return;
     }
     playTaptic('light');
@@ -185,38 +230,24 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('SMS Not Supported', `Cannot send SMS to ${member.phone} on this device.`);
+        setAlertDialog({
+          visible: true,
+          title: 'SMS Not Supported',
+          message: `Cannot send SMS to ${member.phone} on this device.`,
+        });
       }
     } catch {
-      Alert.alert('SMS Error', 'Could not open messaging.');
+      setAlertDialog({
+        visible: true,
+        title: 'SMS Error',
+        message: 'Could not open messaging.',
+      });
     }
   };
 
   const handleDelete = () => {
-    Alert.alert(
-      'Remove Member',
-      `Choose how you would like to remove ${member.fullName}:`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Archive (Keeps Ledger Valid)',
-          onPress: () => {
-            playTaptic('selection');
-            onDeleteMember(member.id, false);
-            onClose();
-          },
-        },
-        {
-          text: 'Delete & Purge Payments',
-          style: 'destructive',
-          onPress: () => {
-            playTaptic('warning');
-            onDeleteMember(member.id, true);
-            onClose();
-          },
-        },
-      ]
-    );
+    playTaptic('light');
+    setRemoveSheetVisible(true);
   };
 
   const hasDue = member.dueAmount > 0;
@@ -365,21 +396,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <ScalePressable
                   style={styles.secondaryWaiveBtn}
                   onPress={() => {
-                    Alert.alert(
-                      'Waive Pending Fee',
-                      `Apply Absent Month policy for ${member.fullName}? This will waive the pending balance of ${formatRupees(member.dueAmount)}.`,
-                      [
-                        { text: 'Cancel', style: 'cancel' },
-                        {
-                          text: 'Waive Fee',
-                          onPress: () => {
-                            playTaptic('success');
-                            onWaiveFee(member.id);
-                            onClose();
-                          },
-                        },
-                      ]
-                    );
+                    playTaptic('light');
+                    setWaiveSheetVisible(true);
                   }}
                   haptic="selection"
                 >
@@ -570,6 +588,74 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         receipt={selectedSlipReceipt}
         visible={Boolean(selectedSlipReceipt)}
         onClose={() => setSelectedSlipReceipt(null)}
+      />
+
+      {/* Remove Member Action Sheet (Matches user design) */}
+      <RoyalActionSheet
+        visible={removeSheetVisible}
+        title={`Remove Member — ${member.fullName.split(' ')[0]}`}
+        options={[
+          {
+            id: 'archive',
+            title: 'Archive Member',
+            subtitle: 'Member hidden, payment history stays safe.',
+            icon: <Archive size={22} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#007AFF',
+            onPress: () => {
+              setRemoveSheetVisible(false);
+              onDeleteMember(member.id, false);
+              onClose();
+            },
+          },
+          {
+            id: 'delete',
+            title: 'Delete Permanently',
+            subtitle: `Member and ${memberPayments.length} payment${
+              memberPayments.length === 1 ? '' : 's'
+            } of ${formatRupees(memberPaymentsTotal)} will be deleted forever.`,
+            icon: <Trash2 size={22} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#FF3B30',
+            destructive: true,
+            onPress: () => {
+              setRemoveSheetVisible(false);
+              onDeleteMember(member.id, true);
+              onClose();
+            },
+          },
+        ]}
+        onCancel={() => setRemoveSheetVisible(false)}
+      />
+
+      {/* Waive Fee Action Sheet */}
+      <RoyalActionSheet
+        visible={waiveSheetVisible}
+        title={`Waive Fee — ${member.fullName.split(' ')[0]}`}
+        subtitle={`Apply Absent Month policy for ${member.fullName}? This will waive the pending balance of ${formatRupees(
+          member.dueAmount
+        )}.`}
+        options={[
+          {
+            id: 'waive',
+            title: 'Waive Pending Fee',
+            subtitle: 'Balance set to ₹0 under policy.',
+            icon: <Receipt size={22} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#007AFF',
+            onPress: () => {
+              setWaiveSheetVisible(false);
+              if (onWaiveFee) onWaiveFee(member.id);
+              onClose();
+            },
+          },
+        ]}
+        onCancel={() => setWaiveSheetVisible(false)}
+      />
+
+      {/* In-Modal Alert Dialog */}
+      <RoyalAlertDialog
+        visible={alertDialog.visible}
+        title={alertDialog.title}
+        message={alertDialog.message}
+        onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
       />
     </Modal>
   );
