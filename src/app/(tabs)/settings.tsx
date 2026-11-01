@@ -837,7 +837,7 @@ export default function SettingsScreen() {
                   </Text>
                 </TouchableOpacity>
                 <Switch
-                  value={settings.isPasscodeEnabled ?? true}
+                  value={settings.isPasscodeEnabled ?? false}
                   onValueChange={async (val) => {
                     playTaptic('light');
                     const existing = await getSecureItem('owner_pin_hash');
@@ -1291,7 +1291,7 @@ export default function SettingsScreen() {
                 <Text style={styles.saveActionText}>Verify &amp; Save New Passcode</Text>
               </ScalePressable>
 
-              {settings.isPasscodeEnabled !== false && (
+              {Boolean(settings.isPasscodeEnabled) && (
                 <TouchableOpacity
                   style={{ marginTop: 12, paddingVertical: 10, alignItems: 'center' }}
                   onPress={async () => {

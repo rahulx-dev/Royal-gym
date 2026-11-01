@@ -137,21 +137,16 @@ export async function performBackgroundSync(params: {
 
   const updatedAvatarUrls: Record<string, string> = {};
 
+  // Guard: If Firebase is not configured with valid production credentials,
+  // do NOT clear the queue or fake a successful sync. Preserve all pending records!
   if (!isFirebaseConfigured()) {
-    await saveLastSyncedTimestamp(nowIso);
-    const clearedQueue: PendingSyncQueue = {
-      memberIds: [],
-      paymentIds: [],
-      settingsDirty: false,
-    };
-    await savePendingSyncQueue(clearedQueue);
     return {
-      success: true,
-      syncedMembersCount: targetMemberIds.length,
-      syncedPaymentsCount: targetPaymentIds.length,
-      updatedAvatarUrls,
-      syncedAt: nowIso,
-      remainingQueue: clearedQueue,
+      success: false,
+      syncedMembersCount: 0,
+      syncedPaymentsCount: 0,
+      updatedAvatarUrls: {},
+      syncedAt: '',
+      remainingQueue: queue,
     };
   }
 

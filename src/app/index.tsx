@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -86,7 +86,6 @@ export default function RootIndex() {
   const [enteredPin, setEnteredPin] = useState<string>('');
   const [pinError, setPinError] = useState<boolean>(false);
   const [lockoutSeconds, setLockoutSeconds] = useState<number>(0);
-  const lockoutTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   /**
    * Proceed after Gate 1 (Activation) and Gate 2 (Google 1-Time Onboarding) are satisfied:
@@ -140,17 +139,16 @@ export default function RootIndex() {
 
     return () => {
       isMounted = false;
-      if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
     };
   }, [isHydrated, isGoogleOnboardingDone, routeToPasscodeOrMainApp]);
 
   // Lockout countdown timer
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
-    lockoutTimerRef.current = setInterval(() => {
+    const timer = setInterval(() => {
       setLockoutSeconds((prev) => {
         if (prev <= 1) {
-          if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
+          clearInterval(timer);
           return 0;
         }
         return prev - 1;
@@ -158,7 +156,7 @@ export default function RootIndex() {
     }, 1000);
 
     return () => {
-      if (lockoutTimerRef.current) clearInterval(lockoutTimerRef.current);
+      clearInterval(timer);
     };
   }, [lockoutSeconds]);
 

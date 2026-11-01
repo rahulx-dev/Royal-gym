@@ -18,6 +18,7 @@ import { Cloud, Camera, RefreshCw, X, ShieldCheck, Crown } from 'lucide-react-na
 import { GoogleAuthUser } from '../types';
 import { ScalePressable } from './animated/ScalePressable';
 import { playTaptic } from '../utils/haptics';
+import { promptNativeGoogleSignIn } from '../services/nativeGoogleAuth';
 
 // Load official Royal Gym logo asset
 const ROYAL_GYM_LOGO = require('../../assets/images/royal-gym-logo.png');
@@ -78,33 +79,54 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     playTaptic('medium');
     setErrorText('');
 
-    if (!showEmailPrompt) {
-      setShowEmailPrompt(true);
+    if (showEmailPrompt) {
+      const trimmedEmail = emailInput.trim().toLowerCase();
+      const trimmedName = nameInput.trim() || `${defaultGymName} Owner`;
+
+      if (!trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
+        playTaptic('warning');
+        setErrorText('Please enter a valid Google email address.');
+        return;
+      }
+
+      setIsSubmitting(true);
+      try {
+        await onGoogleLogin({
+          email: trimmedEmail,
+          name: trimmedName,
+        });
+        playTaptic('success');
+        if (mode === 'modal' && onClose) {
+          onClose();
+        }
+      } catch {
+        playTaptic('warning');
+        setErrorText('Could not sign in right now. Please try again.');
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
-    const trimmedEmail = emailInput.trim().toLowerCase();
-    const trimmedName = nameInput.trim() || `${defaultGymName} Owner`;
-
-    if (!trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
-      playTaptic('warning');
-      setErrorText('Please enter a valid Google email address.');
-      return;
-    }
-
+    // Official Native Android Google Account Picker Dialog
     setIsSubmitting(true);
     try {
-      await onGoogleLogin({
-        email: trimmedEmail,
-        name: trimmedName,
-      });
-      playTaptic('success');
-      if (mode === 'modal' && onClose) {
-        onClose();
+      const result = await promptNativeGoogleSignIn();
+      if (result.success && result.user) {
+        await onGoogleLogin(result.user);
+        playTaptic('success');
+        if (mode === 'modal' && onClose) {
+          onClose();
+        }
+      } else if (result.cancelled) {
+        // User dismissed the account picker dialog
+      } else if (result.error) {
+        playTaptic('warning');
+        setErrorText(result.error);
       }
-    } catch {
+    } catch (err: any) {
       playTaptic('warning');
-      setErrorText('Could not sign in right now. Please try again.');
+      setErrorText(err?.message || 'Google Sign-In was interrupted.');
     } finally {
       setIsSubmitting(false);
     }
@@ -237,6 +259,23 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
           {errorText ? <Text style={styles.errorText}>{errorText}</Text> : null}
         </View>
       )}
+
+      {!showEmailPrompt && errorText ? (
+        <View style={{ marginBottom: 12, paddingHorizontal: 4 }}>
+          <Text style={styles.errorText}>{errorText}</Text>
+          <TouchableOpacity
+            style={{ marginTop: 6, alignSelf: 'center' }}
+            onPress={() => {
+              setShowEmailPrompt(true);
+              setErrorText('');
+            }}
+          >
+            <Text style={{ fontSize: 13, color: '#C5A059', fontWeight: '600' }}>
+              Or enter email manually →
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Primary Action Button: Continue with Google */}
       <ScalePressable

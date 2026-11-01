@@ -36,6 +36,7 @@ import {
   performBackgroundSync,
   pullCloudBackupFromFirestore,
 } from '../services/syncService';
+import { signOutNativeGoogle } from '../services/nativeGoogleAuth';
 
 const STORAGE_KEY_DATABASE_V3 = '@royal_gym_database_v3';
 const STORAGE_KEY_MEMBERS = '@royal_gym_members_v2';
@@ -838,6 +839,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setGoogleUser(null);
     setLastSyncError(undefined);
     await AsyncStorage.removeItem(STORAGE_KEY_GOOGLE_USER);
+    await signOutNativeGoogle();
   }, []);
 
   // Synchronized Members with Due Policy and Absent Month Status
