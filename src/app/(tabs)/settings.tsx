@@ -44,7 +44,14 @@ import { GymPlanConfig, GoogleAuthUser } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { GoogleAuthModal } from '../../components/GoogleAuthModal';
 import { playTaptic } from '../../utils/haptics';
-import { setSecureItem, getSecureItem, hashPin, verifyOwnerPin } from '../../utils/secureStorage';
+import {
+  setSecureItem,
+  getSecureItem,
+  deleteSecureItem,
+  resetFailedAttempts,
+  hashPin,
+  verifyOwnerPin,
+} from '../../utils/secureStorage';
 import { generateAndShareGymReportPdf } from '../../services/pdfService';
 import { formatDate, formatTime } from '../../utils/format';
 
@@ -856,13 +863,10 @@ export default function SettingsScreen() {
                       );
                       return;
                     }
-                    if (!existing) {
-                      setCurrentPasscodeInput('');
-                      setPasscodeInput('');
-                      setActiveModal('passcode');
-                      return;
-                    }
-                    updateSettings({ isPasscodeEnabled: true });
+                    // Enabling passcode: Always require setting or confirming PIN in modal
+                    setCurrentPasscodeInput('');
+                    setPasscodeInput('');
+                    setActiveModal('passcode');
                   }}
                   trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
                   thumbColor="#FFFFFF"
@@ -1305,10 +1309,14 @@ export default function SettingsScreen() {
                       return;
                     }
                     playTaptic('selection');
+                    await deleteSecureItem('owner_pin_hash');
+                    await resetFailedAttempts();
+                    setHasExistingPin(false);
                     updateSettings({ isPasscodeEnabled: false });
                     setCurrentPasscodeInput('');
                     setPasscodeInput('');
                     setActiveModal(null);
+                    Alert.alert('Passcode Disabled', 'Owner passcode lock has been removed.');
                   }}
                 >
                   <Text style={{ color: '#DC2626', fontSize: 13.5, fontWeight: '600' }}>

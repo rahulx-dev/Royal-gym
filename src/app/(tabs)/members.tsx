@@ -64,8 +64,14 @@ export default function MembersScreen() {
 
   const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
   const allCount = activeMembers.length;
-  const pendingCount = useMemo(() => activeMembers.filter((m) => m.dueAmount > 0).length, [activeMembers]);
-  const paidCount = useMemo(() => activeMembers.filter((m) => m.dueAmount <= 0).length, [activeMembers]);
+  const pendingCount = useMemo(
+    () => activeMembers.filter((m) => m.status === 'PENDING' || m.status === 'PARTIAL').length,
+    [activeMembers]
+  );
+  const paidCount = useMemo(
+    () => activeMembers.filter((m) => m.status === 'PAID').length,
+    [activeMembers]
+  );
 
   const filteredMembers = useMemo(() => {
     return activeMembers.filter((m) => {
@@ -79,9 +85,9 @@ export default function MembersScreen() {
 
       if (!matchesSearch) return false;
 
-      // 2. Filter Type
-      if (filterType === 'PENDING') return m.dueAmount > 0;
-      if (filterType === 'PAID') return m.dueAmount <= 0;
+      // 2. Filter Type (uses computed status to honor absentMonthPolicy, advanceCredit, and due policies)
+      if (filterType === 'PENDING') return m.status === 'PENDING' || m.status === 'PARTIAL';
+      if (filterType === 'PAID') return m.status === 'PAID';
 
       return true;
     });

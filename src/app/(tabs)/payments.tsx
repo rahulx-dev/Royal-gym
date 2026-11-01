@@ -94,8 +94,23 @@ export default function PaymentsScreen() {
     if (isCurrentMonth) {
       return stats.settlementRatio.toFixed(1);
     }
-    return monthTotalCollected > 0 ? '100.0' : '0.0';
-  }, [isCurrentMonth, monthTotalCollected, stats.settlementRatio]);
+    if (monthTotalCollected <= 0) return '0.0';
+
+    const targetMonth = targetDate.getMonth();
+    const targetYear = targetDate.getFullYear();
+    const targetMonthIso = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`;
+
+    const monthRemaining = monthPayments.reduce((acc, p) => acc + (p.remainingBalance ?? 0), 0);
+    const expectedPlanFees = members
+      .filter((m) => !m.isArchived && !m.isAbsent && (!m.joinedDate || m.joinedDate.slice(0, 7) <= targetMonthIso))
+      .reduce((acc, m) => acc + (m.planFee || 0), 0);
+
+    const target = Math.max(monthTotalCollected + monthRemaining, expectedPlanFees);
+    if (target <= 0) return '100.0';
+
+    const ratio = Math.min(100, Math.max(0, (monthTotalCollected / target) * 100));
+    return ratio.toFixed(1);
+  }, [isCurrentMonth, monthTotalCollected, stats.settlementRatio, targetDate, monthPayments, members]);
 
   // Filtered payments by active tab
   const filteredPayments = useMemo(() => {
