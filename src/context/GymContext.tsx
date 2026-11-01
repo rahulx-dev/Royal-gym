@@ -37,6 +37,7 @@ import {
   pullCloudBackupFromFirestore,
 } from '../services/syncService';
 import { signOutNativeGoogle } from '../services/nativeGoogleAuth';
+import { syncDueNotifications } from '../services/notificationService';
 import {
   computeMemberDueStatus,
   parsePaymentDate,
@@ -581,6 +582,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
   }, [members, settings]);
+
+  // Automatically sync local push notifications for members fee dues
+  useEffect(() => {
+    if (!isHydrated) return;
+    syncDueNotifications(
+      computedMembers,
+      settings.notificationReminders,
+      settings.dailySummaryTime
+    ).catch(() => {});
+  }, [isHydrated, computedMembers, settings.notificationReminders, settings.dailySummaryTime]);
 
   // Derived Dynamic Financial & Member Stats
   const stats: FinancialStats = useMemo(() => {

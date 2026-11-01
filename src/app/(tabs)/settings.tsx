@@ -20,6 +20,9 @@ import {
   Banknote,
   Moon,
   MessageSquare,
+  Bell,
+  Clock,
+  Check,
   Cloud,
   Package,
   ChevronRight,
@@ -48,6 +51,7 @@ import {
   verifyOwnerPin,
 } from '../../utils/secureStorage';
 import { generateAndShareGymReportPdf } from '../../services/pdfService';
+import { requestNotificationPermission, cancelAllDueNotifications } from '../../services/notificationService';
 import { useRoyalAlert } from '../../context/AlertContext';
 import { formatDate, formatTime } from '../../utils/format';
 
@@ -75,6 +79,7 @@ export default function SettingsScreen() {
     | 'membership'
     | 'admission'
     | 'whatsApp'
+    | 'summaryTime'
     | 'passcode'
     | 'restore'
   >(null);
@@ -217,6 +222,31 @@ export default function SettingsScreen() {
     playTaptic('success');
     updateSettings({ whatsAppTemplate: whatsAppTemplateInput.trim() });
     setActiveModal(null);
+  };
+
+  const handleSelectSummaryTime = (timeStr: string) => {
+    playTaptic('success');
+    updateSettings({ dailySummaryTime: timeStr });
+    setActiveModal(null);
+  };
+
+  const handleToggleNotificationReminders = async (val: boolean) => {
+    playTaptic('light');
+    if (val) {
+      const granted = await requestNotificationPermission();
+      if (!granted) {
+        showAlert({
+          title: 'Permission Required',
+          message: 'Please enable notifications in your phone settings to receive daily fee due alerts.',
+          type: 'warning',
+        });
+        return;
+      }
+      updateSettings({ notificationReminders: true });
+    } else {
+      await cancelAllDueNotifications();
+      updateSettings({ notificationReminders: false });
+    }
   };
 
   const handleToggleAbsentPolicy = (val: boolean) => {
@@ -555,9 +585,9 @@ export default function SettingsScreen() {
           </View>
 
           {/* =====================================
-              SECTION 2: WHATSAPP REMINDERS
+              SECTION 2: NOTIFICATIONS & WHATSAPP
               ===================================== */}
-          <Text style={styles.sectionHeader}>WHATSAPP REMINDERS</Text>
+          <Text style={styles.sectionHeader}>NOTIFICATIONS &amp; WHATSAPP</Text>
           <View style={styles.groupedCard}>
             {/* WhatsApp Reminder */}
             <ScalePressable
@@ -578,6 +608,50 @@ export default function SettingsScreen() {
                   <Text style={[styles.cellSub, { color: '#16A34A' }]}>
                     Auto-draft template
                   </Text>
+                </View>
+                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+              </View>
+            </ScalePressable>
+
+            <View style={styles.rowDivider} />
+
+            {/* Fee Due Phone Alerts */}
+            <View style={styles.cellRow}>
+              <View style={[styles.iconBox, { backgroundColor: '#FF3B30' }]}>
+                <Bell size={18} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Fee Due Phone Alerts</Text>
+                  <Text style={styles.cellSub}>Daily phone notifications for dues</Text>
+                </View>
+                <Switch
+                  value={settings.notificationReminders}
+                  onValueChange={handleToggleNotificationReminders}
+                  trackColor={{ false: '#E2E8F0', true: '#007AFF' }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+            </View>
+
+            <View style={styles.rowDivider} />
+
+            {/* Daily Reminder Time */}
+            <ScalePressable
+              style={styles.cellRow}
+              onPress={() => {
+                playTaptic('selection');
+                setActiveModal('summaryTime');
+              }}
+              haptic="light"
+            >
+              <View style={[styles.iconBox, { backgroundColor: '#A0C4FF' }]}>
+                <Clock size={18} color="#0050D8" strokeWidth={2.2} />
+              </View>
+              <View style={styles.cellContent}>
+                <View>
+                  <Text style={styles.cellTitle}>Daily Reminder Time</Text>
+                  <Text style={styles.cellSub}>{settings.dailySummaryTime || '08:00 AM'}</Text>
                 </View>
                 <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
@@ -1079,6 +1153,45 @@ export default function SettingsScreen() {
               <ScalePressable style={styles.saveActionBtn} onPress={handleSaveWhatsAppTemplate} haptic="success">
                 <Text style={styles.saveActionText}>Save Template</Text>
               </ScalePressable>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ========================================================
+          MODAL 6: DAILY REMINDER TIME
+          ======================================================== */}
+      <Modal
+        visible={activeModal === 'summaryTime'}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setActiveModal(null)}
+      >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
+            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Daily Reminder Time</Text>
+                <TouchableOpacity onPress={() => setActiveModal(null)}>
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+
+              {['08:00 AM', '10:00 AM', '06:00 PM', '08:00 PM', '09:00 PM'].map((timeStr) => {
+                const isSelected = settings.dailySummaryTime === timeStr;
+                return (
+                  <TouchableOpacity
+                    key={timeStr}
+                    style={[styles.optionRow, isSelected && styles.optionRowSelected]}
+                    onPress={() => handleSelectSummaryTime(timeStr)}
+                  >
+                    <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                      {timeStr}
+                    </Text>
+                    {isSelected && <Check size={18} color="#007AFF" strokeWidth={2.5} />}
+                  </TouchableOpacity>
+                );
+              })}
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>

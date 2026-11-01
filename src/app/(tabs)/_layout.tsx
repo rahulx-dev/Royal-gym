@@ -9,12 +9,12 @@ import { useGym } from '../../context/GymContext';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const { stats } = useGym();
+  const { settings, stats } = useGym();
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 12);
   const barHeight = 56 + bottomPadding;
 
   const overdueBadge =
-    stats.pendingCount > 0 ? stats.pendingCount : undefined;
+    settings.notificationReminders && stats.pendingCount > 0 ? stats.pendingCount : undefined;
 
   return (
     <Tabs
