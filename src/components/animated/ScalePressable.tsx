@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/immutability */
 import React from 'react';
-import { Pressable, PressableProps, StyleProp, ViewStyle } from 'react-native';
+import { Pressable, PressableProps, StyleProp, ViewStyle, GestureResponderEvent } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -34,7 +34,7 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
     };
   });
 
-  const handlePressIn = (e: any) => {
+  const handlePressIn = (e: GestureResponderEvent) => {
     scale.value = withSpring(scaleTo, {
       damping: 24,
       stiffness: 280,
@@ -48,7 +48,7 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
     }
   };
 
-  const handlePressOut = (e: any) => {
+  const handlePressOut = (e: GestureResponderEvent) => {
     scale.value = withSpring(1, {
       damping: 24,
       stiffness: 280,

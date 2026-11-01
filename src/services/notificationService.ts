@@ -72,7 +72,9 @@ export const parseSummaryTime = (timeStr = '08:00 AM'): { hour: number; minute: 
   const ampm = (match[3] || '').toUpperCase();
   if (ampm === 'PM' && hour < 12) hour += 12;
   if (ampm === 'AM' && hour === 12) hour = 0;
-  return { hour, minute };
+  const clampedHour = Math.max(0, Math.min(23, isNaN(hour) ? 8 : hour));
+  const clampedMinute = Math.max(0, Math.min(59, isNaN(minute) ? 0 : minute));
+  return { hour: clampedHour, minute: clampedMinute };
 };
 
 /**

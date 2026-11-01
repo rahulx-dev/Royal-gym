@@ -10,8 +10,8 @@
 // ============================================================================
 
 // Obfuscated runtime reconstruction of secret key to prevent plaintext APK binary dumping via `strings`
-const _KEY_MASK = 0x5a;
-const _KEY_BYTES = [8, 21, 3, 27, 22, 5, 29, 3, 23, 5, 104, 106, 104, 111, 5, 22, 15, 25, 17, 3, 5, 23, 27, 9, 14, 31, 8, 5, 9, 31, 25, 8, 31, 14, 5, 17, 31, 3, 5, 121, 99, 99];
+const _KEY_MASK = 0x6e;
+const _KEY_BYTES = [60, 41, 49, 56, 93, 49, 40, 94, 93, 87, 43, 92, 42, 86, 40, 40, 87, 87, 89, 43, 44, 44, 90, 90, 90, 95, 43, 93, 91, 93, 90, 42, 88, 91, 88, 40, 47, 87, 45, 87, 40, 92, 45, 40, 89, 47, 49, 61, 55, 61, 37, 43, 55];
 
 export const ACTIVATION_SECRET = _KEY_BYTES.map((b) => String.fromCharCode(b ^ _KEY_MASK)).join('');
 

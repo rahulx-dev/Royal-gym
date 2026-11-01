@@ -2,9 +2,15 @@
   command = "npx expo export -p web"
   publish = "dist"
 
-# Web preview bypass for device activation is controlled by the env var
-# EXPO_PUBLIC_ENABLE_WEB_PREVIEW (default "true" keeps existing preview working;
-# set to "false" to restrict web access to activated devices).
+# Production web deployment restricts bypass; previews keep bypass active
+[context.production.environment]
+  EXPO_PUBLIC_ENABLE_WEB_PREVIEW = "false"
+
+[context.deploy-preview.environment]
+  EXPO_PUBLIC_ENABLE_WEB_PREVIEW = "true"
+
+[context.branch-deploy.environment]
+  EXPO_PUBLIC_ENABLE_WEB_PREVIEW = "true"
 
 [[redirects]]
   from = "/*"

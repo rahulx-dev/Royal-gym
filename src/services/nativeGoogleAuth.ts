@@ -77,7 +77,7 @@ export async function promptNativeGoogleSignIn(): Promise<NativeSignInResult> {
       success: false,
       cancelled: true,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (isErrorWithCode(error)) {
       switch (error.code) {
         case statusCodes.SIGN_IN_CANCELLED:
@@ -100,9 +100,10 @@ export async function promptNativeGoogleSignIn(): Promise<NativeSignInResult> {
       }
     }
 
+    const fallbackMessage = error instanceof Error ? error.message : 'Unexpected error during Google Sign-In.';
     return {
       success: false,
-      error: error?.message || 'Unexpected error during Google Sign-In.',
+      error: fallbackMessage,
     };
   }
 }

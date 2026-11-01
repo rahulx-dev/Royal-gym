@@ -1,0 +1,312 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: gyms/{tenantId}
+    // Document ID: tenantId (e.g., 'royal_gym')
+    // Fields:
+    //   - settings: map (optional) - gym configurations (fees, policy, templates, plans)
+    //   - connectedGoogleUser: map (optional) - Google auth account details (email, name, photoUrl)
+    //   - updatedAt: string (optional, max 60 chars) - ISO timestamp of last update
+    //   - syncedAt: string (optional, max 60 chars) - ISO timestamp of last cloud sync
+    //   - syncedByEmail: string (optional, max 120 chars) - email of user who synced
+    //   - tenantId: string (optional, max 100 chars) - tenant ID
+    //   - ownerId: string (optional, max 100 chars) - owner UID
+    //   - ownerName: string (optional, max 120 chars) - gym owner name
+    //   - gymName: string (optional, max 120 chars) - name of the gym
+    //
+    // Collection: gyms/{tenantId}/members/{memberId}
+    // Document ID: memberId (e.g., 'mem_1720000000000')
+    // Fields:
+    //   - id: string (required, immutable, must match memberId)
+    //   - fullName: string (required, 1-120 chars)
+    //   - phone: string (required, 3-30 chars)
+    //   - initials: string (optional, max 15 chars)
+    //   - status: string (required, 'PENDING' | 'PAID' | 'PARTIAL')
+    //   - dueAmount: number (required, >= 0)
+    //   - dueStatusText: string (optional, max 100 chars)
+    //   - plan: string (required, 1-120 chars)
+    //   - planFee: number (required, >= 0)
+    //   - totalPaid: number (required, >= 0)
+    //   - joinedDate: string (required, 1-50 chars)
+    //   - admissionFee: number (required, >= 0)
+    //   - admissionStatus: string (required, 'Paid' | 'Waived' | 'Pending')
+    //   - photoUri: string (optional, max 1000 chars) - local cache path
+    //   - cloudPhotoUrl: string (optional, max 800000 chars) - Base64 inline JPEG data URI or URL
+    //   - discount: number (optional, >= 0)
+    //   - advanceCredit: number (optional, >= 0)
+    //   - isArchived: bool (optional)
+    //   - isAbsent: bool (optional)
+    //   - absentFrom: string (optional, max 50 chars)
+    //   - absentUntil: string (optional, max 50 chars)
+    //   - pausedDueAmount: number (optional, >= 0)
+    //   - waivedPeriods: list (optional, max 100 items)
+    //   - billingStartDate: string (optional, max 50 chars)
+    //   - nextDueDate: string (optional, max 50 chars)
+    //   - planDurationMonths: number (optional, >= 0)
+    //   - lastBilledPeriod: string (optional, max 50 chars)
+    //   - updatedAt: string (optional, max 60 chars)
+    //   - syncedAt: string (optional, max 60 chars)
+    //   - syncedByEmail: string (optional, max 120 chars)
+    //   - history: list (optional, max 500 items)
+    //
+    // Collection: gyms/{tenantId}/payments/{paymentId}
+    // Document ID: paymentId (e.g., 'txn_1720000000000')
+    // Fields:
+    //   - id: string (required, immutable, must match paymentId)
+    //   - receiptNumber: string (required, immutable, 1-60 chars)
+    //   - memberId: string (required, immutable, 1-100 chars)
+    //   - memberName: string (required, 1-120 chars)
+    //   - memberPhone: string (optional, max 30 chars)
+    //   - memberInitials: string (optional, max 15 chars)
+    //   - amount: number (required, >= 0)
+    //   - totalFee: number (optional, >= 0)
+    //   - mode: string (required, max 30 chars, e.g. 'UPI' | 'CASH')
+    //   - subMode: string (optional, max 50 chars)
+    //   - planName: string (optional, max 120 chars)
+    //   - periodLabel: string (optional, max 120 chars)
+    //   - dateGroup: string (optional, 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'EARLIER')
+    //   - dateStr: string (required, 1-50 chars)
+    //   - time: string (optional, max 30 chars)
+    //   - status: string (required, 'Completed' | 'Pending' | 'Refunded')
+    //   - remainingBalance: number (optional, >= 0)
+    //   - createdAt: string (optional, max 60 chars)
+    //   - syncedAt: string (optional, max 60 chars)
+    //   - syncedByEmail: string (optional, max 120 chars)
+    //   - dateConfidence: string (optional, 'exact' | 'legacy' | 'unknown')
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(field, minVal, maxVal) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is number &&
+         request.resource.data[field] >= minVal &&
+         request.resource.data[field] <= maxVal);
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        request.resource.data[field] is bool;
+    }
+
+    function isValidOptionalList(field, maxSize) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is list &&
+         request.resource.data[field].size() <= maxSize);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidGymSettings(settings) {
+      return settings is map &&
+        settings.keys().hasOnly([
+          'gymName', 'location', 'gymAddress', 'ownerName', 'phone',
+          'monthlyFee', 'quarterlyFee', 'admissionFee', 'dueDatePolicy',
+          'absentMonthPolicy', 'notificationReminders', 'dailySummaryTime',
+          'whatsAppTemplate', 'lastSynced', 'isPasscodeEnabled', 'plans'
+        ]) &&
+        (!('gymName' in settings) || (settings.gymName is string && settings.gymName.size() <= 120)) &&
+        (!('location' in settings) || (settings.location is string && settings.location.size() <= 200)) &&
+        (!('gymAddress' in settings) || settings.gymAddress == null || (settings.gymAddress is string && settings.gymAddress.size() <= 300)) &&
+        (!('ownerName' in settings) || (settings.ownerName is string && settings.ownerName.size() <= 120)) &&
+        (!('phone' in settings) || (settings.phone is string && settings.phone.size() <= 30)) &&
+        (!('monthlyFee' in settings) || (settings.monthlyFee is number && settings.monthlyFee >= 0)) &&
+        (!('quarterlyFee' in settings) || settings.quarterlyFee == null || (settings.quarterlyFee is number && settings.quarterlyFee >= 0)) &&
+        (!('admissionFee' in settings) || (settings.admissionFee is number && settings.admissionFee >= 0)) &&
+        (!('dueDatePolicy' in settings) || (settings.dueDatePolicy is string && settings.dueDatePolicy.size() <= 100)) &&
+        (!('absentMonthPolicy' in settings) || settings.absentMonthPolicy is bool) &&
+        (!('notificationReminders' in settings) || settings.notificationReminders is bool) &&
+        (!('dailySummaryTime' in settings) || (settings.dailySummaryTime is string && settings.dailySummaryTime.size() <= 20)) &&
+        (!('whatsAppTemplate' in settings) || (settings.whatsAppTemplate is string && settings.whatsAppTemplate.size() <= 2000)) &&
+        (!('lastSynced' in settings) || settings.lastSynced == null || (settings.lastSynced is string && settings.lastSynced.size() <= 60)) &&
+        (!('isPasscodeEnabled' in settings) || settings.isPasscodeEnabled is bool) &&
+        (!('plans' in settings) || (settings.plans is list && settings.plans.size() <= 50));
+    }
+
+    function isValidGoogleUser(u) {
+      return u is map &&
+        u.keys().hasOnly(['email', 'name', 'photoUrl']) &&
+        (!('email' in u) || (u.email is string && u.email.size() <= 120)) &&
+        (!('name' in u) || (u.name is string && u.name.size() <= 120)) &&
+        (!('photoUrl' in u) || u.photoUrl == null || (u.photoUrl is string && u.photoUrl.size() <= 1000));
+    }
+
+    function isValidGym(data) {
+      return data.keys().hasOnly([
+        'settings', 'connectedGoogleUser', 'updatedAt', 'syncedAt',
+        'syncedByEmail', 'tenantId', 'ownerId', 'ownerName', 'gymName'
+      ]) &&
+      (!('settings' in data) || data.settings == null || isValidGymSettings(data.settings)) &&
+      (!('connectedGoogleUser' in data) || data.connectedGoogleUser == null || isValidGoogleUser(data.connectedGoogleUser)) &&
+      isValidOptionalString('updatedAt', 1, 60) &&
+      isValidOptionalString('syncedAt', 1, 60) &&
+      isValidOptionalString('syncedByEmail', 3, 120) &&
+      isValidOptionalString('tenantId', 1, 100) &&
+      isValidOptionalString('ownerId', 1, 100) &&
+      isValidOptionalString('ownerName', 1, 120) &&
+      isValidOptionalString('gymName', 1, 120);
+    }
+
+    function isValidMember(data, memberId) {
+      return hasOnlyAllowedFields([
+        'id', 'fullName', 'phone', 'initials', 'status',
+        'dueAmount', 'dueStatusText', 'plan', 'planFee', 'totalPaid',
+        'joinedDate', 'admissionFee', 'admissionStatus', 'photoUri',
+        'cloudPhotoUrl', 'discount', 'advanceCredit', 'isArchived',
+        'isAbsent', 'absentFrom', 'absentUntil', 'pausedDueAmount',
+        'waivedPeriods', 'billingStartDate', 'nextDueDate',
+        'planDurationMonths', 'lastBilledPeriod', 'updatedAt',
+        'syncedAt', 'syncedByEmail', 'history'
+      ]) &&
+      hasRequiredFields([
+        'id', 'fullName', 'phone', 'status', 'dueAmount',
+        'plan', 'planFee', 'totalPaid', 'joinedDate',
+        'admissionFee', 'admissionStatus'
+      ]) &&
+      data.id == memberId &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 100 &&
+      data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+      data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 30 &&
+      data.status in ['PENDING', 'PAID', 'PARTIAL'] &&
+      data.dueAmount is number && data.dueAmount >= 0 &&
+      data.plan is string && data.plan.size() >= 1 && data.plan.size() <= 120 &&
+      data.planFee is number && data.planFee >= 0 &&
+      data.totalPaid is number && data.totalPaid >= 0 &&
+      data.joinedDate is string && data.joinedDate.size() >= 1 && data.joinedDate.size() <= 50 &&
+      data.admissionFee is number && data.admissionFee >= 0 &&
+      data.admissionStatus in ['Paid', 'Waived', 'Pending'] &&
+      isValidOptionalString('initials', 1, 15) &&
+      isValidOptionalString('dueStatusText', 1, 100) &&
+      isValidOptionalString('photoUri', 1, 1000) &&
+      isValidOptionalString('cloudPhotoUrl', 1, 800000) &&
+      isValidOptionalNumber('discount', 0, 1000000) &&
+      isValidOptionalNumber('advanceCredit', 0, 1000000) &&
+      isValidOptionalBool('isArchived') &&
+      isValidOptionalBool('isAbsent') &&
+      isValidOptionalString('absentFrom', 1, 50) &&
+      isValidOptionalString('absentUntil', 1, 50) &&
+      isValidOptionalNumber('pausedDueAmount', 0, 1000000) &&
+      isValidOptionalList('waivedPeriods', 100) &&
+      isValidOptionalString('billingStartDate', 1, 50) &&
+      isValidOptionalString('nextDueDate', 1, 50) &&
+      isValidOptionalNumber('planDurationMonths', 0, 120) &&
+      isValidOptionalString('lastBilledPeriod', 1, 50) &&
+      isValidOptionalString('updatedAt', 1, 60) &&
+      isValidOptionalString('syncedAt', 1, 60) &&
+      isValidOptionalString('syncedByEmail', 3, 120) &&
+      isValidOptionalList('history', 500);
+    }
+
+    function isValidPayment(data, paymentId) {
+      return hasOnlyAllowedFields([
+        'id', 'receiptNumber', 'memberId', 'memberName',
+        'memberPhone', 'memberInitials', 'amount', 'totalFee',
+        'mode', 'subMode', 'planName', 'periodLabel',
+        'dateGroup', 'dateStr', 'time', 'status',
+        'remainingBalance', 'createdAt', 'syncedAt',
+        'syncedByEmail', 'dateConfidence'
+      ]) &&
+      hasRequiredFields([
+        'id', 'receiptNumber', 'memberId', 'memberName',
+        'amount', 'mode', 'dateStr', 'status'
+      ]) &&
+      data.id == paymentId &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 100 &&
+      data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 60 &&
+      data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 100 &&
+      data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+      data.amount is number && data.amount >= 0 &&
+      data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 30 &&
+      data.dateStr is string && data.dateStr.size() >= 1 && data.dateStr.size() <= 50 &&
+      data.status in ['Completed', 'Pending', 'Refunded'] &&
+      isValidOptionalString('memberPhone', 1, 30) &&
+      isValidOptionalString('memberInitials', 1, 15) &&
+      isValidOptionalNumber('totalFee', 0, 10000000) &&
+      isValidOptionalString('subMode', 1, 50) &&
+      isValidOptionalString('planName', 1, 120) &&
+      isValidOptionalString('periodLabel', 1, 120) &&
+      (!( 'dateGroup' in data) || data.dateGroup == null || data.dateGroup in ['TODAY', 'YESTERDAY', 'THIS_WEEK', 'EARLIER']) &&
+      isValidOptionalString('time', 1, 30) &&
+      isValidOptionalNumber('remainingBalance', 0, 10000000) &&
+      isValidOptionalString('createdAt', 1, 60) &&
+      isValidOptionalString('syncedAt', 1, 60) &&
+      isValidOptionalString('syncedByEmail', 3, 120) &&
+      (!( 'dateConfidence' in data) || data.dateConfidence == null || data.dateConfidence in ['exact', 'legacy', 'unknown']);
+    }
+
+    // ===============================================================
+    // Security Rules
+    // ===============================================================
+
+    // Root default deny: all documents across the database are inaccessible unless explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Gym Tenant Root Configuration & Metadata
+    match /gyms/{tenantId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidGym(request.resource.data);
+      allow update: if isAuthenticated() && isValidGym(request.resource.data);
+      allow delete: if false; // Safeguard gym root settings against accidental deletion
+
+      // Gym Members Subcollection
+      match /members/{memberId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() && isValidMember(request.resource.data, memberId);
+        allow update: if isAuthenticated() &&
+                         isValidMember(request.resource.data, memberId) &&
+                         areImmutableFieldsUnchanged(['id']);
+        allow delete: if isAuthenticated();
+      }
+
+      // Gym Payment Transactions Subcollection
+      match /payments/{paymentId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() && isValidPayment(request.resource.data, paymentId);
+        allow update: if isAuthenticated() &&
+                         isValidPayment(request.resource.data, paymentId) &&
+                         areImmutableFieldsUnchanged(['id', 'receiptNumber', 'memberId']);
+        allow delete: if isAuthenticated();
+      }
+    }
+  }
+}

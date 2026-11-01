@@ -47,15 +47,20 @@ export const hashPin = (pin: string): string => {
 
 export const setSecureItem = async (key: string, value: string): Promise<void> => {
   const fullKey = sanitizeSecureKey(key);
-  if (Platform.OS !== 'web') {
-    const secureAvailable = await isSecureStoreAvailable();
-    if (secureAvailable) {
-      await SecureStore.setItemAsync(fullKey, value);
-      return;
+  try {
+    if (Platform.OS !== 'web') {
+      const secureAvailable = await isSecureStoreAvailable();
+      if (secureAvailable) {
+        await SecureStore.setItemAsync(fullKey, value);
+        return;
+      }
     }
+    // Fallback for web or devices where hardware keystore is unavailable
+    await AsyncStorage.setItem(fullKey, value);
+  } catch (err) {
+    console.warn(`Failed to setSecureItem for key "${key}":`, err);
+    throw err;
   }
-  // Fallback for web or devices where hardware keystore is unavailable
-  await AsyncStorage.setItem(fullKey, value);
 };
 
 export const getSecureItem = async (key: string): Promise<string | null> => {
@@ -148,8 +153,8 @@ export const resetFailedAttempts = async (): Promise<void> => {
       deleteSecureItem(ATTEMPTS_KEY),
       deleteSecureItem(LOCKOUT_KEY),
     ]);
-  } catch {
-    // Ignore error
+  } catch (err) {
+    console.warn('Failed to reset failed PIN attempts in secure storage:', err);
   }
 };
 
@@ -203,7 +208,7 @@ export const resetActivationAttempts = async (): Promise<void> => {
       deleteSecureItem(ACTIVATION_ATTEMPTS_KEY),
       deleteSecureItem(ACTIVATION_LOCKOUT_KEY),
     ]);
-  } catch {
-    // Ignore error
+  } catch (err) {
+    console.warn('Failed to reset activation attempts in secure storage:', err);
   }
 };

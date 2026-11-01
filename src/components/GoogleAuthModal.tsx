@@ -124,9 +124,10 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
         playTaptic('warning');
         setErrorText(result.error);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       playTaptic('warning');
-      setErrorText(err?.message || 'Google Sign-In was interrupted.');
+      const message = err instanceof Error ? err.message : 'Google Sign-In was interrupted.';
+      setErrorText(message);
     } finally {
       setIsSubmitting(false);
     }

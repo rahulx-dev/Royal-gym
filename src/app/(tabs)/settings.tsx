@@ -135,7 +135,11 @@ export default function SettingsScreen() {
     setActiveModal('membership');
   };
 
-  const handleUpdatePlanField = (index: number, field: keyof GymPlanConfig, value: any) => {
+  const handleUpdatePlanField = <K extends keyof GymPlanConfig>(
+    index: number,
+    field: K,
+    value: GymPlanConfig[K]
+  ) => {
     setEditablePlans((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], [field]: value };
