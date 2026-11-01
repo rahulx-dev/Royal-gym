@@ -22,10 +22,10 @@ export const FirstRunSetupModal: React.FC = () => {
   const { settings, updateSettings, isHydrated, members } = useGym();
   const [visible, setVisible] = useState(false);
 
-  const [gymName, setGymName] = useState(settings.gymName || 'Royal Gym');
-  const [phone, setPhone] = useState(settings.phone || '9826012345');
-  const [address, setAddress] = useState(settings.gymAddress || settings.location || 'Chandankiyari, Bokaro');
-  const [monthlyFee, setMonthlyFee] = useState(String(settings.monthlyFee || 500));
+  const [gymName, setGymName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [monthlyFee, setMonthlyFee] = useState('');
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -35,6 +35,10 @@ export const FirstRunSetupModal: React.FC = () => {
         const done = await AsyncStorage.getItem(STORAGE_KEY_SETUP_ONBOARDING_DONE);
         // Show only on first run if not previously done and member directory is fresh
         if (!done && members.length === 0 && isMounted) {
+          setGymName(settings.gymName || 'Royal Gym');
+          setPhone(settings.phone || '9826012345');
+          setAddress(settings.gymAddress || settings.location || 'Chandankiyari, Bokaro');
+          setMonthlyFee(String(settings.monthlyFee || 500));
           setVisible(true);
         }
       } catch {
@@ -44,11 +48,21 @@ export const FirstRunSetupModal: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [isHydrated, members.length]);
+  }, [
+    isHydrated,
+    members.length,
+    settings.gymName,
+    settings.phone,
+    settings.gymAddress,
+    settings.location,
+    settings.monthlyFee,
+  ]);
 
   const handleSave = async () => {
     playTaptic('success');
-    const parsedFee = parseInt(monthlyFee.replace(/[^0-9]/g, ''), 10) || 500;
+    const rawDigits = monthlyFee.replace(/[^0-9]/g, '');
+    const rawNum = rawDigits ? parseInt(rawDigits, 10) : 500;
+    const parsedFee = rawNum > 0 ? rawNum : 500;
     const trimmedName = gymName.trim() || 'Royal Gym';
     const trimmedPhone = phone.trim() || '9826012345';
     const trimmedAddress = address.trim() || 'Chandankiyari, Bokaro';
@@ -168,6 +182,11 @@ export const FirstRunSetupModal: React.FC = () => {
                   placeholderTextColor={Colors.text.tertiary}
                 />
               </View>
+              <Text style={styles.helperText}>
+                {monthlyFee.trim() === ''
+                  ? 'Default ₹500/month fee applies if left blank'
+                  : 'Used as standard rate for 1-month membership'}
+              </Text>
             </View>
 
             {/* Actions */}
@@ -288,6 +307,12 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
+  },
+  helperText: {
+    fontSize: 11.5,
+    color: Colors.text.muted,
+    marginTop: 5,
+    paddingLeft: 2,
   },
   skipBtn: {
     paddingVertical: 12,

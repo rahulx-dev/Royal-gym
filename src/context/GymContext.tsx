@@ -585,10 +585,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Automatically sync local push notifications for members fee dues
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || !settings.notificationReminders) return;
     syncDueNotifications(
       computedMembers,
-      settings.notificationReminders,
+      true,
       settings.dailySummaryTime
     ).catch(() => {});
   }, [isHydrated, computedMembers, settings.notificationReminders, settings.dailySummaryTime]);
