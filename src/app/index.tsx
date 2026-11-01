@@ -15,9 +15,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import {
-  Lock,
   Delete,
-  AlertTriangle,
   Copy,
   Check,
 } from 'lucide-react-native';
@@ -427,15 +425,13 @@ export default function RootIndex() {
   return (
     <SafeAreaView style={styles.passcodeSafeArea}>
       <View style={styles.passcodeContainer}>
-        {/* Top Lock Icon & Gym Header */}
+        {/* Top Logo & Gym Header */}
         <View style={styles.passcodeHeader}>
-          <View style={[styles.lockBadge, isLocked && { backgroundColor: '#FEE2E2' }]}>
-            {isLocked ? (
-              <AlertTriangle size={24} color="#DC2626" strokeWidth={2.2} />
-            ) : (
-              <Lock size={24} color="#C5A059" strokeWidth={2.2} />
-            )}
-          </View>
+          <Image
+            source={require('../../assets/images/royal-gym-logo.png')}
+            style={styles.logoImage}
+            resizeMode="contain"
+          />
           <Text style={styles.passcodeGymTitle}>{settings.gymName || 'Royal Gym'}</Text>
           <Text
             style={[
