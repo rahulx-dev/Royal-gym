@@ -638,8 +638,9 @@ export default function SettingsScreen() {
             /* CASE A: LOGGED IN WITH GOOGLE */
             <View style={styles.syncDashboardCard}>
               <View style={styles.connectedBadgeRow}>
+                <View style={styles.greenStatusDot} />
                 <Text style={styles.connectedBadgeText} numberOfLines={1}>
-                  🟢 Connected as {syncState.user.email}
+                  Connected: {syncState.user.email}
                 </Text>
               </View>
 
@@ -666,7 +667,7 @@ export default function SettingsScreen() {
                         ? `Last synced: ${formatDate(new Date(syncState.lastSyncedAt))} • ${formatTime(
                             new Date(syncState.lastSyncedAt)
                           )}`
-                        : 'Cloud Firestore Spark • Syncs automatically in background'}
+                        : 'Auto-syncs in background'}
                     </Text>
                   </View>
                 </View>
@@ -716,26 +717,27 @@ export default function SettingsScreen() {
               </View>
             </View>
           ) : (
-            /* CASE B: NOT LOGGED IN (100% OFFLINE MODE) */
+            /* CASE B: NOT LOGGED IN (OFFLINE MODE) */
             <View style={styles.offlineSyncCard}>
-              <Text style={styles.offlineSyncTitle}>
-                ⚪ Cloud Sync: Disconnected (Offline Mode)
-              </Text>
-              <Text style={styles.offlineSyncSub}>
-                All data saved locally on this phone. Connect Google account for cloud backup.
-              </Text>
-
-              <ScalePressable
-                style={styles.connectGoogleBtn}
-                onPress={() => {
-                  playTaptic('medium');
-                  setIsGoogleModalVisible(true);
-                }}
-                haptic="medium"
-              >
-                <Cloud size={16} color="#FFFFFF" strokeWidth={2.3} />
-                <Text style={styles.connectGoogleBtnText}>Connect Google Account</Text>
-              </ScalePressable>
+              <View style={styles.offlineSyncRow}>
+                <View style={styles.offlineIconBox}>
+                  <Cloud size={18} color="#2563EB" strokeWidth={2.2} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.offlineSyncTitle}>Google Cloud Backup</Text>
+                  <Text style={styles.offlineSyncSub}>Offline Mode</Text>
+                </View>
+                <ScalePressable
+                  style={styles.connectGooglePillBtn}
+                  onPress={() => {
+                    playTaptic('medium');
+                    setIsGoogleModalVisible(true);
+                  }}
+                  haptic="medium"
+                >
+                  <Text style={styles.connectGooglePillText}>Connect</Text>
+                </ScalePressable>
+              </View>
             </View>
           )}
 
@@ -848,10 +850,6 @@ export default function SettingsScreen() {
             <RotateCcw size={15} color="#DC2626" strokeWidth={2} />
             <Text style={styles.resetButtonText}>Reset to Sample Records</Text>
           </TouchableOpacity>
-
-          <Text style={styles.versionFootnote}>
-            Royal Gym iOS • v1.0.0 • 100% Offline-First
-          </Text>
         </View>
       </ScrollView>
 
@@ -1422,14 +1420,23 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   connectedBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     backgroundColor: '#ECFDF5',
     borderWidth: 1,
     borderColor: '#A7F3D0',
     borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     marginBottom: 12,
     alignSelf: 'flex-start',
+  },
+  greenStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#10B981',
   },
   connectedBadgeText: {
     fontSize: 12.5,
@@ -1526,9 +1533,10 @@ const styles = StyleSheet.create({
   /* Offline Mode Card (Case B: Not Logged In) */
   offlineSyncCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    padding: 18,
-    marginBottom: 14,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: '#E5E7EB',
     shadowColor: '#000',
@@ -1537,31 +1545,41 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 2,
   },
-  offlineSyncTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 4,
-  },
-  offlineSyncSub: {
-    fontSize: 13,
-    color: '#64748B',
-    lineHeight: 18,
-    marginBottom: 14,
-  },
-  connectGoogleBtn: {
-    backgroundColor: '#111827',
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+  offlineSyncRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    gap: 12,
   },
-  connectGoogleBtnText: {
+  offlineIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: '#EFF6FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  offlineSyncTitle: {
+    fontSize: 15.5,
+    fontWeight: '600',
+    color: '#0F172A',
+    letterSpacing: -0.2,
+  },
+  offlineSyncSub: {
+    fontSize: 12.5,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  connectGooglePillBtn: {
+    backgroundColor: '#111827',
+    borderRadius: 18,
+    paddingVertical: 7,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  connectGooglePillText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
 
@@ -1645,13 +1663,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '600',
     color: '#DC2626',
-  },
-  versionFootnote: {
-    textAlign: 'center',
-    fontSize: 11.5,
-    fontWeight: '400',
-    color: '#94A3B8',
-    marginBottom: 16,
   },
 
   /* Modals */

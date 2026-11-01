@@ -770,7 +770,7 @@ export async function generateThermalReceiptPdfUri(receipt: PaymentReceipt): Pro
     <body>
       <div class="slip">
         <div class="center">
-          <div style="color: #C5A059; font-size: 22px; font-weight: 900;">🏋️</div>
+          <div style="color: #C5A059; font-size: 18px; font-weight: 900; letter-spacing: 3px;">ROYAL GYM</div>
           <div class="gym-name">${escapeHtml(receipt.gymName || 'ROYAL GYM')}</div>
           <div class="gym-addr">${escapeHtml(receipt.location || 'Main Road, Bokaro')}</div>
         </div>

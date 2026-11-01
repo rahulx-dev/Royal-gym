@@ -181,20 +181,20 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
 
         <Text style={styles.title}>Connect Gym Cloud</Text>
         <Text style={styles.subtitle}>
-          Sign in with Google to automatically backup members, photos, and payment receipts.
+          Backup your members, payments, and photos securely to Google Cloud.
         </Text>
       </View>
 
-      {/* 3 Value Props */}
+      {/* 3 Clean Value Props */}
       <View style={styles.valuePropsBox}>
         <View style={styles.valuePropRow}>
           <View style={[styles.valuePropIconWrap, { backgroundColor: '#EFF6FF' }]}>
             <Cloud size={18} color="#2563EB" strokeWidth={2.2} />
           </View>
           <View style={styles.valuePropTextWrap}>
-            <Text style={styles.valuePropTitle}>☁️ 100% Free Lifetime Backup</Text>
+            <Text style={styles.valuePropTitle}>Automatic Cloud Backup</Text>
             <Text style={styles.valuePropSub}>
-              Powered by Google Cloud Firestore Spark — zero monthly fees
+              Continuous sync for member records and payments
             </Text>
           </View>
         </View>
@@ -206,9 +206,9 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
             <Camera size={18} color="#C5A059" strokeWidth={2.2} />
           </View>
           <View style={styles.valuePropTextWrap}>
-            <Text style={styles.valuePropTitle}>📸 Member Photos Synced Inline</Text>
+            <Text style={styles.valuePropTitle}>Member Photos</Text>
             <Text style={styles.valuePropSub}>
-              Compressed 30 KB Base64 JPEG avatars stored directly in cloud docs
+              Safely preserved in your cloud database
             </Text>
           </View>
         </View>
@@ -220,9 +220,9 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
             <RefreshCw size={18} color="#10B981" strokeWidth={2.2} />
           </View>
           <View style={styles.valuePropTextWrap}>
-            <Text style={styles.valuePropTitle}>🔄 1-Tap Recovery on New Phones</Text>
+            <Text style={styles.valuePropTitle}>1-Tap Phone Recovery</Text>
             <Text style={styles.valuePropSub}>
-              Restore your entire member directory &amp; fee ledger anytime
+              Restore all data instantly on any new phone
             </Text>
           </View>
         </View>
