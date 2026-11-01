@@ -1,7 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
-import { Member, GymSettings, FinancialStats, PaymentReceipt } from '../types';
+import { Member, GymSettings, FinancialStats, PaymentReceipt, PaymentTransaction } from '../types';
 import { formatRupees, formatDate, formatTime } from '../utils/format';
 
 const escapeHtml = (str: string | number | undefined): string => {
@@ -12,6 +12,431 @@ const escapeHtml = (str: string | number | undefined): string => {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 };
+
+/**
+ * Universal safe PDF delivery:
+ * - On Mobile (Android/iOS): Generates an authentic .pdf file in storage and opens the
+ *   OS share / save-to-downloads dialog via expo-sharing.
+ * - On Web: Uses an isolated invisible iframe to trigger the native browser print/save-as-PDF dialog
+ *   specifically for the document, completely preventing any screenshot of the app/screen.
+ */
+async function deliverPdf(html: string, title: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') {
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      iframe.setAttribute('title', title);
+      document.body.appendChild(iframe);
+
+      const doc = iframe.contentWindow?.document;
+      if (doc) {
+        doc.open();
+        doc.write(html);
+        doc.close();
+        iframe.contentWindow?.focus();
+        setTimeout(() => {
+          iframe.contentWindow?.print();
+          setTimeout(() => {
+            if (iframe.parentNode) {
+              iframe.parentNode.removeChild(iframe);
+            }
+          }, 2000);
+        }, 400);
+      }
+    }
+    return;
+  }
+
+  const { uri } = await Print.printToFileAsync({
+    html,
+    base64: false,
+  });
+
+  const canShare = await Sharing.isAvailableAsync();
+  if (canShare) {
+    await Sharing.shareAsync(uri, {
+      mimeType: 'application/pdf',
+      dialogTitle: title,
+      UTI: 'com.adobe.pdf',
+    });
+  } else {
+    await Print.printAsync({ html });
+  }
+}
+
+export interface MonthlyStatementPdfParams {
+  settings: GymSettings;
+  monthString: string;
+  transactions: PaymentTransaction[];
+  totalCollected: number;
+  upiTotal: number;
+  upiCount: number;
+  cashTotal: number;
+  cashCount: number;
+  settlementRatio: string | number;
+  outstandingTotal?: number;
+}
+
+/**
+ * Generates and downloads/shares a complete, branded monthly payment statement PDF
+ * containing summary KPI cards, itemized transaction ledger, and authority sign-off.
+ */
+export async function generateAndShareMonthlyStatementPdf(
+  params: MonthlyStatementPdfParams
+): Promise<void> {
+  const {
+    settings,
+    monthString,
+    transactions,
+    totalCollected,
+    upiTotal,
+    upiCount,
+    cashTotal,
+    cashCount,
+    settlementRatio,
+  } = params;
+
+  const now = new Date();
+  const timestampStr = `${formatDate(now)} ${now.getFullYear()} • ${formatTime(now)}`;
+  const gymAddress = settings.gymAddress || settings.location || 'Main Road, Bokaro';
+
+  let totalBalanceDue = 0;
+
+  const rowsHtml = transactions
+    .map((t, idx) => {
+      const balance = t.remainingBalance ?? 0;
+      totalBalanceDue += balance;
+
+      const isUpi = t.mode === 'UPI';
+      const modeBg = isUpi ? '#EFF6FF' : '#F0FDF4';
+      const modeColor = isUpi ? '#1D4ED8' : '#15803D';
+      const modeBorder = isUpi ? '#BFDBFE' : '#BBF7D0';
+
+      const balanceHtml =
+        balance > 0
+          ? `<span style="color: #DC2626; font-weight: 700;">${escapeHtml(formatRupees(balance))}</span>`
+          : `<span style="color: #15803D; font-weight: 600;">₹0</span>`;
+
+      return `
+        <tr>
+          <td style="text-align: center; color: #6B7280; font-weight: 600;">${idx + 1}</td>
+          <td style="font-family: monospace; font-weight: 700; color: #111827;">${escapeHtml(t.receiptNumber || '—')}</td>
+          <td style="color: #4B5563; font-size: 11px;">${escapeHtml(t.dateStr)}${t.time ? ` <span style="color: #9CA3AF;">•</span> ${escapeHtml(t.time)}` : ''}</td>
+          <td style="font-weight: 700; color: #111827;">${escapeHtml(t.memberName)}</td>
+          <td style="color: #4B5563; font-family: monospace;">${escapeHtml(t.memberPhone ? `+91 ${t.memberPhone}` : '—')}</td>
+          <td style="color: #374151;">${escapeHtml(t.planName || t.periodLabel || 'Plan Fee')}</td>
+          <td style="text-align: center;">
+            <span style="display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 800; background: ${modeBg}; color: ${modeColor}; border: 1px solid ${modeBorder};">
+              ${escapeHtml(t.mode)}
+            </span>
+          </td>
+          <td style="text-align: right; font-weight: 800; color: #111827;">
+            ${escapeHtml(formatRupees(t.amount))}
+          </td>
+          <td style="text-align: right;">
+            ${balanceHtml}
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const emptyRowHtml = `
+    <tr>
+      <td colspan="9" style="text-align: center; padding: 32px 16px; color: #6B7280; font-size: 13px;">
+        No payment transactions recorded for ${escapeHtml(monthString)}.
+      </td>
+    </tr>
+  `;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>${escapeHtml(settings.gymName || 'Royal Gym')} — Statement ${escapeHtml(monthString)}</title>
+      <style>
+        @page {
+          size: A4 portrait;
+          margin: 14mm 12mm;
+        }
+        * {
+          box-sizing: border-box;
+          margin: 0;
+          padding: 0;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        body {
+          color: #111827;
+          background: #FFFFFF;
+          font-size: 12px;
+          line-height: 1.4;
+        }
+        .header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding-bottom: 16px;
+          border-bottom: 2px solid #C5A059;
+          margin-bottom: 18px;
+        }
+        .brand-row {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+        .logo-circle {
+          width: 46px;
+          height: 46px;
+          border-radius: 12px;
+          background: #111827;
+          border: 1.5px solid #C5A059;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #C5A059;
+          font-size: 20px;
+          font-weight: 800;
+        }
+        .gym-title {
+          font-size: 22px;
+          font-weight: 800;
+          letter-spacing: 0.5px;
+          color: #111827;
+          text-transform: uppercase;
+        }
+        .gym-sub {
+          font-size: 11.5px;
+          color: #4B5563;
+          margin-top: 3px;
+        }
+        .meta-right {
+          text-align: right;
+        }
+        .report-badge {
+          display: inline-block;
+          background: #FFFBEB;
+          border: 1px solid #C5A059;
+          color: #92400E;
+          padding: 3px 9px;
+          border-radius: 5px;
+          font-size: 10px;
+          font-weight: 700;
+          letter-spacing: 0.8px;
+          text-transform: uppercase;
+          margin-bottom: 4px;
+        }
+        .month-title {
+          font-size: 16px;
+          font-weight: 800;
+          color: #111827;
+          letter-spacing: -0.2px;
+        }
+        .timestamp {
+          font-size: 10.5px;
+          color: #6B7280;
+          margin-top: 2px;
+        }
+        .summary-grid {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 10px;
+          margin-bottom: 20px;
+        }
+        .summary-card {
+          background: #F9FAFB;
+          border: 1px solid #E5E7EB;
+          border-radius: 10px;
+          padding: 10px 12px;
+        }
+        .summary-label {
+          font-size: 9.5px;
+          font-weight: 700;
+          letter-spacing: 0.6px;
+          color: #6B7280;
+          text-transform: uppercase;
+          margin-bottom: 4px;
+        }
+        .summary-value {
+          font-size: 17px;
+          font-weight: 800;
+          color: #111827;
+        }
+        .summary-sub {
+          font-size: 10px;
+          color: #6B7280;
+          margin-top: 2px;
+        }
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          border: 1px solid #E5E7EB;
+          border-radius: 8px;
+          overflow: hidden;
+          margin-bottom: 18px;
+        }
+        th {
+          background: #111827;
+          color: #FFFFFF;
+          font-size: 10.5px;
+          font-weight: 700;
+          letter-spacing: 0.5px;
+          text-transform: uppercase;
+          padding: 9px 8px;
+          text-align: left;
+        }
+        td {
+          padding: 8px 8px;
+          border-bottom: 1px solid #E5E7EB;
+          font-size: 11px;
+        }
+        tr:nth-child(even) td {
+          background: #F9FAFB;
+        }
+        .verification-row {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          padding: 14px 4px 6px;
+          margin-top: 8px;
+        }
+        .disclaimer {
+          font-size: 10px;
+          color: #6B7280;
+          line-height: 1.5;
+        }
+        .signature-box {
+          text-align: center;
+          width: 220px;
+        }
+        .signature-line {
+          border-bottom: 1px solid #111827;
+          margin-bottom: 6px;
+          height: 32px;
+        }
+        .signature-label {
+          font-size: 10.5px;
+          font-weight: 700;
+          color: #374151;
+        }
+        .footer {
+          margin-top: 14px;
+          padding-top: 8px;
+          border-top: 1px solid #E5E7EB;
+          display: flex;
+          justify-content: space-between;
+          font-size: 10px;
+          color: #6B7280;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="header">
+        <div class="brand-row">
+          <div class="logo-circle">RG</div>
+          <div>
+            <div class="gym-title">${escapeHtml(settings.gymName || 'ROYAL GYM')}</div>
+            <div class="gym-sub">${escapeHtml(gymAddress)} • Tel: +91 ${escapeHtml(settings.phone || '9826012345')}</div>
+          </div>
+        </div>
+        <div class="meta-right">
+          <div class="report-badge">Monthly Statement</div>
+          <div class="month-title">${escapeHtml(monthString)}</div>
+          <div class="timestamp">Generated: ${escapeHtml(timestampStr)}</div>
+        </div>
+      </div>
+
+      <div class="summary-grid">
+        <div class="summary-card">
+          <div class="summary-label">Total Collected</div>
+          <div class="summary-value" style="color: #B38A38;">${escapeHtml(formatRupees(totalCollected))}</div>
+          <div class="summary-sub">${transactions.length} Total Txns</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-label">UPI Digital</div>
+          <div class="summary-value" style="color: #0066FF;">${escapeHtml(formatRupees(upiTotal))}</div>
+          <div class="summary-sub">${upiCount} UPI Transfers</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-label">Cash Desk</div>
+          <div class="summary-value" style="color: #16A34A;">${escapeHtml(formatRupees(cashTotal))}</div>
+          <div class="summary-sub">${cashCount} Cash Payments</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-label">Settlement Rate</div>
+          <div class="summary-value" style="color: #111827;">${escapeHtml(String(settlementRatio))}%</div>
+          <div class="summary-sub">Fee Recovery</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 32px; text-align: center;">#</th>
+            <th style="width: 105px;">Receipt #</th>
+            <th style="width: 110px;">Date &amp; Time</th>
+            <th>Member Name</th>
+            <th style="width: 95px;">Phone</th>
+            <th>Plan</th>
+            <th style="width: 60px; text-align: center;">Mode</th>
+            <th style="width: 85px; text-align: right;">Amount</th>
+            <th style="width: 85px; text-align: right;">Balance</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml || emptyRowHtml}
+        </tbody>
+        ${
+          transactions.length > 0
+            ? `
+        <tfoot>
+          <tr style="background: #F3F4F6; font-weight: 800;">
+            <td colspan="7" style="text-align: right; padding: 10px 8px; font-size: 11.5px; color: #111827;">
+              TOTALS (${transactions.length} Transactions):
+            </td>
+            <td style="text-align: right; padding: 10px 8px; font-size: 12.5px; color: #111827; font-weight: 900;">
+              ${escapeHtml(formatRupees(totalCollected))}
+            </td>
+            <td style="text-align: right; padding: 10px 8px; font-size: 11.5px; color: ${totalBalanceDue > 0 ? '#DC2626' : '#15803D'}; font-weight: 800;">
+              ${escapeHtml(formatRupees(totalBalanceDue))}
+            </td>
+          </tr>
+        </tfoot>
+        `
+            : ''
+        }
+      </table>
+
+      <div class="verification-row">
+        <div class="disclaimer">
+          This is an official system-generated monthly account statement for <strong>${escapeHtml(monthString)}</strong>.<br/>
+          All transactions are secured by Royal Gym offline-first verified cryptographic ledger.
+        </div>
+        <div class="signature-box">
+          <div class="signature-line"></div>
+          <div class="signature-label">Authorized Gym Manager / Owner</div>
+        </div>
+      </div>
+
+      <div class="footer">
+        <span>${escapeHtml(settings.gymName || 'Royal Gym')} — Monthly Statement (${escapeHtml(monthString)})</span>
+        <span>Page 1 of 1 • Total Records: ${transactions.length}</span>
+      </div>
+    </body>
+    </html>
+  `;
+
+  await deliverPdf(
+    html,
+    `${settings.gymName || 'Royal Gym'} — Statement ${monthString} (PDF)`
+  );
+}
 
 /**
  * Generates and shares/downloads a branded, high-definition A4 PDF report of the entire gym
@@ -279,26 +704,10 @@ export async function generateAndShareGymReportPdf(params: {
     </html>
   `;
 
-  if (Platform.OS === 'web') {
-    await Print.printAsync({ html });
-    return;
-  }
-
-  const { uri } = await Print.printToFileAsync({
+  await deliverPdf(
     html,
-    base64: false,
-  });
-
-  const canShare = await Sharing.isAvailableAsync();
-  if (canShare) {
-    await Sharing.shareAsync(uri, {
-      mimeType: 'application/pdf',
-      dialogTitle: `${settings.gymName || 'Royal Gym'} — Full Gym Report (PDF)`,
-      UTI: 'com.adobe.pdf',
-    });
-  } else {
-    await Print.printAsync({ html });
-  }
+    `${settings.gymName || 'Royal Gym'} — Full Gym Report (PDF)`
+  );
 }
 
 /**

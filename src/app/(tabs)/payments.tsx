@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -19,8 +20,11 @@ import {
   QrCode,
   CircleDot,
   Receipt,
+  FileDown,
 } from 'lucide-react-native';
 import { useGym, parsePaymentDate } from '../../context/GymContext';
+import { useRoyalAlert } from '../../context/AlertContext';
+import { generateAndShareMonthlyStatementPdf } from '../../services/pdfService';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
@@ -32,10 +36,12 @@ type FilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
 
 export default function PaymentsScreen() {
   const { payments, members, settings, stats, recordCustomPayment } = useGym();
+  const { showAlert } = useRoyalAlert();
 
   const [activeFilter, setActiveFilter] = useState<FilterTab>('ALL');
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [selectedTxn, setSelectedTxn] = useState<PaymentTransaction | null>(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   // Month navigation state
   const [selectedMonthOffset, setSelectedMonthOffset] = useState(0);
@@ -197,6 +203,34 @@ export default function PaymentsScreen() {
     );
   };
 
+  const handleDownloadStatement = async () => {
+    playTaptic('medium');
+    setIsGeneratingPdf(true);
+    try {
+      await generateAndShareMonthlyStatementPdf({
+        settings,
+        monthString: displayMonthString,
+        transactions: monthPayments,
+        totalCollected: monthTotalCollected,
+        upiTotal,
+        upiCount,
+        cashTotal,
+        cashCount,
+        settlementRatio: monthSettlementRatio,
+      });
+      playTaptic('success');
+    } catch {
+      playTaptic('warning');
+      showAlert({
+        title: 'Statement Download Error',
+        message: 'Could not generate the monthly payment statement PDF. Please try again.',
+        type: 'warning',
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* ========================================================
@@ -263,6 +297,22 @@ export default function PaymentsScreen() {
             <ChevronRight size={16} color="#64748B" strokeWidth={2.4} />
           </TouchableOpacity>
         </View>
+
+        <ScalePressable
+          style={styles.downloadStatementBtn}
+          onPress={handleDownloadStatement}
+          disabled={isGeneratingPdf}
+          haptic="medium"
+        >
+          {isGeneratingPdf ? (
+            <ActivityIndicator size="small" color="#B38A38" />
+          ) : (
+            <>
+              <FileDown size={15} color="#B38A38" strokeWidth={2.4} />
+              <Text style={styles.downloadStatementText}>Download Statement</Text>
+            </>
+          )}
+        </ScalePressable>
       </View>
 
       <ScrollView
@@ -755,11 +805,16 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
 
-  /* 2. Month Selector Capsule */
+  /* 2. Month Selector Capsule & Statement Download */
   monthSelectorWrapper: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
     marginBottom: 16,
     marginTop: 2,
+    flexWrap: 'wrap',
   },
   monthCapsule: {
     flexDirection: 'row',
@@ -776,6 +831,28 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 1,
     gap: 10,
+  },
+  downloadStatementBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFDF5',
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 8.5,
+    borderWidth: 1,
+    borderColor: '#E8D5A7',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 5,
+    elevation: 1,
+    gap: 6,
+  },
+  downloadStatementText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#926A18',
+    letterSpacing: 0.2,
   },
   monthArrow: {
     padding: 4,

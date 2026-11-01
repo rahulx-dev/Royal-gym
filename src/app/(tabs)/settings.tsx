@@ -30,8 +30,6 @@ import {
   Plus,
   Trash2,
   Lock,
-  Download,
-  FileText,
   RefreshCw,
   LogOut,
   CloudDownload,
@@ -49,7 +47,6 @@ import {
   hashPin,
   verifyOwnerPin,
 } from '../../utils/secureStorage';
-import { generateAndShareGymReportPdf } from '../../services/pdfService';
 import { requestNotificationPermission, cancelAllDueNotifications } from '../../services/notificationService';
 import { useRoyalAlert } from '../../context/AlertContext';
 import { formatDate, formatTime } from '../../utils/format';
@@ -58,9 +55,7 @@ export default function SettingsScreen() {
   const {
     settings,
     updateSettings,
-    members,
     payments,
-    stats,
     syncState,
     loginWithGoogle,
     logoutGoogle,
@@ -92,7 +87,6 @@ export default function SettingsScreen() {
   const [currentPasscodeInput, setCurrentPasscodeInput] = useState('');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [hasExistingPin, setHasExistingPin] = useState(false);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [restoreJsonInput, setRestoreJsonInput] = useState('');
 
   // Plans & Admission form state
@@ -251,28 +245,6 @@ export default function SettingsScreen() {
   const handleToggleAbsentPolicy = (val: boolean) => {
     playTaptic('light');
     updateSettings({ absentMonthPolicy: val });
-  };
-
-  const handleDownloadPdfReport = async () => {
-    playTaptic('medium');
-    setIsGeneratingPdf(true);
-    try {
-      await generateAndShareGymReportPdf({
-        settings,
-        members,
-        stats,
-      });
-      playTaptic('success');
-    } catch {
-      playTaptic('warning');
-      showAlert({
-        title: 'PDF Report Error',
-        message: 'Could not generate the gym PDF report. Please try again.',
-        type: 'warning',
-      });
-    } finally {
-      setIsGeneratingPdf(false);
-    }
   };
 
   const handleFirebaseSyncNow = async () => {
@@ -768,33 +740,6 @@ export default function SettingsScreen() {
           )}
 
           <View style={styles.groupedCard}>
-            {/* Primary Button: Download Full Gym Report (PDF) */}
-            <ScalePressable
-              style={styles.cellRow}
-              onPress={handleDownloadPdfReport}
-              disabled={isGeneratingPdf}
-              haptic="medium"
-            >
-              <View style={[styles.iconBox, { backgroundColor: '#C5A059' }]}>
-                <FileText size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
-              <View style={styles.cellContent}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={styles.cellTitle}>Download Full Gym Report (PDF)</Text>
-                  <Text style={[styles.cellSub, { color: '#C5A059', fontWeight: '600' }]}>
-                    Branded A4 Directory, Collections &amp; Dues Report
-                  </Text>
-                </View>
-                {isGeneratingPdf ? (
-                  <ActivityIndicator size="small" color="#C5A059" />
-                ) : (
-                  <Download size={18} color="#C5A059" strokeWidth={2.4} />
-                )}
-              </View>
-            </ScalePressable>
-
-            <View style={styles.rowDivider} />
-
             {/* Export Ledger Report (CSV / Excel) */}
             <ScalePressable
               style={styles.cellRow}
