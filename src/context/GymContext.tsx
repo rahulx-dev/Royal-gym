@@ -889,6 +889,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const receiptNumber = reserveReceiptNumber();
     const now = new Date();
+    const txnDate = joiningDate ? parsedJoinDate : now;
+    const isDateToday = txnDate.toDateString() === now.toDateString();
 
     const initialHistoryItem: MemberHistoryItem = {
       id: `H-${Date.now()}`,
@@ -957,12 +959,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subMode: mode === 'UPI' ? 'UPI / Online' : 'Cash Desk',
         planName: plan,
         periodLabel,
-        dateGroup: 'TODAY',
+        dateGroup: isDateToday ? 'TODAY' : 'EARLIER',
         dateStr: finalJoinDate,
-        time: formatTime(now),
+        time: formatTime(txnDate),
         status: 'Completed',
         remainingBalance: dueAmount,
-        createdAt: now.toISOString(),
+        createdAt: txnDate.toISOString(),
         dateConfidence: 'exact',
       };
       createdTxnId = newTxn.id;
@@ -977,7 +979,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const receipt: PaymentReceipt = {
       receiptNumber,
       date: finalJoinDate,
-      time: formatTime(now),
+      time: formatTime(txnDate),
       memberName: name,
       phone,
       memberId: id,

@@ -175,6 +175,19 @@ export const styles = StyleSheet.create({
     color: '#8E8E93',
     letterSpacing: 0.4,
   },
+  customDatePill: {
+    backgroundColor: '#EBF5FF',
+    borderColor: '#B9DAFF',
+  },
+  customDatePillText: {
+    color: '#007AFF',
+  },
+  dateSubtext: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#8E8E93',
+    marginTop: 2,
+  },
   hairlineDivider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: '#E5E5EA',

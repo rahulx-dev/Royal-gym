@@ -230,6 +230,23 @@ describe('Money & Billing Logic — calculateNextDueDate', () => {
     const next = calculateNextDueDate('2026-02-28', 1, undefined, 31);
     expect(next).toBe('2026-03-31');
   });
+
+  it('correctly handles earlier/backdated joining dates from past years', () => {
+    const parsedPast = parseFlexibleDate('15 Aug 2024');
+    expect(parsedPast.getFullYear()).toBe(2024);
+    expect(parsedPast.getMonth()).toBe(7); // August is 0-indexed 7
+    expect(parsedPast.getDate()).toBe(15);
+
+    const nextDue = calculateNextDueDate('2024-08-15', 1);
+    expect(nextDue).toBe('2024-09-15');
+  });
+
+  it('correctly parses leap year backdated joining dates', () => {
+    const leapDate = parseFlexibleDate('29 Feb 2024');
+    expect(leapDate.getFullYear()).toBe(2024);
+    expect(leapDate.getMonth()).toBe(1);
+    expect(leapDate.getDate()).toBe(29);
+  });
 });
 
 describe('Money & Billing Logic — processRecurringBilling', () => {

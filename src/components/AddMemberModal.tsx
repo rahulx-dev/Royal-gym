@@ -43,6 +43,7 @@ import { ScalePressable } from './animated/ScalePressable';
 import { PaymentMode } from '../types';
 import { useGym, DEFAULT_PLANS } from '../context/GymContext';
 import { RoyalAlertDialog } from './RoyalActionSheet';
+import { DatePickerSheet } from './DatePickerSheet';
 import { styles } from './AddMemberModal.styles';
 
 interface AddMemberModalProps {
@@ -104,16 +105,25 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const currentPlanName = activePlan?.name ?? '1 Month Plan';
   const currentDurationMonths = activePlan?.durationMonths ?? 1;
 
-  // Modals for Custom Rate
+  // Modals for Custom Rate & Joining Date
   const [isCustomRateOpen, setIsCustomRateOpen] = useState(false);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+  const [selectedJoiningDate, setSelectedJoiningDate] = useState<Date>(new Date());
+  const [isCustomDate, setIsCustomDate] = useState(false);
+
+  const resetJoiningDate = () => {
+    setSelectedJoiningDate(new Date());
+    setIsCustomDate(false);
+  };
+
+  const handleModalClose = () => {
+    resetJoiningDate();
+    onClose();
+  };
+
   const joiningDateStr = useMemo(() => {
-    if (visible) {
-      const d = new Date();
-      return `${formatDate(d)} ${d.getFullYear()}`;
-    }
-    const d = new Date();
-    return `${formatDate(d)} ${d.getFullYear()}`;
-  }, [visible]);
+    return `${formatDate(selectedJoiningDate)} ${selectedJoiningDate.getFullYear()}`;
+  }, [selectedJoiningDate]);
 
   // Input strings for Custom Rate modal
   const [inputPlanFee, setInputPlanFee] = useState('500');
@@ -269,11 +279,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     setDiscountStr('');
     setIsPayLater(false);
     setSelectedPhotoUri(null);
+    setSelectedJoiningDate(new Date());
+    setIsCustomDate(false);
     onClose();
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={handleModalClose}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         {/* ========================================================
             1. TOP NAVIGATION BAR (< Members | Add Member | Avatar)
@@ -281,7 +293,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         <View style={styles.topNavBar}>
           <TouchableOpacity
             style={styles.backButton}
-            onPress={onClose}
+            onPress={handleModalClose}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <ChevronLeft size={22} color="#007AFF" strokeWidth={2.4} />
@@ -373,19 +385,33 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
             <View style={styles.hairlineDivider} />
 
-            {/* Row 3: Joining Date (Auto-selected Today) */}
-            <View style={styles.detailRow}>
+            {/* Row 3: Joining Date (Tap to select / customize) */}
+            <TouchableOpacity
+              style={styles.detailRow}
+              activeOpacity={0.7}
+              onPress={() => {
+                playTaptic('selection');
+                setIsDatePickerOpen(true);
+              }}
+            >
               <View style={styles.rowIconBox}>
-                <Calendar size={18} color="#636366" strokeWidth={2} />
+                <Calendar size={18} color={isCustomDate ? '#007AFF' : '#636366'} strokeWidth={2} />
               </View>
               <View style={styles.rowContent}>
                 <Text style={styles.microLabel}>JOINING DATE</Text>
                 <Text style={styles.dateDisplayText}>{joiningDateStr}</Text>
+                <Text style={styles.dateSubtext}>
+                  {isCustomDate
+                    ? 'Custom date selected • Tap to change'
+                    : 'Auto Today • Tap to choose earlier date'}
+                </Text>
               </View>
-              <View style={styles.autoPill}>
-                <Text style={styles.autoPillText}>Auto</Text>
+              <View style={[styles.autoPill, isCustomDate ? styles.customDatePill : undefined]}>
+                <Text style={[styles.autoPillText, isCustomDate ? styles.customDatePillText : undefined]}>
+                  {isCustomDate ? 'Custom' : 'Change'}
+                </Text>
               </View>
-            </View>
+            </TouchableOpacity>
           </View>
 
           {/* ========================================================
@@ -785,6 +811,24 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             </Pressable>
           </Pressable>
         )}
+        {/* Joining Date Picker Sheet */}
+        <DatePickerSheet
+          visible={isDatePickerOpen}
+          initialDate={selectedJoiningDate}
+          onClose={() => setIsDatePickerOpen(false)}
+          onSelectDate={(newDate) => {
+            setSelectedJoiningDate(newDate);
+            const today = new Date();
+            const isToday =
+              newDate.getDate() === today.getDate() &&
+              newDate.getMonth() === today.getMonth() &&
+              newDate.getFullYear() === today.getFullYear();
+            setIsCustomDate(!isToday);
+          }}
+          title="Select Joining Date"
+          subtitle="Set joining date for earlier or existing members"
+        />
+
         {/* Custom iOS Royal Alert Dialog */}
         <RoyalAlertDialog
           visible={alertDialog.visible}
