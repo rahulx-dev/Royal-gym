@@ -11,7 +11,7 @@ import {
   ScrollView,
   Image,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, Redirect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import {
@@ -29,6 +29,7 @@ import {
   isDeviceActivated,
   verifyActivationCode,
   markDeviceActivated,
+  isWebPreviewBypassEnabled,
 } from '../utils/activation';
 import {
   getSecureItem,
@@ -90,16 +91,18 @@ export default function RootIndex() {
    * Checks if Owner Passcode is enabled; otherwise routes directly to `/(tabs)`.
    */
   const routeToPasscodeOrMainApp = useCallback(async () => {
-    const existingPinHash = await getSecureItem('owner_pin_hash');
-    if (settings.isPasscodeEnabled === true && existingPinHash) {
-      const lockStatus = await checkLockoutStatus();
-      if (lockStatus.isLocked) {
-        setLockoutSeconds(lockStatus.remainingSeconds);
+    if (settings.isPasscodeEnabled === true) {
+      const existingPinHash = await getSecureItem('owner_pin_hash');
+      if (existingPinHash) {
+        const lockStatus = await checkLockoutStatus();
+        if (lockStatus.isLocked) {
+          setLockoutSeconds(lockStatus.remainingSeconds);
+        }
+        setScreenMode('passcode');
+        return;
       }
-      setScreenMode('passcode');
-    } else {
-      router.replace('/(tabs)');
     }
+    router.replace('/(tabs)');
   }, [settings.isPasscodeEnabled, router]);
 
   // Initialize and check Gate 1 (Device Activation) -> Gate 2 (Google Onboarding) -> Gate 3 (Passcode / Main Tabs)
@@ -110,6 +113,13 @@ export default function RootIndex() {
 
     (async () => {
       try {
+        // Fast-path for Web: immediately route to passcode (if set) or main app
+        // Only when the web-preview bypass is explicitly enabled.
+        if (Platform.OS === 'web' && isWebPreviewBypassEnabled()) {
+          await routeToPasscodeOrMainApp();
+          return;
+        }
+
         const code = await getDeviceCode();
         if (isMounted) setDeviceCode(code);
 
@@ -296,6 +306,11 @@ export default function RootIndex() {
       }
     }
   };
+
+  // Fast direct render for Web without loading delay:
+  if (isHydrated && Platform.OS === 'web' && !settings.isPasscodeEnabled) {
+    return <Redirect href="/(tabs)" />;
+  }
 
   // 1. Loading State
   if (screenMode === 'checking' || !isHydrated) {

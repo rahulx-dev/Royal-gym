@@ -10,15 +10,17 @@ import { toLocalISODate } from '../utils/format';
 
 export const NOTIFICATION_CHANNEL_ID = 'royal-gym-dues';
 
-// Configure how notifications appear when app is in foreground
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
-});
+// Configure how notifications appear when app is in foreground (Mobile only)
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    }),
+  });
+}
 
 /**
  * Creates high-priority notification channel for Android devices
@@ -93,7 +95,8 @@ export const syncDueNotifications = async (
   isEnabled = true,
   summaryTimeStr = '08:00 AM'
 ): Promise<void> => {
-  if (Platform.OS === 'web' || !isEnabled) {
+  if (Platform.OS === 'web') return;
+  if (!isEnabled) {
     await cancelAllDueNotifications();
     return;
   }

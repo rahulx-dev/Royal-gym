@@ -640,53 +640,57 @@ export default function PaymentsScreen() {
         </ScalePressable>
       </View>
 
-      {/* Record Payment Sheet */}
-      <RecordPaymentModal
-        visible={isRecordOpen}
-        onClose={() => setIsRecordOpen(false)}
-        members={members.filter((m) => !m.isArchived)}
-        onRecord={(id, amt, m, note) => {
-          const receipt = recordCustomPayment(id, amt, m, note);
-          if (receipt) {
-            setActiveReceiptSlip(receipt);
-          }
-        }}
-      />
+      {/* Record Payment Sheet: Lazy-mounted only when open */}
+      {isRecordOpen && (
+        <RecordPaymentModal
+          visible={isRecordOpen}
+          onClose={() => setIsRecordOpen(false)}
+          members={members.filter((m) => !m.isArchived)}
+          onRecord={(id, amt, m, note) => {
+            const receipt = recordCustomPayment(id, amt, m, note);
+            if (receipt) {
+              setActiveReceiptSlip(receipt);
+            }
+          }}
+        />
+      )}
 
-      {/* Thermal POS Fee Receipt Slip Modal */}
-      <ReceiptSlipModal
-        receipt={
-          activeReceiptSlip ||
-          (selectedTxn
-            ? {
-                receiptNumber: selectedTxn.receiptNumber,
-                date: selectedTxn.dateStr,
-                time: selectedTxn.time,
-                memberName: selectedTxn.memberName,
-                phone: selectedTxn.memberPhone,
-                memberId: selectedTxn.memberId,
-                amount: selectedTxn.amount,
-                totalFee:
-                  selectedTxn.totalFee ||
-                  selectedTxn.amount + (selectedTxn.remainingBalance || 0),
-                mode: selectedTxn.mode,
-                plan:
-                  selectedTxn.planName ||
-                  members.find((m) => m.id === selectedTxn.memberId)?.plan ||
-                  'Monthly Plan',
-                periodLabel: selectedTxn.periodLabel,
-                gymName: settings.gymName,
-                location: settings.gymAddress || settings.location || 'Main Road, Bokaro',
-                remainingDue: selectedTxn.remainingBalance || 0,
-              }
-            : null)
-        }
-        visible={Boolean(activeReceiptSlip || selectedTxn)}
-        onClose={() => {
-          setActiveReceiptSlip(null);
-          setSelectedTxn(null);
-        }}
-      />
+      {/* Thermal POS Fee Receipt Slip Modal: Lazy-mounted only when open */}
+      {Boolean(activeReceiptSlip || selectedTxn) && (
+        <ReceiptSlipModal
+          receipt={
+            activeReceiptSlip ||
+            (selectedTxn
+              ? {
+                  receiptNumber: selectedTxn.receiptNumber,
+                  date: selectedTxn.dateStr,
+                  time: selectedTxn.time,
+                  memberName: selectedTxn.memberName,
+                  phone: selectedTxn.memberPhone,
+                  memberId: selectedTxn.memberId,
+                  amount: selectedTxn.amount,
+                  totalFee:
+                    selectedTxn.totalFee ||
+                    selectedTxn.amount + (selectedTxn.remainingBalance || 0),
+                  mode: selectedTxn.mode,
+                  plan:
+                    selectedTxn.planName ||
+                    members.find((m) => m.id === selectedTxn.memberId)?.plan ||
+                    'Monthly Plan',
+                  periodLabel: selectedTxn.periodLabel,
+                  gymName: settings.gymName,
+                  location: settings.gymAddress || settings.location || 'Main Road, Bokaro',
+                  remainingDue: selectedTxn.remainingBalance || 0,
+                }
+              : null)
+          }
+          visible={Boolean(activeReceiptSlip || selectedTxn)}
+          onClose={() => {
+            setActiveReceiptSlip(null);
+            setSelectedTxn(null);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -8,22 +9,27 @@ import * as Sentry from '@sentry/react-native';
 import { GymProvider } from '../context/GymContext';
 import { AlertProvider } from '../context/AlertContext';
 
-// Sentry configuration for org: arise-r1, project: royal-gym
-Sentry.init({
-  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN || '',
-  debug: false,
-  tracesSampleRate: 1.0,
-  _experiments: {
-    profilesSampleRate: 1.0,
-  },
-});
+const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 
-SplashScreen.preventAutoHideAsync().catch(() => {});
+// Sentry configuration: only initialize if a valid DSN is provided to prevent idle profiling overhead
+if (sentryDsn && typeof sentryDsn === 'string' && sentryDsn.trim().length > 0) {
+  Sentry.init({
+    dsn: sentryDsn,
+    debug: false,
+    tracesSampleRate: 0.2,
+  });
+}
+
+if (Platform.OS !== 'web') {
+  SplashScreen.preventAutoHideAsync().catch(() => {});
+}
 
 function RootLayout() {
   useEffect(() => {
     // Hide splash once the app is loaded
-    SplashScreen.hideAsync().catch(() => {});
+    if (Platform.OS !== 'web') {
+      SplashScreen.hideAsync().catch(() => {});
+    }
   }, []);
 
   return (
@@ -44,4 +50,4 @@ function RootLayout() {
   );
 }
 
-export default Sentry.wrap(RootLayout);
+export default (sentryDsn ? Sentry.wrap(RootLayout) : RootLayout);

@@ -43,6 +43,7 @@ example
 /android
 
 .vercel/
+.netlify/
 audit_files/
 audit_files.zip
 

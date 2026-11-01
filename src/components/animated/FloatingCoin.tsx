@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -25,6 +25,8 @@ export const FloatingCoin: React.FC<FloatingCoinProps> = ({
   const rotate = useSharedValue(0);
 
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+
     const timeout = setTimeout(() => {
       translateY.value = withRepeat(
         withSequence(

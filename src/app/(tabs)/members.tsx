@@ -296,73 +296,83 @@ export default function MembersScreen() {
         />
       </View>
 
-      {/* Modals */}
-      <MemberDetailModal
-        member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
-        visible={isDetailOpen}
-        onClose={() => {
-          setIsDetailOpen(false);
-          setSelectedMember(null);
-        }}
-        onOpenRecord={(id) => {
-          setRecordMemberId(id);
-          setIsRecordOpen(true);
-        }}
-        onOpenReminder={(m) => {
-          setReminderMember(m);
-          setIsReminderOpen(true);
-        }}
-        onDeleteMember={(id, purgePayments) => {
-          deleteMember(id, purgePayments);
-        }}
-        onWaiveFee={(id) => {
-          waiveMemberFee(id);
-        }}
-        onToggleAbsent={(id) => {
-          toggleMemberAbsent(id);
-        }}
-      />
+      {/* Modals: Lazy-mounted only when open */}
+      {isDetailOpen && (
+        <MemberDetailModal
+          member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
+          visible={isDetailOpen}
+          onClose={() => {
+            setIsDetailOpen(false);
+            setSelectedMember(null);
+          }}
+          onOpenRecord={(id) => {
+            setRecordMemberId(id);
+            setIsRecordOpen(true);
+          }}
+          onOpenReminder={(m) => {
+            setReminderMember(m);
+            setIsReminderOpen(true);
+          }}
+          onDeleteMember={(id, purgePayments) => {
+            deleteMember(id, purgePayments);
+          }}
+          onWaiveFee={(id) => {
+            waiveMemberFee(id);
+          }}
+          onToggleAbsent={(id) => {
+            toggleMemberAbsent(id);
+          }}
+        />
+      )}
 
-      <RecordPaymentModal
-        visible={isRecordOpen}
-        onClose={() => setIsRecordOpen(false)}
-        members={activeMembers}
-        preSelectedMemberId={recordMemberId}
-        onRecord={(id, amt, m, note) => {
-          const receipt = recordCustomPayment(id, amt, m, note);
-          if (receipt) {
-            setActiveReceiptSlip(receipt);
-          }
-        }}
-      />
+      {isRecordOpen && (
+        <RecordPaymentModal
+          visible={isRecordOpen}
+          onClose={() => setIsRecordOpen(false)}
+          members={activeMembers}
+          preSelectedMemberId={recordMemberId}
+          onRecord={(id, amt, m, note) => {
+            const receipt = recordCustomPayment(id, amt, m, note);
+            if (receipt) {
+              setActiveReceiptSlip(receipt);
+            }
+          }}
+        />
+      )}
 
-      <AddMemberModal
-        visible={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
-        onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-          const { receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
-          if (receipt && initPaid > 0) {
-            setActiveReceiptSlip(receipt);
-          }
-        }}
-      />
+      {isAddOpen && (
+        <AddMemberModal
+          visible={isAddOpen}
+          onClose={() => setIsAddOpen(false)}
+          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
+            const { receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+            if (receipt && initPaid > 0) {
+              setActiveReceiptSlip(receipt);
+            }
+          }}
+        />
+      )}
 
-      <WhatsAppReminderModal
-        member={reminderMember}
-        visible={isReminderOpen}
-        onClose={() => {
-          setIsReminderOpen(false);
-          setReminderMember(null);
-        }}
-        gymName={settings.gymName}
-        template={settings.whatsAppTemplate}
-      />
+      {isReminderOpen && (
+        <WhatsAppReminderModal
+          member={reminderMember}
+          visible={isReminderOpen}
+          onClose={() => {
+            setIsReminderOpen(false);
+            setReminderMember(null);
+          }}
+          gymName={settings.gymName}
+          template={settings.whatsAppTemplate}
+        />
+      )}
 
-      <ReceiptSlipModal
-        receipt={activeReceiptSlip}
-        visible={Boolean(activeReceiptSlip)}
-        onClose={() => setActiveReceiptSlip(null)}
-      />
+      {Boolean(activeReceiptSlip) && (
+        <ReceiptSlipModal
+          receipt={activeReceiptSlip}
+          visible={Boolean(activeReceiptSlip)}
+          onClose={() => setActiveReceiptSlip(null)}
+        />
+      )}
     </SafeAreaView>
   );
 }

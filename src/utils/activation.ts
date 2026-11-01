@@ -8,6 +8,17 @@ import {
 } from '../constants/activation';
 import { getSecureItem, setSecureItem } from './secureStorage';
 
+/**
+ * Whether the Web deployment (Netlify preview) may bypass device activation.
+ * Controlled by EXPO_PUBLIC_ENABLE_WEB_PREVIEW. Defaults to enabled so the
+ * existing web preview keeps working; set to "false" to restrict web access
+ * to activated devices (note: SecureStore is unavailable on web, so the
+ * activation flow cannot persist there — use the native app for activation).
+ */
+export function isWebPreviewBypassEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_ENABLE_WEB_PREVIEW !== 'false';
+}
+
 // Pure JavaScript implementation of SHA-256 for zero-dependency, Hermes-compatible hashing
 export function sha256Bytes(ascii: string): number[] {
   function rightRotate(value: number, amount: number): number {
@@ -83,15 +94,21 @@ export function sha256Bytes(ascii: string): number[] {
   return bytes;
 }
 
+let cachedDeviceRawId: string | null = null;
+let cachedDeviceCode: string | null = null;
+
 /**
  * Retrieves the hardware Android ID or a persistent secure install UUID fallback.
  */
 export async function getDeviceRawId(): Promise<string> {
+  if (cachedDeviceRawId) return cachedDeviceRawId;
+
   if (Platform.OS === 'android') {
     try {
       const androidId = Application.getAndroidId();
       if (androidId && typeof androidId === 'string' && androidId.trim().length > 0) {
-        return androidId.trim().toLowerCase();
+        cachedDeviceRawId = androidId.trim().toLowerCase();
+        return cachedDeviceRawId;
       }
     } catch {
       // Fall through to secure storage UUID fallback
@@ -105,7 +122,8 @@ export async function getDeviceRawId(): Promise<string> {
     storedUuid = `device_${Date.now()}_${randomHex}`;
     await setSecureItem(SECURE_DEVICE_UUID_KEY, storedUuid);
   }
-  return storedUuid;
+  cachedDeviceRawId = storedUuid;
+  return cachedDeviceRawId;
 }
 
 /**
@@ -113,6 +131,7 @@ export async function getDeviceRawId(): Promise<string> {
  * Example: `K7M4-9QX2`
  */
 export async function getDeviceCode(): Promise<string> {
+  if (cachedDeviceCode) return cachedDeviceCode;
   const rawId = await getDeviceRawId();
   const bytes = sha256Bytes(`ROYAL_DEVICE:${rawId}`);
   let code = '';
@@ -120,7 +139,8 @@ export async function getDeviceCode(): Promise<string> {
     const idx = bytes[i] % ACTIVATION_CHARSET.length;
     code += ACTIVATION_CHARSET[idx];
   }
-  return `${code.slice(0, 4)}-${code.slice(4, 8)}`;
+  cachedDeviceCode = `${code.slice(0, 4)}-${code.slice(4, 8)}`;
+  return cachedDeviceCode;
 }
 
 /**
@@ -161,6 +181,9 @@ export function verifyActivationCode(
  * Checks whether this device has already been successfully activated.
  */
 export async function isDeviceActivated(): Promise<boolean> {
+  if (Platform.OS === 'web' && isWebPreviewBypassEnabled()) {
+    return true; // Web preview bypass (controlled by EXPO_PUBLIC_ENABLE_WEB_PREVIEW)
+  }
   try {
     const stored = await getSecureItem(SECURE_ACTIVATION_KEY);
     if (!stored) return false;

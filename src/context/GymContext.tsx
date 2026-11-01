@@ -405,16 +405,18 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
 
-        const initialEnvelope: DatabaseEnvelope = {
-          version: 3,
-          timestamp: new Date().toISOString(),
-          settings: rawSettings,
-          members: updatedMembers,
-          payments: finalPayments,
-          receiptSeq: receiptSeqRef.current,
-          memberSeq: safeMemberSeq,
-        };
-        await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(initialEnvelope));
+        if (!storedEnvelope) {
+          const initialEnvelope: DatabaseEnvelope = {
+            version: 3,
+            timestamp: new Date().toISOString(),
+            settings: rawSettings,
+            members: updatedMembers,
+            payments: finalPayments,
+            receiptSeq: receiptSeqRef.current,
+            memberSeq: safeMemberSeq,
+          };
+          await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(initialEnvelope));
+        }
       } catch (err) {
         console.warn('AsyncStorage load failed:', err);
       } finally {
@@ -428,9 +430,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Synchronize unified atomic envelope whenever state updates
+  // Synchronize unified atomic envelope whenever state updates (skip first mount to avoid redundant I/O)
+  const isFirstSyncRef = useRef(true);
   useEffect(() => {
     if (!isHydrated) return;
+    if (isFirstSyncRef.current) {
+      isFirstSyncRef.current = false;
+      return;
+    }
     const envelope: DatabaseEnvelope = {
       version: 3,
       timestamp: new Date().toISOString(),
@@ -1481,10 +1488,52 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 };
 
-export const useGym = () => {
+const FALLBACK_STATS: FinancialStats = {
+  totalCollected: 0,
+  thisMonthCollected: 0,
+  totalPending: 0,
+  settlementRatio: 100,
+  activeCount: 0,
+  paidCount: 0,
+  pendingCount: 0,
+  expiredCount: 0,
+  collectionGrowthPct: 0,
+  outstandingRatePct: 0,
+};
+
+const FALLBACK_GYM_CONTEXT: GymContextType = {
+  members: [],
+  payments: [],
+  settings: INITIAL_SETTINGS,
+  stats: FALLBACK_STATS,
+  syncState: { isAuthenticated: false, isSyncing: false, isOnline: false, pendingCount: 0, lastSyncedAt: undefined },
+  googleUser: null,
+  isGoogleOnboardingDone: true,
+  isHydrated: false,
+  loginWithGoogle: async () => {},
+  skipGoogleLogin: async () => {},
+  logoutGoogle: async () => {},
+  markMemberPaid: () => null,
+  recordCustomPayment: () => null,
+  addMember: () => ({ member: {} as Member, receipt: null }),
+  updateMemberPhoto: () => {},
+  deleteMember: () => false,
+  undoDeleteMember: () => false,
+  hasDeletedMemberToUndo: false,
+  waiveMemberFee: () => false,
+  toggleMemberAbsent: () => false,
+  exportBackup: async () => ({} as GymBackupData),
+  restoreBackup: async () => false,
+  updateSettings: () => {},
+  resetToSampleData: () => {},
+  triggerManualSync: async () => false,
+  restoreFromCloud: async () => null,
+};
+
+export const useGym = (): GymContextType => {
   const context = useContext(GymContext);
   if (!context) {
-    throw new Error('useGym must be used within a GymProvider');
+    return FALLBACK_GYM_CONTEXT;
   }
   return context;
 };

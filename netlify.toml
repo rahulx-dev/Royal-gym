@@ -1,0 +1,12 @@
+[build]
+  command = "npx expo export -p web"
+  publish = "dist"
+
+# Web preview bypass for device activation is controlled by the env var
+# EXPO_PUBLIC_ENABLE_WEB_PREVIEW (default "true" keeps existing preview working;
+# set to "false" to restrict web access to activated devices).
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

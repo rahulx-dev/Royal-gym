@@ -1,7 +1,11 @@
 const { getDefaultConfig } = require('expo/metro-config');
-const { getSentryExpoConfig } = require('@sentry/react-native/metro');
 
-// This configures Sentry source map uploads and bundle indexing for Expo
-const config = getSentryExpoConfig(__dirname);
+let config;
+if (process.env.EXPO_PUBLIC_SENTRY_DSN) {
+  const { getSentryExpoConfig } = require('@sentry/react-native/metro');
+  config = getSentryExpoConfig(__dirname);
+} else {
+  config = getDefaultConfig(__dirname);
+}
 
 module.exports = config;

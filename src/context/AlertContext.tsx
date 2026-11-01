@@ -155,10 +155,15 @@ export const AlertProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 };
 
+const FALLBACK_ALERT_CONTEXT: AlertContextValue = {
+  showAlert: () => {},
+  showActionSheet: () => {},
+};
+
 export const useRoyalAlert = (): AlertContextValue => {
   const context = useContext(AlertContext);
   if (!context) {
-    throw new Error('useRoyalAlert must be used within an AlertProvider');
+    return FALLBACK_ALERT_CONTEXT;
   }
   return context;
 };

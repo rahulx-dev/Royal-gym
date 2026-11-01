@@ -18,12 +18,17 @@ const sanitizeSecureKey = (key: string): string => {
   return `${STORAGE_PREFIX}${cleaned}`;
 };
 
-// Safe check for SecureStore availability (Web / non-native fallback)
+let secureAvailableCache: boolean | null = null;
+
+// Safe check for SecureStore availability (Web / non-native fallback with in-memory caching)
 const isSecureStoreAvailable = async (): Promise<boolean> => {
   if (Platform.OS === 'web') return false;
+  if (secureAvailableCache !== null) return secureAvailableCache;
   try {
-    return await SecureStore.isAvailableAsync();
+    secureAvailableCache = await SecureStore.isAvailableAsync();
+    return secureAvailableCache;
   } catch {
+    secureAvailableCache = false;
     return false;
   }
 };

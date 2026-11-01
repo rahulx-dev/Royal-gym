@@ -433,78 +433,88 @@ export default function OverviewScreen() {
         </View>
       </ScrollView>
 
-      {/* Modals */}
-      <WhatsAppReminderModal
-        member={reminderMember}
-        visible={isReminderOpen}
-        onClose={() => {
-          setIsReminderOpen(false);
-          setReminderMember(null);
-        }}
-        gymName={settings.gymName}
-        template={settings.whatsAppTemplate}
-      />
+      {/* Modals: Lazy-mounted only when opened for maximum initial render performance */}
+      {isReminderOpen && (
+        <WhatsAppReminderModal
+          member={reminderMember}
+          visible={isReminderOpen}
+          onClose={() => {
+            setIsReminderOpen(false);
+            setReminderMember(null);
+          }}
+          gymName={settings.gymName}
+          template={settings.whatsAppTemplate}
+        />
+      )}
 
-      <RecordPaymentModal
-        visible={isRecordOpen}
-        onClose={() => setIsRecordOpen(false)}
-        members={activeMembers}
-        preSelectedMemberId={recordMemberId}
-        onRecord={(id, amt, m, note) => {
-          const receipt = recordCustomPayment(id, amt, m, note);
-          if (receipt) {
-            setCelebration({
-              visible: true,
-              amount: receipt.amount,
-              memberName: receipt.memberName,
-              receiptNumber: receipt.receiptNumber,
-            });
-          }
-        }}
-      />
+      {isRecordOpen && (
+        <RecordPaymentModal
+          visible={isRecordOpen}
+          onClose={() => setIsRecordOpen(false)}
+          members={activeMembers}
+          preSelectedMemberId={recordMemberId}
+          onRecord={(id, amt, m, note) => {
+            const receipt = recordCustomPayment(id, amt, m, note);
+            if (receipt) {
+              setCelebration({
+                visible: true,
+                amount: receipt.amount,
+                memberName: receipt.memberName,
+                receiptNumber: receipt.receiptNumber,
+              });
+            }
+          }}
+        />
+      )}
 
-      <AddMemberModal
-        visible={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
-        onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-          addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
-        }}
-      />
+      {isAddOpen && (
+        <AddMemberModal
+          visible={isAddOpen}
+          onClose={() => setIsAddOpen(false)}
+          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
+            addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+          }}
+        />
+      )}
 
-      <MemberDetailModal
-        member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
-        visible={isDetailOpen}
-        onClose={() => {
-          setIsDetailOpen(false);
-          setSelectedMember(null);
-        }}
-        onOpenRecord={(id) => {
-          setRecordMemberId(id);
-          setIsRecordOpen(true);
-        }}
-        onOpenReminder={(m) => {
-          setReminderMember(m);
-          setIsReminderOpen(true);
-        }}
-        onDeleteMember={(id, purgePayments) => {
-          deleteMember(id, purgePayments);
-        }}
-        onWaiveFee={(id) => {
-          waiveMemberFee(id);
-        }}
-        onToggleAbsent={(id) => {
-          toggleMemberAbsent(id);
-        }}
-      />
+      {isDetailOpen && (
+        <MemberDetailModal
+          member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
+          visible={isDetailOpen}
+          onClose={() => {
+            setIsDetailOpen(false);
+            setSelectedMember(null);
+          }}
+          onOpenRecord={(id) => {
+            setRecordMemberId(id);
+            setIsRecordOpen(true);
+          }}
+          onOpenReminder={(m) => {
+            setReminderMember(m);
+            setIsReminderOpen(true);
+          }}
+          onDeleteMember={(id, purgePayments) => {
+            deleteMember(id, purgePayments);
+          }}
+          onWaiveFee={(id) => {
+            waiveMemberFee(id);
+          }}
+          onToggleAbsent={(id) => {
+            toggleMemberAbsent(id);
+          }}
+        />
+      )}
 
       {/* Apple Pay Style Success Celebration Burst */}
-      <SuccessCelebrationModal
-        visible={celebration.visible}
-        amount={celebration.amount}
-        memberName={celebration.memberName}
-        receiptNumber={celebration.receiptNumber}
-        onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
-      />
+      {celebration.visible && (
+        <SuccessCelebrationModal
+          visible={celebration.visible}
+          amount={celebration.amount}
+          memberName={celebration.memberName}
+          receiptNumber={celebration.receiptNumber}
+          onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
+        />
+      )}
     </SafeAreaView>
   );
 }
