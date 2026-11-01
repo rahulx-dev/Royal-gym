@@ -52,8 +52,9 @@ export function isValidIndianPhone(phone: string): boolean {
 
 export function getWhatsAppPhone(rawPhone: string): string {
   const digits = cleanPhoneNumber(rawPhone);
-  if (digits.length === 10) return `91${digits}`;
   if (digits.length === 12 && digits.startsWith('91')) return digits;
+  const last10 = digits.slice(-10);
+  if (last10.length === 10 && /^[6-9]\d{9}$/.test(last10)) return `91${last10}`;
   return digits;
 }
 

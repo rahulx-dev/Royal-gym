@@ -488,12 +488,33 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [memberSeq]);
 
   const enqueueSyncItems = useCallback(
-    (items: { memberIds?: string[]; paymentIds?: string[]; settingsDirty?: boolean }) => {
+    (items: {
+      memberIds?: string[];
+      paymentIds?: string[];
+      settingsDirty?: boolean;
+      deletedMemberIds?: string[];
+      deletedPaymentIds?: string[];
+      unDeleteMemberIds?: string[];
+      unDeletePaymentIds?: string[];
+    }) => {
       setSyncQueue((prev) => {
+        const nextDeletedMembers = (prev.deletedMemberIds || []).filter(
+          (id) => !(items.unDeleteMemberIds || []).includes(id)
+        );
+        const nextDeletedPayments = (prev.deletedPaymentIds || []).filter(
+          (id) => !(items.unDeletePaymentIds || []).includes(id)
+        );
+
         const next: PendingSyncQueue = {
           memberIds: Array.from(new Set([...prev.memberIds, ...(items.memberIds || [])])),
           paymentIds: Array.from(new Set([...prev.paymentIds, ...(items.paymentIds || [])])),
           settingsDirty: prev.settingsDirty || Boolean(items.settingsDirty),
+          deletedMemberIds: Array.from(
+            new Set([...nextDeletedMembers, ...(items.deletedMemberIds || [])])
+          ),
+          deletedPaymentIds: Array.from(
+            new Set([...nextDeletedPayments, ...(items.deletedPaymentIds || [])])
+          ),
         };
         savePendingSyncQueue(next);
         return next;
@@ -1370,6 +1391,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (purgePayments) {
       setMembers((prev) => prev.filter((m) => m.id !== memberId));
       setPayments((prev) => prev.filter((p) => p.memberId !== memberId));
+      enqueueSyncItems({
+        deletedMemberIds: [memberId],
+        deletedPaymentIds: backupPayments.map((p) => p.id),
+      });
     } else {
       setMembers((prev) =>
         prev.map((m) =>
@@ -1414,6 +1439,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (deletedBackup.purgedPayments.length > 0) {
       setPayments((prev) => [...deletedBackup.purgedPayments, ...prev]);
+      enqueueSyncItems({
+        memberIds: [deletedBackup.member.id],
+        paymentIds: deletedBackup.purgedPayments.map((p) => p.id),
+        unDeleteMemberIds: [deletedBackup.member.id],
+        unDeletePaymentIds: deletedBackup.purgedPayments.map((p) => p.id),
+      });
+    } else {
+      enqueueSyncItems({ memberIds: [deletedBackup.member.id] });
     }
 
     setDeletedBackup(null);
@@ -1734,15 +1767,66 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!cloudData || (cloudData.members.length === 0 && cloudData.payments.length === 0)) {
       return null;
     }
+
+    const mergedSettings = cloudData.settings
+      ? {
+          ...settings,
+          ...cloudData.settings,
+          // Preserve active device security settings & real cloud sync timestamp
+          isPasscodeEnabled: settings.isPasscodeEnabled,
+          lastSynced: new Date().toISOString(),
+        }
+      : settings;
+
     const migrated = migrateToV3({
       members: cloudData.members,
       payments: cloudData.payments,
-      settings: cloudData.settings ? { ...settings, ...cloudData.settings } : settings,
+      settings: mergedSettings,
     });
+
+    let maxImportedReceipt = 0;
+    for (const p of migrated.payments) {
+      const match = p.receiptNumber.match(/\d+$/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        if (!isNaN(num) && num > maxImportedReceipt) maxImportedReceipt = num;
+      }
+    }
+    const safeReceiptSeq = Math.max(receiptSeqRef.current, maxImportedReceipt + 1, 1001);
+
+    let maxImportedMember = 0;
+    for (const m of migrated.members) {
+      const match = m.id.match(/\d+$/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        if (!isNaN(num) && num > maxImportedMember) maxImportedMember = num;
+      }
+    }
+    const safeMemberSeq = Math.max(memberSeqRef.current, maxImportedMember + 1, 101);
+
+    const envelope: DatabaseEnvelope = {
+      version: 3,
+      timestamp: new Date().toISOString(),
+      settings: mergedSettings,
+      members: migrated.members,
+      payments: migrated.payments,
+      receiptSeq: safeReceiptSeq,
+      memberSeq: safeMemberSeq,
+    };
+
+    await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(envelope));
+    await AsyncStorage.setItem(STORAGE_KEY_RECEIPT_SEQ, String(safeReceiptSeq));
+    await AsyncStorage.setItem(STORAGE_KEY_MEMBER_SEQ, String(safeMemberSeq));
+
+    receiptSeqRef.current = safeReceiptSeq;
+    setReceiptSeq(safeReceiptSeq);
+    memberSeqRef.current = safeMemberSeq;
+    setMemberSeq(safeMemberSeq);
+
     setMembers(migrated.members);
     setPayments(migrated.payments);
     if (cloudData.settings) {
-      setSettings((prev) => ({ ...prev, ...cloudData.settings }));
+      setSettings(mergedSettings);
     }
     return {
       membersCount: migrated.members.length,

@@ -6,6 +6,7 @@ import {
   getDocs,
   collection,
   writeBatch,
+  deleteDoc,
 } from 'firebase/firestore';
 import {
   getFirebaseDb,
@@ -22,12 +23,16 @@ export interface PendingSyncQueue {
   memberIds: string[];
   paymentIds: string[];
   settingsDirty: boolean;
+  deletedMemberIds?: string[];
+  deletedPaymentIds?: string[];
 }
 
 const EMPTY_QUEUE: PendingSyncQueue = {
   memberIds: [],
   paymentIds: [],
   settingsDirty: false,
+  deletedMemberIds: [],
+  deletedPaymentIds: [],
 };
 
 export async function loadPendingSyncQueue(): Promise<PendingSyncQueue> {
@@ -39,6 +44,8 @@ export async function loadPendingSyncQueue(): Promise<PendingSyncQueue> {
       memberIds: Array.isArray(parsed.memberIds) ? parsed.memberIds : [],
       paymentIds: Array.isArray(parsed.paymentIds) ? parsed.paymentIds : [],
       settingsDirty: Boolean(parsed.settingsDirty),
+      deletedMemberIds: Array.isArray(parsed.deletedMemberIds) ? parsed.deletedMemberIds : [],
+      deletedPaymentIds: Array.isArray(parsed.deletedPaymentIds) ? parsed.deletedPaymentIds : [],
     };
   } catch {
     return EMPTY_QUEUE;
@@ -57,6 +64,8 @@ export function getPendingSyncCount(queue: PendingSyncQueue): number {
   return (
     new Set(queue.memberIds).size +
     new Set(queue.paymentIds).size +
+    new Set(queue.deletedMemberIds || []).size +
+    new Set(queue.deletedPaymentIds || []).size +
     (queue.settingsDirty ? 1 : 0)
   );
 }
@@ -221,10 +230,25 @@ export async function performBackgroundSync(params: {
       );
     }
 
+    // 4. Delete purged members & payments from Firestore
+    const targetDeletedMemberIds = forceAll ? [] : (queue.deletedMemberIds || []);
+    for (const memberId of targetDeletedMemberIds) {
+      const memberDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'members', memberId);
+      await deleteDoc(memberDocRef).catch(() => {});
+    }
+
+    const targetDeletedPaymentIds = forceAll ? [] : (queue.deletedPaymentIds || []);
+    for (const paymentId of targetDeletedPaymentIds) {
+      const txnDocRef = doc(db, 'gyms', GYM_TENANT_ID, 'payments', paymentId);
+      await deleteDoc(txnDocRef).catch(() => {});
+    }
+
     const clearedQueue: PendingSyncQueue = {
       memberIds: [],
       paymentIds: [],
       settingsDirty: false,
+      deletedMemberIds: [],
+      deletedPaymentIds: [],
     };
     await savePendingSyncQueue(clearedQueue);
     await saveLastSyncedTimestamp(nowIso);

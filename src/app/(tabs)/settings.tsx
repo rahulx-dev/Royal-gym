@@ -190,6 +190,10 @@ export default function SettingsScreen() {
         Alert.alert('Invalid Duration', 'Duration in months must be at least 1.');
         return;
       }
+      if (typeof p.fee !== 'number' || isNaN(p.fee) || p.fee <= 0) {
+        Alert.alert('Invalid Fee', `Fee for "${p.name.trim()}" must be greater than 0.`);
+        return;
+      }
     }
 
     playTaptic('success');

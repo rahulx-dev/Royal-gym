@@ -181,7 +181,7 @@ export const recordFailedActivationAttempt = async (): Promise<{ isNowLocked: bo
     await setSecureItem(ACTIVATION_ATTEMPTS_KEY, String(currentAttempts));
 
     if (currentAttempts >= 5) {
-      const durationMs = currentAttempts >= 10 ? 10 * 60 * 1000 : 2 * 60 * 1000;
+      const durationMs = getLockoutDurationMs(currentAttempts);
       const lockUntil = Date.now() + durationMs;
       await setSecureItem(ACTIVATION_LOCKOUT_KEY, String(lockUntil));
       return { isNowLocked: true, remainingSeconds: Math.ceil(durationMs / 1000) };

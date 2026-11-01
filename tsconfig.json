@@ -29,11 +29,8 @@
     "expo-env.d.ts"
   ],
   "exclude": [
+    "dist",
     "node_modules",
     "fix"
-  ],
-  "exclude": [
-    "dist",
-    "node_modules"
   ]
 }
