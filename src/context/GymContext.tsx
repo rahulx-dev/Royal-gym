@@ -865,11 +865,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const now = new Date();
     const todayIso = toLocalISODate(now);
+    const thisMonthIsoPrefix = todayIso.slice(0, 7); // 'YYYY-MM'
     const activeCount = activeMembers.length;
-    const paidCount = activeMembers.filter((m) => m.dueAmount === 0).length;
-    const pendingCount = activeMembers.filter((m) => m.dueAmount > 0).length;
+
+    // Use computed status (consistent with absentMonthPolicy, advanceCredit & due policies)
+    const paidCount = activeMembers.filter((m) => m.status === 'PAID').length;
+    const pendingCount = activeMembers.filter((m) => m.status === 'PENDING' || m.status === 'PARTIAL').length;
+
+    // Expired / Overdue: only active members whose nextDueDate is strictly past today and not cleared
     const expiredCount = activeMembers.filter(
-      (m) => (m.nextDueDate && m.nextDueDate < todayIso) || m.dueAmount > 0
+      (m) => m.status !== 'PAID' && Boolean(m.nextDueDate && m.nextDueDate < todayIso)
     ).length;
 
     const thisMonth = now.getMonth();
@@ -893,7 +898,18 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .reduce((acc, c) => acc + c.amount, 0);
 
-    const monthlyTarget = thisMonthTotal + totalPending;
+    // Monthly Target = collected this month + dues falling in or prior to this month
+    // (Prevents lifetime global debt from distorting monthly collection efficiency)
+    const currentMonthPending = activeMembers
+      .filter(
+        (m) =>
+          m.status !== 'PAID' &&
+          m.dueAmount > 0 &&
+          (!m.nextDueDate || m.nextDueDate.slice(0, 7) <= thisMonthIsoPrefix)
+      )
+      .reduce((acc, curr) => acc + curr.dueAmount, 0);
+
+    const monthlyTarget = thisMonthTotal + currentMonthPending;
     const settlementRatio =
       monthlyTarget > 0 ? Math.round((thisMonthTotal / monthlyTarget) * 100) : 100;
 

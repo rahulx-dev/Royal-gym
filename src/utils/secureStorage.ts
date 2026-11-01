@@ -125,7 +125,7 @@ export const recordFailedAttempt = async (): Promise<{ isNowLocked: boolean; rem
     const currentAttempts = (parseInt(attemptsStr || '0', 10) || 0) + 1;
     await setSecureItem(ATTEMPTS_KEY, String(currentAttempts));
 
-    if (currentAttempts >= BASE_MAX_ATTEMPTS && currentAttempts % BASE_MAX_ATTEMPTS === 0) {
+    if (currentAttempts >= BASE_MAX_ATTEMPTS) {
       const durationMs = getLockoutDurationMs(currentAttempts);
       const lockUntil = Date.now() + durationMs;
       await setSecureItem(LOCKOUT_KEY, String(lockUntil));

@@ -92,11 +92,10 @@ export default function PaymentsScreen() {
   // Dynamic settlement ratio for the displayed month
   const monthSettlementRatio = useMemo(() => {
     if (isCurrentMonth) {
-      const target = monthTotalCollected + stats.totalPending;
-      return target > 0 ? ((monthTotalCollected / target) * 100).toFixed(1) : '100.0';
+      return stats.settlementRatio.toFixed(1);
     }
     return monthTotalCollected > 0 ? '100.0' : '0.0';
-  }, [isCurrentMonth, monthTotalCollected, stats.totalPending]);
+  }, [isCurrentMonth, monthTotalCollected, stats.settlementRatio]);
 
   // Filtered payments by active tab
   const filteredPayments = useMemo(() => {
