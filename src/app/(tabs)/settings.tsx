@@ -76,12 +76,14 @@ export default function SettingsScreen() {
   const [whatsAppTemplateInput, setWhatsAppTemplateInput] = useState(settings.whatsAppTemplate);
 
   // Derive initials for avatar
-  const initials = (settings.gymName || 'Royal Gym')
-    .split(' ')
-    .map((word) => word[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const initials =
+    (settings.gymName || 'Royal Gym')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => word[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'RG';
 
   const handleOpenProfileModal = () => {
     setGymNameInput(settings.gymName);
