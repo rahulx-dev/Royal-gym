@@ -43,8 +43,7 @@
       ],
       "expo-secure-store",
       "expo-sharing",
-      "expo-notifications",
-      "@react-native-google-signin/google-signin"
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true,

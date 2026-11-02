@@ -1,12 +1,6 @@
 export type PaymentStatus = 'PENDING' | 'PAID' | 'PARTIAL';
 export type PaymentMode = 'UPI' | 'CASH';
 
-export interface GoogleAuthUser {
-  email: string;
-  name: string;
-  photoUrl?: string;
-}
-
 export interface MemberHistoryItem {
   id: string;
   monthYear: string;
@@ -45,7 +39,6 @@ export interface Member {
   admissionFee: number;
   admissionStatus: 'Paid' | 'Waived' | 'Pending';
   photoUri?: string;
-  cloudPhotoUrl?: string;
   discount?: number;
   advanceCredit?: number;
   isArchived?: boolean;
@@ -59,7 +52,6 @@ export interface Member {
   planDurationMonths?: number;
   lastBilledPeriod?: string;
   updatedAt?: string;
-  syncedAt?: string;
   history: MemberHistoryItem[];
 }
 
@@ -82,7 +74,6 @@ export interface PaymentTransaction {
   status: 'Completed' | 'Pending' | 'Refunded';
   remainingBalance?: number;
   createdAt?: string;
-  syncedAt?: string;
   dateConfidence?: 'exact' | 'legacy' | 'unknown';
 }
 
@@ -118,7 +109,6 @@ export interface GymSettings {
   notificationReminders: boolean;
   dailySummaryTime: string;
   whatsAppTemplate: string;
-  lastSynced?: string;
   isPasscodeEnabled?: boolean;
   plans: GymPlanConfig[];
 }
@@ -134,16 +124,6 @@ export interface FinancialStats {
   expiredCount: number;
   collectionGrowthPct: number; // Real derived growth %
   outstandingRatePct: number; // Real derived %
-}
-
-export interface SyncStatusState {
-  isAuthenticated: boolean;
-  user?: GoogleAuthUser | null;
-  isOnline: boolean;
-  isSyncing: boolean;
-  pendingCount: number;
-  lastSyncedAt?: string;
-  lastError?: string;
 }
 
 export interface GymBackupData {

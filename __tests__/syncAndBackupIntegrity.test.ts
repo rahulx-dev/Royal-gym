@@ -10,24 +10,14 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: vi.fn(),
   },
 }));
-vi.mock('../src/services/firebase', () => ({
-  getFirebaseDb: vi.fn(),
-  GYM_TENANT_ID: 'royal_gym',
-  isFirebaseConfigured: vi.fn().mockReturnValue(false),
-}));
 
 import {
   computeSafeReceiptSeq,
   computeSafeMemberSeq,
 } from '../src/utils/sequence';
-import {
-  PendingSyncQueue,
-  getPendingSyncCount,
-  performBackgroundSync,
-} from '../src/services/syncService';
-import { Member, PaymentTransaction, GymSettings, GymBackupData } from '../src/types';
+import { GymSettings, GymBackupData, DatabaseEnvelope } from '../src/types';
 
-describe('Data Integrity & Backup/Restore Safety — Task 4', () => {
+describe('Local Data Integrity & Backup/Restore Safety', () => {
   it('advances sequences correctly on backup restore to prevent ID collisions', () => {
     // Current in-memory state before restore:
     const currentReceiptSeq = 1010;
@@ -62,61 +52,18 @@ describe('Data Integrity & Backup/Restore Safety — Task 4', () => {
     expect(safeMemberSeq).toBe(221);
   });
 
-  it('advances sequences correctly on cloud restore to prevent doc collisions', () => {
-    // Current in-memory state:
+  it('safely handles imported IDs with varying formats and sequence numbers', () => {
     const currentReceiptSeq = 1005;
     const currentMemberSeq = 102;
 
-    // Pulled cloud data contains higher IDs:
-    const cloudMembers = [{ id: 'M-300' }, { id: 'M-305' }];
-    const cloudPayments = [{ receiptNumber: 'RG-2026-1999' }];
+    const importedMembers = [{ id: 'M-300' }, { id: 'M-305' }];
+    const importedPayments = [{ receiptNumber: 'RG-2026-1999' }];
 
-    const safeReceiptSeq = computeSafeReceiptSeq(currentReceiptSeq, cloudPayments);
-    const safeMemberSeq = computeSafeMemberSeq(currentMemberSeq, cloudMembers);
+    const safeReceiptSeq = computeSafeReceiptSeq(currentReceiptSeq, importedPayments);
+    const safeMemberSeq = computeSafeMemberSeq(currentMemberSeq, importedMembers);
 
     expect(safeReceiptSeq).toBe(2000);
     expect(safeMemberSeq).toBe(306);
-  });
-
-  it('queues purged member deletions for Firestore removal', () => {
-    // Verify sync queue structure tracks purged members and payments
-    const queue: PendingSyncQueue = {
-      memberIds: [],
-      paymentIds: [],
-      settingsDirty: false,
-      deletedMemberIds: ['M-101'],
-      deletedPaymentIds: ['TXN-101', 'TXN-102'],
-    };
-
-    expect(getPendingSyncCount(queue)).toBe(3); // 1 deleted member + 2 deleted payments
-    expect(queue.deletedMemberIds).toContain('M-101');
-    expect(queue.deletedPaymentIds).toContain('TXN-101');
-    expect(queue.deletedPaymentIds).toContain('TXN-102');
-  });
-
-  it('preserves the sync queue when unauthenticated (offline mode)', async () => {
-    const queue: PendingSyncQueue = {
-      memberIds: ['M-101', 'M-102'],
-      paymentIds: ['TXN-501'],
-      settingsDirty: true,
-      deletedMemberIds: ['M-99'],
-      deletedPaymentIds: [],
-    };
-
-    const result = await performBackgroundSync({
-      queue,
-      members: [],
-      payments: [],
-      settings: {} as GymSettings,
-      isAuthenticated: false, // Offline / unauthenticated
-    });
-
-    expect(result.success).toBe(false);
-    expect(result.remainingQueue).toEqual(queue);
-    expect(result.remainingQueue.memberIds).toEqual(['M-101', 'M-102']);
-    expect(result.remainingQueue.paymentIds).toEqual(['TXN-501']);
-    expect(result.remainingQueue.settingsDirty).toBe(true);
-    expect(result.remainingQueue.deletedMemberIds).toEqual(['M-99']);
   });
 
   it('validates backup data structure rejects malformed or corrupted files', () => {
@@ -151,48 +98,34 @@ describe('Data Integrity & Backup/Restore Safety — Task 4', () => {
     expect(validate(validBackup)).toBe(true);
   });
 
-  it('preserves the queue when Firebase configuration is absent or invalid', async () => {
-    const queue: PendingSyncQueue = {
-      memberIds: ['M-201'],
-      paymentIds: ['TXN-901'],
-      settingsDirty: true,
-      deletedMemberIds: ['M-200'],
-      deletedPaymentIds: ['TXN-900'],
-    };
-
-    // Even if authenticated, unconfigured Firebase MUST NOT drop queue items
-    const result = await performBackgroundSync({
-      queue,
+  it('verifies DatabaseEnvelope schema for 100% offline local storage', () => {
+    const envelope: DatabaseEnvelope = {
+      version: 3,
+      timestamp: new Date().toISOString(),
+      settings: {
+        gymName: 'Royal Gym',
+        location: 'Chandankiyari, Bokaro',
+        ownerName: 'Admin',
+        phone: '9826012345',
+        monthlyFee: 500,
+        quarterlyFee: 1400,
+        admissionFee: 800,
+        dueDatePolicy: 'Same day as joining date',
+        absentMonthPolicy: true,
+        notificationReminders: true,
+        dailySummaryTime: '08:00 AM',
+        whatsAppTemplate: 'Hello {name}',
+        plans: [],
+      },
       members: [],
       payments: [],
-      settings: {} as GymSettings,
-      isAuthenticated: true,
-      googleUser: { email: 'test@gym.com', name: 'Admin' },
-    });
-
-    expect(result.success).toBe(false);
-    expect(result.remainingQueue).toEqual(queue);
-    expect(result.remainingQueue.memberIds).toContain('M-201');
-    expect(result.remainingQueue.deletedMemberIds).toContain('M-200');
-  });
-
-  it('deduplicates queued sync IDs correctly', () => {
-    const queue: PendingSyncQueue = {
-      memberIds: ['M-101', 'M-101', 'M-102'],
-      paymentIds: ['P-1', 'P-1'],
-      settingsDirty: false,
-      deletedMemberIds: ['M-99', 'M-99'],
-      deletedPaymentIds: [],
+      receiptSeq: 1001,
+      memberSeq: 101,
     };
 
-    // Set deduplication check:
-    const uniqueMembers = Array.from(new Set(queue.memberIds));
-    const uniquePayments = Array.from(new Set(queue.paymentIds));
-    const uniqueDeleted = Array.from(new Set(queue.deletedMemberIds || []));
-
-    expect(uniqueMembers).toEqual(['M-101', 'M-102']);
-    expect(uniquePayments).toEqual(['P-1']);
-    expect(uniqueDeleted).toEqual(['M-99']);
-    expect(getPendingSyncCount(queue)).toBe(4);
+    expect(envelope.version).toBe(3);
+    expect(envelope.receiptSeq).toBeGreaterThanOrEqual(1001);
+    expect(envelope.memberSeq).toBeGreaterThanOrEqual(101);
+    expect(envelope.settings.gymName).toBe('Royal Gym');
   });
 });

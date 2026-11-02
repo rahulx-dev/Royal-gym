@@ -1,25 +1,17 @@
 import React from 'react';
-import { Tabs, Redirect } from 'expo-router';
+import { Tabs } from 'expo-router';
 import { Platform, StyleSheet } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home, Users, CreditCard, Settings } from 'lucide-react-native';
 import { playTaptic } from '../../utils/haptics';
 import { useGym } from '../../context/GymContext';
-import { isWebPreviewBypassEnabled } from '../../utils/activation';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const { settings, stats, isHydrated, isSessionUnlocked } = useGym();
+  const { settings, stats } = useGym();
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 12);
   const barHeight = 56 + bottomPadding;
-
-  // Fix Issue 4.2: Block deep-link bypass (`royalgym://(tabs)/members`) if session is not unlocked
-  const canBypassOnWeb =
-    Platform.OS === 'web' && isWebPreviewBypassEnabled() && !settings.isPasscodeEnabled;
-  if (isHydrated && !isSessionUnlocked && !canBypassOnWeb) {
-    return <Redirect href="/" />;
-  }
 
   const overdueBadge =
     settings.notificationReminders && stats.pendingCount > 0 ? stats.pendingCount : undefined;
