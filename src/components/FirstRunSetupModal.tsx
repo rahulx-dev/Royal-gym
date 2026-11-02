@@ -14,6 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Dumbbell, MapPin, Phone, IndianRupee, Sparkles, Check } from 'lucide-react-native';
 import { Colors } from '../constants/colors';
 import { useGym } from '../context/GymContext';
+import { cleanPhoneNumber, isValidIndianPhone } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 
 const STORAGE_KEY_SETUP_ONBOARDING_DONE = '@royal_gym_setup_onboarding_done';
@@ -40,6 +41,8 @@ export const FirstRunSetupModal: React.FC = () => {
           setAddress(settings.gymAddress || settings.location || 'Chandankiyari, Bokaro');
           setMonthlyFee(String(settings.monthlyFee || 500));
           setVisible(true);
+        } else if (members.length > 0 && isMounted) {
+          setVisible(false);
         }
       } catch {
         // Ignore read errors
@@ -64,7 +67,9 @@ export const FirstRunSetupModal: React.FC = () => {
     const rawNum = rawDigits ? parseInt(rawDigits, 10) : 500;
     const parsedFee = rawNum > 0 ? rawNum : 500;
     const trimmedName = gymName.trim() || 'Royal Gym';
-    const trimmedPhone = phone.trim() || '9826012345';
+    const cleanedPhone = cleanPhoneNumber(phone.trim());
+    const trimmedPhone =
+      cleanedPhone && isValidIndianPhone(cleanedPhone) ? cleanedPhone : '9826012345';
     const trimmedAddress = address.trim() || 'Chandankiyari, Bokaro';
 
     // Synchronize 1-Month plan fee if present
@@ -148,6 +153,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   onChangeText={setPhone}
                   placeholder="9826012345"
                   keyboardType="phone-pad"
+                  maxLength={10}
                   placeholderTextColor={Colors.text.tertiary}
                 />
               </View>

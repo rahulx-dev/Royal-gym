@@ -36,7 +36,7 @@ import { styles } from './payments.styles';
 type FilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
 
 /**
- * Fix Issue 2.4: Safely resolves a member's joining month as ISO 'YYYY-MM'
+ * Safely resolves a member's joining month as ISO 'YYYY-MM'
  * instead of slicing human-readable 'DD MMM YYYY' strings.
  */
 function getMemberJoinMonthIso(m: { billingStartDate?: string; joinedDate?: string }): string {
@@ -47,6 +47,32 @@ function getMemberJoinMonthIso(m: { billingStartDate?: string; joinedDate?: stri
     return toLocalISODate(parseFlexibleDate(m.joinedDate)).slice(0, 7);
   }
   return '1970-01';
+}
+
+/**
+ * Dynamically resolves whether a transaction belongs to TODAY, YESTERDAY, or EARLIER
+ * based on its parsed timestamp rather than relying on static `dateGroup: 'TODAY'`
+ * persisted at creation time.
+ */
+function resolveDynamicDateBucket(
+  txn: PaymentTransaction,
+  todayIso: string,
+  yesterdayIso: string
+): 'TODAY' | 'YESTERDAY' | 'EARLIER' {
+  if (txn.dateStr === 'Today') return 'TODAY';
+  if (txn.dateStr === 'Yesterday') return 'YESTERDAY';
+
+  const parsed = parsePaymentDate(txn);
+  if (parsed.confidence !== 'unknown') {
+    const txnIso = toLocalISODate(parsed.date);
+    if (txnIso === todayIso) return 'TODAY';
+    if (txnIso === yesterdayIso) return 'YESTERDAY';
+    return 'EARLIER';
+  }
+
+  if (txn.dateGroup === 'TODAY') return 'TODAY';
+  if (txn.dateGroup === 'YESTERDAY') return 'YESTERDAY';
+  return 'EARLIER';
 }
 
 export default function PaymentsScreen() {
@@ -143,34 +169,37 @@ export default function PaymentsScreen() {
     });
   }, [monthPayments, activeFilter]);
 
-  // Group by Today, Yesterday, and Earlier
-  const todayTxns = useMemo(
-    () =>
-      isCurrentMonth
-        ? filteredPayments.filter((p) => p.dateGroup === 'TODAY' || p.dateStr === 'Today')
-        : [],
-    [filteredPayments, isCurrentMonth]
-  );
-  const yesterdayTxns = useMemo(
-    () =>
-      isCurrentMonth
-        ? filteredPayments.filter((p) => p.dateGroup === 'YESTERDAY' || p.dateStr === 'Yesterday')
-        : [],
-    [filteredPayments, isCurrentMonth]
-  );
-  const earlierTxns = useMemo(
-    () =>
-      isCurrentMonth
-        ? filteredPayments.filter(
-            (p) =>
-              p.dateGroup !== 'TODAY' &&
-              p.dateGroup !== 'YESTERDAY' &&
-              p.dateStr !== 'Today' &&
-              p.dateStr !== 'Yesterday'
-          )
-        : filteredPayments,
-    [filteredPayments, isCurrentMonth]
-  );
+  // Dynamic Today / Yesterday / Earlier grouping
+  const { todayTxns, yesterdayTxns, earlierTxns } = useMemo(() => {
+    if (!isCurrentMonth) {
+      return {
+        todayTxns: [] as PaymentTransaction[],
+        yesterdayTxns: [] as PaymentTransaction[],
+        earlierTxns: filteredPayments,
+      };
+    }
+    const now = new Date();
+    const todayIso = toLocalISODate(now);
+    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yesterdayIso = toLocalISODate(yest);
+
+    const todayList: PaymentTransaction[] = [];
+    const yesterdayList: PaymentTransaction[] = [];
+    const earlierList: PaymentTransaction[] = [];
+
+    for (const p of filteredPayments) {
+      const bucket = resolveDynamicDateBucket(p, todayIso, yesterdayIso);
+      if (bucket === 'TODAY') todayList.push(p);
+      else if (bucket === 'YESTERDAY') yesterdayList.push(p);
+      else earlierList.push(p);
+    }
+
+    return {
+      todayTxns: todayList,
+      yesterdayTxns: yesterdayList,
+      earlierTxns: earlierList,
+    };
+  }, [filteredPayments, isCurrentMonth]);
 
   const todaySum = useMemo(() => todayTxns.reduce((s, t) => s + t.amount, 0), [todayTxns]);
   const yesterdaySum = useMemo(
@@ -231,7 +260,7 @@ export default function PaymentsScreen() {
         if (isCurrentMonth) {
           return m.dueAmount > 0;
         }
-        // Fix Issue 2.4: Compare canonical ISO join month instead of slicing human-readable joinedDate
+        // Compare canonical ISO join month instead of slicing human-readable joinedDate
         if (getMemberJoinMonthIso(m) > targetMonthIso) {
           return false;
         }

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -75,6 +75,27 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     message: '',
   });
 
+  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current) {
+        clearTimeout(transitionTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleAfterClose = (fn: () => void) => {
+    if (transitionTimerRef.current) {
+      clearTimeout(transitionTimerRef.current);
+    }
+    onClose();
+    transitionTimerRef.current = setTimeout(() => {
+      transitionTimerRef.current = null;
+      fn();
+    }, 220);
+  };
+
   const memberPayments = useMemo(() => {
     if (!member) return [];
     return payments.filter((p) => p.memberId === member.id);
@@ -135,7 +156,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   // Convert any Payment History item into a PaymentReceipt and open ReceiptSlipModal
-  const handleOpenHistoryReceipt = (h: MemberHistoryItem, index: number) => {
+  const handleOpenHistoryReceipt = (h: MemberHistoryItem) => {
     playTaptic('selection');
     const matchedTxn = h.receiptNumber
       ? payments.find((p) => p.receiptNumber === h.receiptNumber)
@@ -165,8 +186,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         : h.amount + remainingDue || member.planFee || 500;
 
     const receiptObj: PaymentReceipt = {
-      receiptNumber: h.receiptNumber || `RG-${new Date().getFullYear()}-${1000 + index}`,
-      date: h.date || h.monthYear || 'Recent',
+      receiptNumber: h.receiptNumber || matchedTxn?.receiptNumber || `STATEMENT-${member.id}`,
+      date: h.date || h.monthYear || '—',
       time: matchedTxn?.time || '',
       memberName: member.fullName,
       phone: member.phone,
@@ -334,10 +355,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
               <ScalePressable
                 style={styles.actionCircleItem}
-                onPress={() => {
-                  onClose();
-                  setTimeout(() => onOpenReminder(member), 250);
-                }}
+                onPress={() => scheduleAfterClose(() => onOpenReminder(member))}
                 haptic="light"
               >
                 <View style={styles.actionCircle}>
@@ -366,10 +384,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               {hasDue && (
                 <ScalePressable
                   style={styles.primaryRecordBtn}
-                  onPress={() => {
-                    onClose();
-                    setTimeout(() => onOpenRecord(member.id), 250);
-                  }}
+                  onPress={() => scheduleAfterClose(() => onOpenRecord(member.id))}
                   haptic="light"
                 >
                   <CreditCard size={18} color="#FFFFFF" strokeWidth={2.2} />
@@ -382,10 +397,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               {member.phone && hasDue && (
                 <ScalePressable
                   style={styles.secondaryWaBtn}
-                  onPress={() => {
-                    onClose();
-                    setTimeout(() => onOpenReminder(member), 250);
-                  }}
+                  onPress={() => scheduleAfterClose(() => onOpenReminder(member))}
                   haptic="light"
                 >
                   <MessageCircle size={18} color="#34C759" strokeWidth={2.2} />
@@ -502,7 +514,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                       <View key={h.id}>
                         <TouchableOpacity
                           style={styles.historyRow}
-                          onPress={() => handleOpenHistoryReceipt(h, idx)}
+                          onPress={() => handleOpenHistoryReceipt(h)}
                           activeOpacity={0.7}
                         >
                           <View style={styles.historyIconCircle}>
@@ -591,7 +603,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
         onClose={() => setSelectedSlipReceipt(null)}
       />
 
-      {/* Remove Member Action Sheet (Matches user design) */}
+      {/* Remove Member Action Sheet */}
       <RoyalActionSheet
         visible={removeSheetVisible}
         title={`Remove Member — ${member.fullName.split(' ')[0]}`}

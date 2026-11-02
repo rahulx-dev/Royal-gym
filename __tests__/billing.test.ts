@@ -6,8 +6,8 @@ import {
 } from '../src/utils/billing';
 import {
   calculateNextDueDate,
-  resolvePlanDurationMonths,
   parseFlexibleDate,
+  migrateToV3,
 } from '../src/utils/migrations';
 import { Member, GymSettings } from '../src/types';
 
@@ -145,6 +145,20 @@ describe('Money & Billing Logic — computeMemberDueStatus', () => {
     expect(status.dueStatusText).toBe('Absent (Fee Paused by Policy)');
   });
 
+  it('honors waivedPeriods so waived members are not flagged overdue', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      waivedPeriods: ['February 2026'],
+    });
+    const refDate = new Date(2026, 1, 20);
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PAID');
+    expect(status.dueAmount).toBe(0);
+    expect(status.dueStatusText).toBe('Waived');
+  });
+
   it('returns Archived status with 0 dues for archived members', () => {
     const member = createMockMember({
       nextDueDate: '2026-01-01',
@@ -197,7 +211,7 @@ describe('Money & Billing Logic — calculateCustomPaymentDues', () => {
   });
 });
 
-describe('Money & Billing Logic — calculateNextDueDate', () => {
+describe('Money & Billing Logic — calculateNextDueDate & parseFlexibleDate', () => {
   it('advances 1 month to the exact same day of month', () => {
     const next = calculateNextDueDate('2026-01-02', 1);
     expect(next).toBe('2026-02-02');
@@ -224,20 +238,30 @@ describe('Money & Billing Logic — calculateNextDueDate', () => {
   });
 
   it('restores preferred anniversary day when previous month was clamped', () => {
-    // Member joined Jan 31st, February clamped to 28th.
-    // When renewing in March, preferredDay=31 restores to March 31st!
     const next = calculateNextDueDate('2026-02-28', 1, undefined, 31);
     expect(next).toBe('2026-03-31');
   });
 
-  it('correctly handles earlier/backdated joining dates from past years', () => {
+  it('correctly handles earlier/backdated joining dates from past years and slash formats', () => {
     const parsedPast = parseFlexibleDate('15 Aug 2024');
     expect(parsedPast.getFullYear()).toBe(2024);
     expect(parsedPast.getMonth()).toBe(7); // August is 0-indexed 7
     expect(parsedPast.getDate()).toBe(15);
 
+    const parsedSlash = parseFlexibleDate('15/08/2024');
+    expect(parsedSlash.getFullYear()).toBe(2024);
+    expect(parsedSlash.getMonth()).toBe(7);
+    expect(parsedSlash.getDate()).toBe(15);
+
     const nextDue = calculateNextDueDate('2024-08-15', 1);
     expect(nextDue).toBe('2024-09-15');
+  });
+
+  it('clamps impossible calendar days like Feb 31 without overflowing to March', () => {
+    const clamped = parseFlexibleDate('2026-02-31');
+    expect(clamped.getFullYear()).toBe(2026);
+    expect(clamped.getMonth()).toBe(1); // February
+    expect(clamped.getDate()).toBe(28);
   });
 
   it('correctly parses leap year backdated joining dates', () => {
@@ -245,6 +269,14 @@ describe('Money & Billing Logic — calculateNextDueDate', () => {
     expect(leapDate.getFullYear()).toBe(2024);
     expect(leapDate.getMonth()).toBe(1);
     expect(leapDate.getDate()).toBe(29);
+  });
+
+  it('normalizes legacy YYYY-MM lastBilledPeriod during migrateToV3', () => {
+    const member = createMockMember({
+      lastBilledPeriod: '2026-01',
+    });
+    const migrated = migrateToV3({ members: [member], payments: [], settings: mockSettings });
+    expect(migrated.members[0].lastBilledPeriod).toBe('January 2026');
   });
 });
 
@@ -302,6 +334,25 @@ describe('Money & Billing Logic — processRecurringBilling', () => {
     expect(updated.lastBilledPeriod).toBe('February 2026');
     expect(updated.nextDueDate).toBe('2026-03-15');
     expect(result.newTransactions).toHaveLength(0);
+  });
+
+  it('accrues multi-month offline arrears across elapsed billing cycles', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-01-15',
+      dueAmount: 0,
+      planFee: 500,
+      advanceCredit: 0,
+      lastBilledPeriod: 'December 2025',
+    });
+
+    const reserveReceipt = () => 'RG-2026-1055';
+    const refDate = new Date(2026, 2, 20); // 20 Mar 2026 -> Jan 15, Feb 15, Mar 15 elapsed (3 cycles)
+    const result = processRecurringBilling([member], mockSettings, reserveReceipt, refDate);
+
+    const updated = result.updatedMembers[0];
+    expect(updated.dueAmount).toBe(1500); // 3 * 500
+    expect(updated.nextDueDate).toBe('2026-04-15');
+    expect(updated.lastBilledPeriod).toBe('March 2026');
   });
 
   it('applies partial advance credit and accrues the remainder', () => {

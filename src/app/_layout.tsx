@@ -6,7 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Sentry from '@sentry/react-native';
-import { GymProvider } from '../context/GymContext';
+import { GymProvider, useGym } from '../context/GymContext';
 import { AlertProvider } from '../context/AlertContext';
 
 const sentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
@@ -24,26 +24,36 @@ if (Platform.OS !== 'web') {
   SplashScreen.preventAutoHideAsync().catch(() => {});
 }
 
-function RootLayout() {
+function SplashHydrationGate({ children }: { children: React.ReactNode }) {
+  const { isHydrated } = useGym();
+
   useEffect(() => {
-    // Hide splash once the app is loaded
-    if (Platform.OS !== 'web') {
+    if (isHydrated && Platform.OS !== 'web') {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, []);
+  }, [isHydrated]);
 
+  return <>{children}</>;
+}
+
+function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#F8F9FA' }}>
       <SafeAreaProvider>
         <GymProvider>
-          <AlertProvider>
-            <StatusBar style="dark" />
-            <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
-              <Stack.Screen name="index" options={{ headerShown: false }} />
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen name="add-member" options={{ headerShown: false, presentation: 'card' }} />
-            </Stack>
-          </AlertProvider>
+          <SplashHydrationGate>
+            <AlertProvider>
+              <StatusBar style="dark" />
+              <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
+                <Stack.Screen name="index" options={{ headerShown: false }} />
+                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                <Stack.Screen
+                  name="add-member"
+                  options={{ headerShown: false, presentation: 'card' }}
+                />
+              </Stack>
+            </AlertProvider>
+          </SplashHydrationGate>
         </GymProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

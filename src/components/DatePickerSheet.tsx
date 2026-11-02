@@ -47,6 +47,7 @@ const MONTH_NAMES = [
 ];
 
 const WEEKDAY_NAMES = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const LONG_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function getRelativeDateLabel(date: Date): string {
   const today = new Date();
@@ -135,7 +136,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
   }, [activeDate]);
 
   const weekdayName = useMemo(() => {
-    return activeDate.toLocaleDateString('en-US', { weekday: 'long' });
+    return LONG_WEEKDAYS[activeDate.getDay()] || 'Monday';
   }, [activeDate]);
 
   const relativeLabel = useMemo(() => {

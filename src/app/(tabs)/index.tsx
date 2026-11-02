@@ -34,7 +34,7 @@ import { WaveBackground } from '../../components/animated/WaveBackground';
 import { AnimatedCircularProgress } from '../../components/animated/AnimatedCircularProgress';
 import { NumberTicker } from '../../components/animated/NumberTicker';
 import { AmbientParticles } from '../../components/animated/AmbientParticles';
-import { formatRupees } from '../../utils/format';
+import { formatRupees, formatMonthYearPeriod } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { Member } from '../../types';
 
@@ -99,7 +99,7 @@ export default function OverviewScreen() {
     setIsDetailOpen(true);
   };
 
-  const currentMonthName = new Date().toLocaleString('en-US', { month: 'long' }).toUpperCase();
+  const currentMonthName = formatMonthYearPeriod(new Date()).split(' ')[0].toUpperCase();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>

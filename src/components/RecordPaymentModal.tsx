@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Modal,
   View,
@@ -10,6 +10,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import {
   IndianRupee,
@@ -76,7 +77,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     return activeMembers.filter((m) => m.dueAmount > 0);
   }, [activeMembers]);
 
-  const handleModalShow = () => {
+  const initializeSelection = useCallback(() => {
     const targetId =
       preSelectedMemberId ||
       activeMembers.find((x) => x.dueAmount > 0)?.id ||
@@ -86,13 +87,22 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     const m = activeMembers.find((x) => x.id === targetId);
     if (m && m.dueAmount > 0) {
       setAmountStr(m.dueAmount.toString());
+    } else if (m) {
+      setAmountStr(String(m.planFee || 500));
     } else {
       setAmountStr('');
     }
     setSearchQuery('');
     setPickerFilter('PENDING');
     setIsPickerOpen(false);
-  };
+  }, [preSelectedMemberId, activeMembers]);
+
+  useEffect(() => {
+    if (visible) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      initializeSelection();
+    }
+  }, [visible, initializeSelection]);
 
   const selectedMember = useMemo(() => {
     return activeMembers.find((m) => m.id === selectedMemberId) || activeMembers[0];
@@ -186,7 +196,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           onClose();
         }
       }}
-      onShow={handleModalShow}
+      onShow={initializeSelection}
     >
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -296,10 +306,14 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         onPress={() => handleSelectMember(m)}
                         haptic="light"
                       >
-                        <View style={[styles.rowAvatar, isSelected && styles.rowAvatarSelected]}>
-                          <Text style={[styles.rowAvatarText, isSelected && styles.rowAvatarTextSelected]}>
-                            {m.initials}
-                          </Text>
+                        <View style={[styles.rowAvatar, isSelected && styles.rowAvatarSelected, { overflow: 'hidden' }]}>
+                          {m.photoUri ? (
+                            <Image source={{ uri: m.photoUri }} style={{ width: '100%', height: '100%' }} />
+                          ) : (
+                            <Text style={[styles.rowAvatarText, isSelected && styles.rowAvatarTextSelected]}>
+                              {m.initials}
+                            </Text>
+                          )}
                         </View>
 
                         <View style={styles.rowMemberInfo}>
@@ -367,8 +381,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       }}
                       haptic="selection"
                     >
-                      <View style={styles.selectedAvatar}>
-                        <Text style={styles.selectedAvatarText}>{selectedMember.initials}</Text>
+                      <View style={[styles.selectedAvatar, { overflow: 'hidden' }]}>
+                        {selectedMember.photoUri ? (
+                          <Image source={{ uri: selectedMember.photoUri }} style={{ width: '100%', height: '100%' }} />
+                        ) : (
+                          <Text style={styles.selectedAvatarText}>{selectedMember.initials}</Text>
+                        )}
                       </View>
 
                       <View style={styles.selectedMemberInfo}>
@@ -417,10 +435,14 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                               style={[styles.quickChip, isSelected && styles.quickChipActive]}
                               haptic="light"
                             >
-                              <View style={[styles.quickAvatarCircle, isSelected && styles.quickAvatarCircleActive]}>
-                                <Text style={[styles.quickAvatarText, isSelected && styles.quickAvatarTextActive]}>
-                                  {m.initials}
-                                </Text>
+                              <View style={[styles.quickAvatarCircle, isSelected && styles.quickAvatarCircleActive, { overflow: 'hidden' }]}>
+                                {m.photoUri ? (
+                                  <Image source={{ uri: m.photoUri }} style={{ width: '100%', height: '100%' }} />
+                                ) : (
+                                  <Text style={[styles.quickAvatarText, isSelected && styles.quickAvatarTextActive]}>
+                                    {m.initials}
+                                  </Text>
+                                )}
                               </View>
                               <Text style={[styles.quickChipName, isSelected && styles.quickChipNameActive]}>
                                 {m.fullName.split(' ')[0]}

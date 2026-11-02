@@ -16,6 +16,7 @@ import {
 import {
   calculateNextDueDate,
   parseFlexibleDate,
+  resolvePlanDurationMonths,
 } from './migrations';
 
 export interface MemberDueStatusResult {
@@ -58,44 +59,71 @@ export const computeMemberDueStatus = (
 
   const now = referenceDate || new Date();
   const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const currentPeriod = formatMonthYearPeriod(now);
 
   let targetDueDate: Date;
   if (member.nextDueDate) {
     targetDueDate = parseFlexibleDate(member.nextDueDate);
   } else {
     const parsedJoined = parseFlexibleDate(member.joinedDate || member.billingStartDate || '');
-    const dueDay = !isNaN(parsedJoined.getDate()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
+    const dueDay =
+      !isNaN(parsedJoined.getDate()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
     const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     targetDueDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dueDay, daysInThisMonth));
   }
 
-  const targetZero = new Date(targetDueDate.getFullYear(), targetDueDate.getMonth(), targetDueDate.getDate());
+  const targetZero = new Date(
+    targetDueDate.getFullYear(),
+    targetDueDate.getMonth(),
+    targetDueDate.getDate()
+  );
   const diffTime = todayZero.getTime() - targetZero.getTime();
   const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
+  // If fee was explicitly waived for the current period and dueAmount is 0, keep Paid/Waived
+  if (
+    member.dueAmount === 0 &&
+    Array.isArray(member.waivedPeriods) &&
+    member.waivedPeriods.includes(currentPeriod)
+  ) {
+    return {
+      dueStatusText: 'Waived',
+      status: 'PAID',
+      dueAmount: 0,
+      isOverdue: false,
+      daysRemainingOrOverdue: 0,
+    };
+  }
+
   if (member.dueAmount > 0) {
+    const effectiveStoredDue = Math.max(0, member.dueAmount - (member.advanceCredit || 0));
+    const displayStatus: PaymentStatus =
+      member.status === 'PARTIAL' && diffDays <= 0 ? 'PARTIAL' : 'PENDING';
     if (diffDays > 0) {
       return {
         dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
         status: 'PENDING',
-        dueAmount: member.dueAmount,
+        dueAmount: effectiveStoredDue,
         isOverdue: true,
         daysRemainingOrOverdue: diffDays,
       };
     } else if (diffDays === 0) {
       return {
         dueStatusText: 'Due today',
-        status: 'PENDING',
-        dueAmount: member.dueAmount,
+        status: displayStatus,
+        dueAmount: effectiveStoredDue,
         isOverdue: false,
         daysRemainingOrOverdue: 0,
       };
     } else {
       const daysLeft = Math.abs(diffDays);
       return {
-        dueStatusText: `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
-        status: 'PENDING',
-        dueAmount: member.dueAmount,
+        dueStatusText:
+          member.status === 'PARTIAL'
+            ? `₹${effectiveStoredDue} remaining`
+            : `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
+        status: displayStatus,
+        dueAmount: effectiveStoredDue,
         isOverdue: false,
         daysRemainingOrOverdue: daysLeft,
       };
@@ -205,6 +233,7 @@ export const processRecurringBilling = (
   const now = referenceDate || new Date();
   const todayStr = toLocalISODate(now);
   const currentPeriod = formatMonthYearPeriod(now);
+  const currentIsoPeriod = todayStr.slice(0, 7);
 
   let hasChanges = false;
   const newTxns: PaymentTransaction[] = [];
@@ -213,13 +242,25 @@ export const processRecurringBilling = (
     if (m.isArchived) return m;
     if (currentSettings.absentMonthPolicy && m.isAbsent) return m;
     if (!m.nextDueDate || m.nextDueDate > todayStr) return m;
-    if (m.lastBilledPeriod === currentPeriod) return m;
-    if (m.waivedPeriods && m.waivedPeriods.includes(currentPeriod)) return m;
+    if (m.lastBilledPeriod === currentPeriod || m.lastBilledPeriod === currentIsoPeriod) return m;
+    if (
+      m.waivedPeriods &&
+      (m.waivedPeriods.includes(currentPeriod) || m.waivedPeriods.includes(currentIsoPeriod))
+    ) {
+      return m;
+    }
 
     hasChanges = true;
-    const planFee = typeof m.planFee === 'number' && m.planFee > 0 ? m.planFee : 500;
-    const durationMonths = Math.max(1, m.planDurationMonths || 1);
-    const preferredDay = parseFlexibleDate(m.joinedDate).getDate();
+    const planFee =
+      typeof m.planFee === 'number' && m.planFee > 0
+        ? m.planFee
+        : currentSettings.monthlyFee || 500;
+    const durationMonths = resolvePlanDurationMonths(
+      m.plan,
+      currentSettings,
+      m.planDurationMonths
+    );
+    const preferredDay = parseFlexibleDate(m.joinedDate || m.billingStartDate).getDate();
 
     // Step forward cycle-by-cycle to count all elapsed billing cycles (capped at 12)
     let cyclesElapsed = 0;
@@ -238,7 +279,8 @@ export const processRecurringBilling = (
 
     const newNextDueDate = cursorDueDate;
     const totalCycleCharge = planFee * Math.max(1, cyclesElapsed);
-    const advance = typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
+    const advance =
+      typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
 
     if (advance >= totalCycleCharge) {
       const remainingAdvance = advance - totalCycleCharge;
