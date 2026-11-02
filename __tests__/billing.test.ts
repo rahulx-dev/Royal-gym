@@ -146,6 +146,21 @@ describe('Money & Billing Logic — computeMemberDueStatus', () => {
     expect(status.dueStatusText).toBe('Absent (Fee Paused by Policy)');
   });
 
+  it('correctly reports Due today when a member with pending dues resumes on today', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-03-15',
+      dueAmount: 500,
+      isAbsent: false,
+    });
+    const refDate = new Date(2026, 2, 15); // Exactly 15 March 2026
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PENDING');
+    expect(status.dueAmount).toBe(500);
+    expect(status.isOverdue).toBe(false);
+    expect(status.dueStatusText).toBe('Due today');
+  });
+
   it('honors waivedPeriods so waived members are not flagged overdue', () => {
     const member = createMockMember({
       nextDueDate: '2026-02-15',

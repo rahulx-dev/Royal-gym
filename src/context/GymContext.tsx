@@ -1009,21 +1009,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const restoredDue =
           typeof m.pausedDueAmount === 'number' ? m.pausedDueAmount : m.dueAmount;
         let resumedNextDue = m.nextDueDate;
-        if (restoredDue === 0 && (!resumedNextDue || resumedNextDue <= todayIso)) {
-          const durationMonths = resolvePlanDurationMonths(
-            m.plan,
-            settings,
-            m.planDurationMonths
-          );
-          const preferredDay = parseFlexibleDate(
-            m.joinedDate || m.billingStartDate
-          ).getDate();
-          resumedNextDue = calculateNextDueDate(
-            todayIso,
-            durationMonths,
-            settings.dueDatePolicy,
-            preferredDay
-          );
+        if (!resumedNextDue || resumedNextDue <= todayIso) {
+          if (restoredDue === 0) {
+            const durationMonths = resolvePlanDurationMonths(
+              m.plan,
+              settings,
+              m.planDurationMonths
+            );
+            const preferredDay = parseFlexibleDate(
+              m.joinedDate || m.billingStartDate
+            ).getDate();
+            resumedNextDue = calculateNextDueDate(
+              todayIso,
+              durationMonths,
+              settings.dueDatePolicy,
+              preferredDay
+            );
+          } else {
+            resumedNextDue = todayIso;
+          }
         }
 
         return {

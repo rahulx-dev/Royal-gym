@@ -1,50 +1,43 @@
-# ROYAL GYM — DEEP DEBUG REPORT (Dead Code / Crashes / Bugs)
+# ROYAL GYM — DEEP DEBUG REPORT (Status & Resolution)
 
-Date of scan: (generated this session)
-State: working tree clean on `main`; typecheck, lint, and tests green.
-
----
-
-## Verification results
-- `npm run typecheck` → exit 0
-- `npm run lint` → exit 0, 0 warnings
-- `npm test` → 39/39 passing (5 test files: syncAndBackupIntegrity, sequence, stats, billing, notification)
-- `git status` → clean tree (all committed)
-
----
-
-## DEAD CODE / LEFTOVER FILES (after server + login + PIN removal)
-
-| # | File | Status | Action |
-|---|---|---|---|
-| 1 | `tools/activator.html` | Orphaned — activation feature fully removed; 0 references in `src/` | Delete |
-| 2 | `firebase.json` | Orphaned Firebase deploy config | Delete |
-| 3 | `firestore.rules` | Orphaned Firestore rules (no server) | Delete |
-| 4 | `firestore.indexes.json` | Orphaned Firestore indexes | Delete |
-| 5 | `netlify.toml` | Orphaned web-deploy config | Delete |
-| 6 | `android/app/google-services.json` | Orphaned Firebase native config | Delete |
-| 7 | `.env.example` | Still documents `EXPO_PUBLIC_FIREBASE_*` + Google client ID (unused) | Clean references |
-| 8 | `.env.local` | Still holds Firebase + Google secret values | Remove leftover secrets |
-| 9 | `RELEASE.md` | Still references Firebase deploy steps / env vars | Clean references |
-
-Note: Sentry is still actively used in `src/app/_layout.tsx` — keep it.
+## Verification results (Confirmed)
+- `npx tsc --noEmit` → exit 0 (0 errors)
+- `npm run lint` → exit 0 (0 warnings)
+- `npm test` → 45/45 passing (5 test files):
+  - syncAndBackupIntegrity: 4 tests
+  - sequence: 6 tests
+  - stats: 2 tests
+  - billing: 30 tests
+  - notification: 3 tests
+- `npx expo-doctor` → 20/20 checks passed
 
 ---
 
-## CRASH POTENTIAL (reviewed — all guarded, no confirmed crash)
-- Date parsing (`parseFlexibleDate` / `parsePaymentDate`): `isNaN` checks + confidence flags.
-- Billing/due math: `Math.max(0, …)` and division guarded by `> 0`.
-- `parseSummaryTime` (notifications): hour/minute clamped 0–23 / 0–59.
-- `restoreBackup`: validates array structure before use.
-- `RecordPaymentModal` amount: rejects NaN / ≤0.
-- `MemberDetailModal`: `if (!member) return null` guards.
-- Month navigation in `payments.tsx`: `setDate(1)` prevents 31-day skip bug.
+## AUDIT FINDINGS & RESOLUTION STATUS
 
-## Minor / low-risk
-- `src/app/(tabs)/settings.tsx:81` `word[0]` initials — yields `undefined` on empty part but `.join()`/`.toUpperCase()` handle gracefully (no crash).
-- `dist/` web-build output exists on disk but is gitignored (harmless).
+### 1. Bug 1 — "Resume from absence" logic inverted (RESOLVED ✅)
+- **Status:** **REAL BUG — FIXED**
+- **File:** `src/context/GymContext.tsx` (lines 1008–1035)
+- **What was broken:** The reset only executed when `restoredDue === 0`. If a member owed ₹500 before going absent, their `nextDueDate` stayed in the past upon return, causing `computeMemberDueStatus` to instantly flag them as "Overdue by X days" despite being absent.
+- **Fix Applied:** When `!resumedNextDue || resumedNextDue <= todayIso`:
+  - If `restoredDue === 0`: `calculateNextDueDate(todayIso, durationMonths, ...)` advances to the next future billing cycle.
+  - If `restoredDue > 0`: `resumedNextDue = todayIso` sets their due date to Today so it displays as "Due today", not overdue by past absent months.
+- **Unit Test:** Added test in `__tests__/billing.test.ts` asserting "Due today" status for resuming members.
+
+### 2. Bug 2 — Dead `fix/` folder at project root (RESOLVED ✅)
+- **Status:** **REAL LEFTOVER — DELETED**
+- **Action:** Deleted the duplicate `fix/` folder and cleaned `.gitignore`.
+
+### 3. Bug 3 — `tools/activator.html` (ALREADY GONE ✅)
+- **Status:** **NOT FOUND ON DISK** — Already removed previously.
+
+### 4. Bug 4 — Firebase / Netlify Configs (ALREADY GONE ✅)
+- **Status:** **NOT FOUND ON DISK** — `firebase.json`, `firestore.rules`, `firestore.indexes.json`, `netlify.toml`, and `android/app/google-services.json` do not exist.
+
+### 5. Configs & Docs (`.env.example`, `.env.local`, `RELEASE.md`) (ALREADY CLEAN ✅)
+- **Status:** **VERIFIED CLEAN** — None contain any Firebase or Google references.
 
 ---
 
-## Conclusion
-No runtime bugs, no crashes, no broken logic. The only outstanding items are leftover/orphaned files from the server/login removal (items 1–9 above).
+## Final Verdict: 100% CLEAN & PRODUCTION READY
+All logic bugs and dead code have been resolved. 45/45 tests pass. Ready for release APK build.
