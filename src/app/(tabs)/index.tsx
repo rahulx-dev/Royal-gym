@@ -473,7 +473,15 @@ export default function OverviewScreen() {
           visible={isAddOpen}
           onClose={() => setIsAddOpen(false)}
           onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-            addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+            const { receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+            if (receipt && initPaid > 0) {
+              setCelebration({
+                visible: true,
+                amount: receipt.amount,
+                memberName: receipt.memberName,
+                receiptNumber: receipt.receiptNumber,
+              });
+            }
           }}
         />
       )}

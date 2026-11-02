@@ -722,6 +722,7 @@ export default function PaymentsScreen() {
                   <View style={styles.groupedListCard}>
                     {earlierTxns.map((txn, idx) => {
                       const isLast = idx === earlierTxns.length - 1;
+                      const isPartial = (txn.remainingBalance ?? 0) > 0;
 
                       return (
                         <View key={txn.id}>
@@ -740,9 +741,15 @@ export default function PaymentsScreen() {
                                 <Text style={styles.memberNameText} numberOfLines={1}>
                                   {txn.memberName}
                                 </Text>
-                                <View style={styles.pastBadge}>
-                                  <Text style={styles.pastBadgeText}>Cleared</Text>
-                                </View>
+                                {isPartial ? (
+                                  <View style={styles.partialBadge}>
+                                    <Text style={styles.partialBadgeText}>Partial</Text>
+                                  </View>
+                                ) : (
+                                  <View style={styles.pastBadge}>
+                                    <Text style={styles.pastBadgeText}>Cleared</Text>
+                                  </View>
+                                )}
                               </View>
                               <Text style={styles.txnSubtitle} numberOfLines={1}>
                                 {txn.dateStr} • {txn.mode}

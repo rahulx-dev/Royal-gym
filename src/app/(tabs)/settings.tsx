@@ -128,12 +128,17 @@ export default function SettingsScreen() {
       });
       return;
     }
-    updateSettings({ plans: editablePlans });
+    const sanitizedPlans = editablePlans.map((p) => ({
+      ...p,
+      durationMonths: Math.max(1, p.durationMonths || 1),
+      fee: Math.max(0, p.fee || 0),
+    }));
+    updateSettings({ plans: sanitizedPlans });
     playTaptic('success');
     setActiveModal(null);
     showAlert({
       title: 'Plans Updated',
-      message: `${editablePlans.length} plans successfully saved.`,
+      message: `${sanitizedPlans.length} plans successfully saved.`,
       type: 'success',
     });
   };
@@ -743,10 +748,11 @@ export default function SettingsScreen() {
                         <Text style={styles.inputLabel}>MONTHS</Text>
                         <TextInput
                           style={styles.textInput}
-                          value={plan.durationMonths.toString()}
+                          value={plan.durationMonths === 0 ? '' : plan.durationMonths.toString()}
                           onChangeText={(text) => {
                             const copy = [...editablePlans];
-                            copy[index].durationMonths = parseInt(text, 10) || 1;
+                            const cleaned = text.replace(/[^0-9]/g, '');
+                            copy[index].durationMonths = cleaned === '' ? 0 : parseInt(cleaned, 10);
                             setEditablePlans(copy);
                           }}
                           keyboardType="numeric"
@@ -758,10 +764,11 @@ export default function SettingsScreen() {
                         <Text style={styles.inputLabel}>FEE (₹)</Text>
                         <TextInput
                           style={styles.textInput}
-                          value={plan.fee.toString()}
+                          value={plan.fee === 0 ? '' : plan.fee.toString()}
                           onChangeText={(text) => {
                             const copy = [...editablePlans];
-                            copy[index].fee = parseInt(text, 10) || 0;
+                            const cleaned = text.replace(/[^0-9]/g, '');
+                            copy[index].fee = cleaned === '' ? 0 : parseInt(cleaned, 10);
                             setEditablePlans(copy);
                           }}
                           keyboardType="numeric"
