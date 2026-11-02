@@ -60,6 +60,7 @@ export const computeMemberDueStatus = (
   const now = referenceDate || new Date();
   const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const currentPeriod = formatMonthYearPeriod(now);
+  const currentIsoPeriod = toLocalISODate(now).slice(0, 7);
 
   let targetDueDate: Date;
   if (member.nextDueDate) {
@@ -84,7 +85,8 @@ export const computeMemberDueStatus = (
   if (
     member.dueAmount === 0 &&
     Array.isArray(member.waivedPeriods) &&
-    member.waivedPeriods.includes(currentPeriod)
+    (member.waivedPeriods.includes(currentPeriod) ||
+      member.waivedPeriods.includes(currentIsoPeriod))
   ) {
     return {
       dueStatusText: 'Waived',
@@ -183,7 +185,9 @@ export const computeMemberDueStatus = (
 
 /**
  * Parses payment transaction date with confidence tagging.
- * Rejects non-date strings like "Recent" so they don't fall back to Today's date.
+ * Prioritizes `createdAt` and explicit calendar strings in `dateStr` BEFORE
+ * checking relative labels ('Today' / 'Yesterday') so legacy records with
+ * `dateGroup: 'TODAY'` and a past `dateStr` ("15 Jan 2026") are never misclassified as today.
  */
 export const parsePaymentDate = (
   p: PaymentTransaction
@@ -195,20 +199,20 @@ export const parsePaymentDate = (
     }
   }
 
-  if (p.dateStr === 'Today' || p.dateGroup === 'TODAY') {
-    return { date: new Date(), confidence: 'legacy' };
-  }
-  if (p.dateStr === 'Yesterday' || p.dateGroup === 'YESTERDAY') {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return { date: d, confidence: 'legacy' };
-  }
-
   if (p.dateStr && p.dateStr !== 'Recent' && /\d/.test(p.dateStr)) {
     const parsed = parseFlexibleDate(p.dateStr);
     if (!isNaN(parsed.getTime())) {
       return { date: parsed, confidence: 'legacy' };
     }
+  }
+
+  if (p.dateStr === 'Today') {
+    return { date: new Date(), confidence: 'legacy' };
+  }
+  if (p.dateStr === 'Yesterday') {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return { date: d, confidence: 'legacy' };
   }
 
   return { date: new Date(1970, 0, 1), confidence: 'unknown' };

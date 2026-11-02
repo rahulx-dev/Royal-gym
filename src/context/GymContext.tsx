@@ -228,11 +228,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let rawSettings = INITIAL_SETTINGS;
         let rawReceiptSeq = 1001;
         let rawMemberSeq = 101;
+        let loadedFromEnvelope = false;
 
         if (storedEnvelope) {
           try {
             const envelope: DatabaseEnvelope = JSON.parse(storedEnvelope);
             if (envelope && envelope.version === 3 && Array.isArray(envelope.members)) {
+              loadedFromEnvelope = true;
               rawMembers = envelope.members;
               rawPayments = Array.isArray(envelope.payments) ? envelope.payments : [];
               if (envelope.settings && envelope.settings.gymName) {
@@ -253,28 +255,44 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             }
           } catch (err) {
-            console.warn('Failed to parse database envelope:', err);
+            console.warn('Failed to parse database envelope, falling back to v2 keys:', err);
           }
-        } else {
-          // Fallback legacy migration from v2 keys
+        }
+
+        if (!loadedFromEnvelope) {
+          // Fallback legacy migration from v2 keys (isolated try/catch per key)
           if (storedMembers) {
-            const parsed = JSON.parse(storedMembers);
-            if (Array.isArray(parsed)) rawMembers = parsed;
+            try {
+              const parsed = JSON.parse(storedMembers);
+              if (Array.isArray(parsed)) rawMembers = parsed;
+            } catch (err) {
+              console.warn('Failed to parse legacy storedMembers:', err);
+            }
           }
           if (storedPayments) {
-            const parsedP = JSON.parse(storedPayments);
-            if (Array.isArray(parsedP)) rawPayments = parsedP;
+            try {
+              const parsedP = JSON.parse(storedPayments);
+              if (Array.isArray(parsedP)) rawPayments = parsedP;
+            } catch (err) {
+              console.warn('Failed to parse legacy storedPayments:', err);
+            }
           }
           if (storedSettings) {
-            const parsed = JSON.parse(storedSettings);
-            rawSettings = {
-              ...INITIAL_SETTINGS,
-              ...parsed,
-              plans:
-                parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
-                  ? parsed.plans
-                  : DEFAULT_PLANS,
-            };
+            try {
+              const parsed = JSON.parse(storedSettings);
+              if (parsed && typeof parsed === 'object') {
+                rawSettings = {
+                  ...INITIAL_SETTINGS,
+                  ...parsed,
+                  plans:
+                    parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
+                      ? parsed.plans
+                      : DEFAULT_PLANS,
+                };
+              }
+            } catch (err) {
+              console.warn('Failed to parse legacy storedSettings:', err);
+            }
           }
           if (storedReceiptSeq) {
             const num = parseInt(storedReceiptSeq, 10);
@@ -326,7 +344,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         // Persist immediately on first launch or after rollover mutations via writeChainRef
-        if (!storedEnvelope || hasBillingRollover) {
+        if (!loadedFromEnvelope || hasBillingRollover) {
           const initialEnvelope: DatabaseEnvelope = {
             version: 3,
             timestamp: new Date().toISOString(),
@@ -448,7 +466,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           settings.dueDatePolicy,
           preferredDay
         );
-      } while (cursor <= todayIso && storedDue > 0);
+      } while (cursor <= todayIso);
       nextDueStr = cursor;
     }
 
@@ -529,7 +547,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // Record Custom / Partial / Overpayment (Fixes advanceCredit retention & double nextDueDate advancement)
+  // Record Custom / Partial / Overpayment
   const recordCustomPayment = (
     memberId: string,
     amount: number,
@@ -566,7 +584,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const status: 'Cleared' | 'Partial' = calc.remainingDue === 0 ? 'Cleared' : 'Partial';
-    const effectiveTotalFee = computed.dueAmount > 0 ? computed.dueAmount : amount;
+    const effectiveTotalFee =
+      storedDue > 0 ? storedDue : computed.dueAmount > 0 ? planFee : amount;
 
     const historyItem: MemberHistoryItem = {
       id: generateUniqueId('HIS'),
@@ -605,12 +624,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dateConfidence: 'exact',
     };
 
-    // Only advance nextDueDate when clearing a cycle whose nextDueDate was not already advanced
+    // Only advance nextDueDate when clearing an active due (`computed.dueAmount > 0`)
+    // whose nextDueDate was NOT already advanced when `storedDue` was accrued.
+    // If `computed.dueAmount === 0`, the entire payment is already credited to `calc.newAdvance`
+    // and will be automatically consumed on `nextDueDate` by `processRecurringBilling`.
     let nextDueStr = targetMember.nextDueDate;
     const wasAlreadyAdvancedForAccruedDue =
       storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
 
-    if (calc.remainingDue === 0 && !wasAlreadyAdvancedForAccruedDue) {
+    if (computed.dueAmount > 0 && calc.remainingDue === 0 && !wasAlreadyAdvancedForAccruedDue) {
       const durationMonths = resolvePlanDurationMonths(
         targetMember.plan,
         settings,
@@ -619,12 +641,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const preferredDay = parseFlexibleDate(
         targetMember.joinedDate || targetMember.billingStartDate
       ).getDate();
-      nextDueStr = calculateNextDueDate(
-        targetMember.nextDueDate || todayIso,
-        durationMonths,
-        settings.dueDatePolicy,
-        preferredDay
-      );
+      let cursor = targetMember.nextDueDate || todayIso;
+      do {
+        cursor = calculateNextDueDate(
+          cursor,
+          durationMonths,
+          settings.dueDatePolicy,
+          preferredDay
+        );
+      } while (cursor <= todayIso);
+      nextDueStr = cursor;
     }
 
     setMembers((prev) =>
@@ -638,7 +664,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           advanceCredit: calc.newAdvance > 0 ? calc.newAdvance : undefined,
           totalPaid: Number(m.totalPaid || 0) + amount,
           nextDueDate: nextDueStr,
-          lastBilledPeriod: calc.remainingDue === 0 ? currentPeriod : m.lastBilledPeriod,
+          lastBilledPeriod:
+            computed.dueAmount > 0 && calc.remainingDue === 0
+              ? currentPeriod
+              : m.lastBilledPeriod,
           updatedAt: now.toISOString(),
           history: [historyItem, ...(m.history || [])],
         };

@@ -3,13 +3,14 @@ import {
   computeMemberDueStatus,
   processRecurringBilling,
   calculateCustomPaymentDues,
+  parsePaymentDate,
 } from '../src/utils/billing';
 import {
   calculateNextDueDate,
   parseFlexibleDate,
   migrateToV3,
 } from '../src/utils/migrations';
-import { Member, GymSettings } from '../src/types';
+import { Member, GymSettings, PaymentTransaction } from '../src/types';
 
 const mockSettings: GymSettings = {
   gymName: 'Royal Gym',
@@ -278,6 +279,28 @@ describe('Money & Billing Logic — calculateNextDueDate & parseFlexibleDate', (
     const migrated = migrateToV3({ members: [member], payments: [], settings: mockSettings });
     expect(migrated.members[0].lastBilledPeriod).toBe('January 2026');
   });
+
+  it('parses explicit dateStr in parsePaymentDate even if legacy dateGroup is TODAY', () => {
+    const legacyTxn: PaymentTransaction = {
+      id: 'TXN-LEGACY',
+      receiptNumber: 'RG-2026-1001',
+      memberId: 'M-101',
+      memberName: 'Aman Kumar',
+      memberPhone: '9876543210',
+      memberInitials: 'AK',
+      amount: 500,
+      mode: 'UPI',
+      dateGroup: 'TODAY',
+      dateStr: '15 Jan 2026',
+      time: '10:00 AM',
+      status: 'Completed',
+    };
+    const parsed = parsePaymentDate(legacyTxn);
+    expect(parsed.confidence).toBe('legacy');
+    expect(parsed.date.getFullYear()).toBe(2026);
+    expect(parsed.date.getMonth()).toBe(0); // January, NOT current month
+    expect(parsed.date.getDate()).toBe(15);
+  });
 });
 
 describe('Money & Billing Logic — processRecurringBilling', () => {
@@ -372,7 +395,7 @@ describe('Money & Billing Logic — processRecurringBilling', () => {
     expect(updated.dueAmount).toBe(300); // 500 - 200
     expect(updated.advanceCredit).toBeUndefined();
     expect(updated.status).toBe('PENDING');
-    expect(updated.dueStatusText).toBe('Due ₹300');
+    expect(statusTextCheck(updated.dueStatusText)).toBe(true);
   });
 
   it('skips members who have already been billed for the current period', () => {
@@ -404,3 +427,7 @@ describe('Money & Billing Logic — processRecurringBilling', () => {
     expect(result.newTransactions).toHaveLength(0);
   });
 });
+
+function statusTextCheck(text: string): boolean {
+  return text === 'Due ₹300';
+}
