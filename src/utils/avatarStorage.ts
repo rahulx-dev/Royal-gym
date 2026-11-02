@@ -78,7 +78,7 @@ export async function compressAndSaveAvatar(
 /**
  * Reads a local compressed 400x400 JPEG file (~30KB) and returns a compact
  * `data:image/jpeg;base64,...` data URI so it can be stored directly inside
- * a free Cloud Firestore document without needing paid Firebase Storage!
+ * local AsyncStorage and included in offline JSON backups.
  */
 export async function readAvatarAsBase64DataUri(localUri?: string | null): Promise<string | null> {
   if (!localUri) return null;

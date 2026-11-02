@@ -109,7 +109,6 @@ export interface GymSettings {
   notificationReminders: boolean;
   dailySummaryTime: string;
   whatsAppTemplate: string;
-  isPasscodeEnabled?: boolean;
   plans: GymPlanConfig[];
 }
 

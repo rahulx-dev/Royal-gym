@@ -25,7 +25,6 @@ const mockSettings: GymSettings = {
   notificationReminders: true,
   dailySummaryTime: '08:00 AM',
   whatsAppTemplate: 'Hello {name}',
-  isPasscodeEnabled: false,
   plans: [
     { id: 'p1', name: '1 Month Plan', durationMonths: 1, fee: 500 },
     { id: 'p2', name: '3 Months Plan', durationMonths: 3, fee: 1400 },

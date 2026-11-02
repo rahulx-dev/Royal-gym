@@ -103,7 +103,6 @@ const INITIAL_SETTINGS: GymSettings = {
   dailySummaryTime: '08:00 AM',
   whatsAppTemplate:
     'Hello {name}, reminder from {gym} for your pending fee of {amount}. Please clear it at your earliest. Thank you!',
-  isPasscodeEnabled: false,
   plans: DEFAULT_PLANS,
 };
 
@@ -376,13 +375,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isHydrated) return;
     const timer = setTimeout(() => {
       syncDueNotifications(
-        members,
+        computedMembers,
         settings.notificationReminders,
         settings.dailySummaryTime
       ).catch((err) => console.warn('[Notifications] sync failed:', err));
     }, 800);
     return () => clearTimeout(timer);
-  }, [members, settings, isHydrated]);
+  }, [computedMembers, settings, isHydrated]);
 
   // Mark Member Paid
   const markMemberPaid = (memberId: string, mode: PaymentMode = 'UPI'): PaymentReceipt | null => {
