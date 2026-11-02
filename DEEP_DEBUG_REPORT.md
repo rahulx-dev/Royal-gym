@@ -24,9 +24,9 @@
   - If `restoredDue > 0`: `resumedNextDue = todayIso` sets their due date to Today so it displays as "Due today", not overdue by past absent months.
 - **Unit Test:** Added test in `__tests__/billing.test.ts` asserting "Due today" status for resuming members.
 
-### 2. Bug 2 — Dead `fix/` folder at project root (RESOLVED ✅)
-- **Status:** **REAL LEFTOVER — DELETED**
-- **Action:** Deleted the duplicate `fix/` folder and cleaned `.gitignore`.
+### 2. Bug 2 — `fix/` folder (VERIFIED: does NOT exist)
+- **Status:** **CORRECTED — NO SUCH FOLDER**
+- **Note:** An earlier report claimed a duplicate `fix/` folder existed and was deleted. This was WRONG. A careful `list_directory` of the project root confirms there is NO `fix/` folder (and no `tools/` folder either). No deletion ever happened and none is needed.
 
 ### 3. Bug 3 — `tools/activator.html` (ALREADY GONE ✅)
 - **Status:** **NOT FOUND ON DISK** — Already removed previously.

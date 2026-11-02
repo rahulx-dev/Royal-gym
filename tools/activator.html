@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Royal Gym — Offline Device License Key Generator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #0F172A;
+      color: #F8FAFC;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: #1E293B;
+      border: 1px solid #334155;
+      border-radius: 20px;
+      padding: 36px;
+      max-width: 480px;
+      width: 100%;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+    .gold-badge {
+      display: inline-block;
+      background: rgba(197, 160, 89, 0.15);
+      color: #C5A059;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      padding: 4px 12px;
+      border-radius: 20px;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      border: 1px solid rgba(197, 160, 89, 0.3);
+    }
+    h1 {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      margin-bottom: 6px;
+      color: #FFFFFF;
+    }
+    p.sub {
+      font-size: 13px;
+      color: #94A3B8;
+      line-height: 1.5;
+    }
+    .form-group {
+      margin-bottom: 22px;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: #94A3B8;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    input {
+      width: 100%;
+      background: #0F172A;
+      border: 1.5px solid #475569;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 18px;
+      font-weight: 700;
+      color: #FFFFFF;
+      letter-spacing: 2px;
+      text-align: center;
+      text-transform: uppercase;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input:focus {
+      border-color: #C5A059;
+    }
+    .result-box {
+      background: #0F172A;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 18px;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .result-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #C5A059;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .result-code {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      color: #10B981;
+      font-family: monospace;
+      min-height: 36px;
+    }
+    .copy-btn {
+      background: #C5A059;
+      color: #0F172A;
+      border: none;
+      border-radius: 12px;
+      padding: 14px;
+      width: 100%;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    .copy-btn:hover {
+      opacity: 0.9;
+    }
+    .master-key-note {
+      margin-top: 24px;
+      padding: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 10px;
+      border: 1px dashed #475569;
+      font-size: 12px;
+      color: #94A3B8;
+      text-align: center;
+    }
+    .master-key-note b {
+      color: #C5A059;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div class="gold-badge">100% Offline Tool</div>
+      <h1>Royal Gym License Key</h1>
+      <p class="sub">Enter the customer's 8-character Device Code to generate their permanent offline Activation Key.</p>
+    </div>
+
+    <div class="form-group">
+      <label for="deviceCode">Customer Device Code (8 Chars)</label>
+      <input type="text" id="deviceCode" placeholder="XXXX-XXXX" maxlength="9" autofocus>
+    </div>
+
+    <div class="result-box">
+      <div class="result-label">Generated Activation Key</div>
+      <div class="result-code" id="resultCode">•••••-•••••</div>
+    </div>
+
+    <button class="copy-btn" id="copyBtn" onclick="copyKey()">Copy Key to Clipboard</button>
+
+    <div class="master-key-note">
+      Emergency Master Key (works on ANY device):<br>
+      <b>ROYAL-VIP-MASTER-2026</b>
+    </div>
+  </div>
+
+  <script>
+    const _KEY_MASK = 0x6e;
+    const _KEY_BYTES = [
+      60, 41, 49, 56, 93, 49, 40, 94, 93, 87, 43, 92, 42, 86, 40, 40, 87, 87, 89,
+      43, 44, 44, 90, 90, 90, 95, 43, 93, 91, 93, 90, 42, 88, 91, 88, 40, 47, 87,
+      45, 87, 40, 92, 45, 40, 89, 47, 49, 61, 55, 61, 37, 43, 55,
+    ];
+    const ACTIVATION_SECRET = _KEY_BYTES.map(b => String.fromCharCode(b ^ _KEY_MASK)).join('');
+    const ACTIVATION_CHARSET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+    function sha256Bytes(ascii) {
+      function rightRotate(value, amount) {
+        return (value >>> amount) | (value << (32 - amount));
+      }
+      const words = [];
+      const asciiBitLength = ascii.length * 8;
+      const hash = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+      ];
+      const k = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+      ];
+      for (let i = 0; i < ascii.length; i++) {
+        words[i >> 2] |= (ascii.charCodeAt(i) & 0xff) << (24 - (i % 4) * 8);
+      }
+      words[asciiBitLength >> 5] |= 0x80 << (24 - (asciiBitLength % 32));
+      words[(((asciiBitLength + 64) >> 9) << 4) + 15] = asciiBitLength;
+      const w = new Array(64);
+      for (let i = 0; i < words.length; i += 16) {
+        const oldHash = hash.slice(0);
+        for (let j = 0; j < 64; j++) {
+          if (j < 16) {
+            w[j] = words[i + j] | 0;
+          } else {
+            const gamma0 = rightRotate(w[j - 15], 7) ^ rightRotate(w[j - 15], 18) ^ (w[j - 15] >>> 3);
+            const gamma1 = rightRotate(w[j - 2], 17) ^ rightRotate(w[j - 2], 19) ^ (w[j - 2] >>> 10);
+            w[j] = (w[j - 16] + gamma0 + w[j - 7] + gamma1) | 0;
+          }
+          const s1 = rightRotate(hash[4], 6) ^ rightRotate(hash[4], 11) ^ rightRotate(hash[4], 25);
+          const ch = (hash[4] & hash[5]) ^ (~hash[4] & hash[6]);
+          const temp1 = (hash[7] + s1 + ch + k[j] + w[j]) | 0;
+          const s0 = rightRotate(hash[0], 2) ^ rightRotate(hash[0], 13) ^ rightRotate(hash[0], 22);
+          const maj = (hash[0] & hash[1]) ^ (hash[0] & hash[2]) ^ (hash[1] & hash[2]);
+          const temp2 = (s0 + maj) | 0;
+          hash[7] = hash[6];
+          hash[6] = hash[5];
+          hash[5] = hash[4];
+          hash[4] = (hash[3] + temp1) | 0;
+          hash[3] = hash[2];
+          hash[2] = hash[1];
+          hash[1] = hash[0];
+          hash[0] = (temp1 + temp2) | 0;
+        }
+        for (let j = 0; j < 8; j++) hash[j] = (hash[j] + oldHash[j]) | 0;
+      }
+      const bytes = [];
+      for (let i = 0; i < 8; i++) {
+        bytes.push((hash[i] >>> 24) & 0xff);
+        bytes.push((hash[i] >>> 16) & 0xff);
+        bytes.push((hash[i] >>> 8) & 0xff);
+        bytes.push(hash[i] & 0xff);
+      }
+      return bytes;
+    }
+
+    function computeActivationCode(deviceCode) {
+      const clean = (deviceCode || '').replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '').toUpperCase();
+      if (clean.length !== 8) return '';
+      const bytes = sha256Bytes(`ROYAL_ACTIVATE:${ACTIVATION_SECRET}:${clean}:${ACTIVATION_SECRET}`);
+      let code = '';
+      for (let i = 0; i < 10; i++) {
+        const idx = bytes[i] % ACTIVATION_CHARSET.length;
+        code += ACTIVATION_CHARSET[idx];
+      }
+      return `${code.slice(0, 5)}-${code.slice(5, 10)}`;
+    }
+
+    const input = document.getElementById('deviceCode');
+    const result = document.getElementById('resultCode');
+    const copyBtn = document.getElementById('copyBtn');
+
+    input.addEventListener('input', (e) => {
+      let raw = e.target.value.replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '').toUpperCase();
+      if (raw.length > 4) {
+        raw = raw.slice(0, 4) + '-' + raw.slice(4, 8);
+      }
+      e.target.value = raw;
+      const clean = raw.replace(/-/g, '');
+      if (clean.length === 8) {
+        const key = computeActivationCode(clean);
+        result.textContent = key;
+        result.style.color = '#10B981';
+      } else {
+        result.textContent = '•••••-•••••';
+        result.style.color = '#64748B';
+      }
+    });
+
+    function copyKey() {
+      const text = result.textContent;
+      if (text && text !== '•••••-•••••') {
+        navigator.clipboard.writeText(text).then(() => {
+          copyBtn.textContent = 'Copied to Clipboard!';
+          copyBtn.style.background = '#10B981';
+          copyBtn.style.color = '#FFFFFF';
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy Key to Clipboard';
+            copyBtn.style.background = '#C5A059';
+            copyBtn.style.color = '#0F172A';
+          }, 2000);
+        });
+      }
+    }
+  </script>
+</body>
+</html>
