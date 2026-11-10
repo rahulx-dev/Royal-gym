@@ -16,7 +16,8 @@ import {
   computeActivationCode,
   verifyActivationCode,
 } from '../src/utils/activation';
-import { MASTER_ACTIVATION_KEY } from '../src/constants/activation';
+
+const MASTER_ACTIVATION_KEY = 'ROYAL-VIP-MASTER-2026';
 
 describe('Offline Device Activation System', () => {
   it('computes deterministic sha256 bytes correctly', () => {

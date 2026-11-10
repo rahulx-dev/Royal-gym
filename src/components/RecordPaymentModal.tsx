@@ -114,9 +114,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     const q = searchQuery.toLowerCase().trim();
     return baseList.filter(
       (m) =>
-        m.fullName.toLowerCase().includes(q) ||
-        m.phone.toLowerCase().includes(q) ||
-        m.id.toLowerCase().includes(q)
+        (m.fullName && m.fullName.toLowerCase().includes(q)) ||
+        (m.phone && m.phone.toLowerCase().includes(q)) ||
+        (m.id && m.id.toLowerCase().includes(q))
     );
   }, [activeMembers, pendingMembers, pickerFilter, searchQuery]);
 
@@ -495,7 +495,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     <TextInput
                       style={styles.amountInput}
                       keyboardType="numeric"
-                      placeholder="500"
+                      placeholder="Enter amount received in ₹"
                       placeholderTextColor="#94A3B8"
                       value={amountStr}
                       onChangeText={(val) => setAmountStr(val.replace(/[^0-9]/g, ''))}
@@ -504,18 +504,26 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
                   {/* Quick Amount Suggestion Chips */}
                   <View style={styles.amountChipsRow}>
-                    {[500, 1000, 1500].map((amt) => (
-                      <TouchableOpacity
-                        key={amt}
-                        style={styles.amtChip}
-                        onPress={() => {
-                          playTaptic('light');
-                          setAmountStr(amt.toString());
-                        }}
-                      >
-                        <Text style={styles.amtChipText}>₹{amt}</Text>
-                      </TouchableOpacity>
-                    ))}
+                    {(() => {
+                      const baseFee = selectedMember?.planFee || 500;
+                      const chips = [
+                        Math.round(baseFee / 2),
+                        baseFee,
+                        Math.round(baseFee * 1.5),
+                      ].filter((v, i, a) => v > 0 && a.indexOf(v) === i);
+                      return chips.map((amt) => (
+                        <TouchableOpacity
+                          key={amt}
+                          style={styles.amtChip}
+                          onPress={() => {
+                            playTaptic('light');
+                            setAmountStr(amt.toString());
+                          }}
+                        >
+                          <Text style={styles.amtChipText}>₹{amt}</Text>
+                        </TouchableOpacity>
+                      ));
+                    })()}
                     {selectedMember && selectedMember.dueAmount > 0 && (
                       <TouchableOpacity
                         style={[styles.amtChip, styles.amtChipHighlight]}
@@ -563,7 +571,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   <Text style={styles.label}>OPTIONAL RECEIPT NOTE</Text>
                   <TextInput
                     style={styles.noteInput}
-                    placeholder="e.g. Paid for current cycle"
+                    placeholder="Add receipt note or reference (optional)"
                     placeholderTextColor="#94A3B8"
                     value={note}
                     onChangeText={setNote}

@@ -39,9 +39,11 @@ const createClampedDate = (year: number, monthIndex: number, day: number): Date 
  * full dates ("15 Aug 2024"), or short display dates ("30 Oct")
  * across Hermes (iOS/Android) and V8 without month-overflow bugs.
  */
-export const parseFlexibleDate = (dateStr?: string): Date => {
-  if (!dateStr || typeof dateStr !== 'string') return new Date();
+export const parseFlexibleDate = (dateStr?: string, fallback?: Date): Date => {
+  const invalidFallback = fallback || new Date(NaN);
+  if (!dateStr || typeof dateStr !== 'string') return invalidFallback;
   const trimmed = dateStr.trim();
+  if (!trimmed) return invalidFallback;
 
   // 1. Direct ISO YYYY-MM-DD (or YYYY-MM-DDTHH:mm...) parse in local time
   const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
@@ -84,7 +86,7 @@ export const parseFlexibleDate = (dateStr?: string): Date => {
 
   // 5. Fallback standard Date constructor
   const parsed = new Date(trimmed);
-  return !isNaN(parsed.getTime()) ? parsed : new Date();
+  return !isNaN(parsed.getTime()) ? parsed : invalidFallback;
 };
 
 export const resolvePlanDurationMonths = (
@@ -118,7 +120,8 @@ export const calculateNextDueDate = (
   dueDatePolicy?: string,
   preferredDay?: number
 ): string => {
-  const baseDate = parseFlexibleDate(billingStartDateStr);
+  const parsed = parseFlexibleDate(billingStartDateStr);
+  const baseDate = !isNaN(parsed.getTime()) ? parsed : new Date();
   const isFirstOfMonthPolicy =
     typeof dueDatePolicy === 'string' &&
     dueDatePolicy.toLowerCase().includes('1st of every month');
@@ -159,19 +162,30 @@ export const migrateToV3 = (raw: {
   const migratedMembers: Member[] = (Array.isArray(raw.members) ? raw.members : []).map((m) => {
     const durationMonths = resolvePlanDurationMonths(m.plan, raw.settings, m.planDurationMonths);
 
-    const billingStartDate = m.billingStartDate
-      ? toLocalISODate(parseFlexibleDate(m.billingStartDate))
-      : m.joinedDate
-      ? toLocalISODate(parseFlexibleDate(m.joinedDate))
-      : todayStr;
+    const parsedBillingStart = m.billingStartDate ? parseFlexibleDate(m.billingStartDate) : null;
+    const parsedJoined = m.joinedDate ? parseFlexibleDate(m.joinedDate) : null;
 
-    const preferredDay = m.joinedDate
-      ? parseFlexibleDate(m.joinedDate).getDate()
-      : parseFlexibleDate(billingStartDate).getDate();
+    const billingStartDate =
+      parsedBillingStart && !isNaN(parsedBillingStart.getTime())
+        ? toLocalISODate(parsedBillingStart)
+        : parsedJoined && !isNaN(parsedJoined.getTime())
+        ? toLocalISODate(parsedJoined)
+        : todayStr;
 
-    let nextDueDate = m.nextDueDate
-      ? toLocalISODate(parseFlexibleDate(m.nextDueDate))
-      : undefined;
+    const preferredDay =
+      parsedJoined && !isNaN(parsedJoined.getTime())
+        ? parsedJoined.getDate()
+        : parsedBillingStart && !isNaN(parsedBillingStart.getTime())
+        ? parsedBillingStart.getDate()
+        : 1;
+
+    let nextDueDate: string | undefined = undefined;
+    if (m.nextDueDate) {
+      const parsedNext = parseFlexibleDate(m.nextDueDate);
+      if (!isNaN(parsedNext.getTime())) {
+        nextDueDate = toLocalISODate(parsedNext);
+      }
+    }
 
     if (!nextDueDate) {
       if (m.dueAmount === 0 && m.status === 'PAID') {

@@ -24,7 +24,6 @@ import {
   Check,
   ChevronRight,
   X,
-  RotateCcw,
   Plus,
   Trash2,
   FileSpreadsheet,
@@ -39,6 +38,9 @@ import { playTaptic } from '../../utils/haptics';
 import { styles } from './settings.styles';
 import { requestNotificationPermission, cancelAllDueNotifications } from '../../services/notificationService';
 import { useRoyalAlert } from '../../context/AlertContext';
+import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 
 export default function SettingsScreen() {
   const {
@@ -48,7 +50,6 @@ export default function SettingsScreen() {
     payments,
     exportBackup,
     restoreBackup,
-    resetToSampleData,
   } = useGym();
   const { showAlert } = useRoyalAlert();
 
@@ -67,6 +68,7 @@ export default function SettingsScreen() {
   const [gymNameInput, setGymNameInput] = useState(settings.gymName);
   const [locationInput, setLocationInput] = useState(settings.location);
   const [restoreJsonInput, setRestoreJsonInput] = useState('');
+  const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
 
   // Plans & Admission form state
   const [editablePlans, setEditablePlans] = useState<GymPlanConfig[]>(settings.plans || []);
@@ -149,7 +151,7 @@ export default function SettingsScreen() {
       id: `plan_custom_${Date.now()}`,
       name: `${nextIdx * 2} Months Plan`,
       durationMonths: nextIdx * 2,
-      fee: nextIdx * 800,
+      fee: nextIdx * (settings.monthlyFee || 500),
       badge: 'Custom',
       subtitle: `Valid for ${nextIdx * 2} months`,
     };
@@ -203,6 +205,16 @@ export default function SettingsScreen() {
       showAlert({
         title: 'Empty Template',
         message: 'Please provide a reminder message template.',
+        type: 'warning',
+      });
+      return;
+    }
+    const requiredTags = ['{name}', '{amount}', '{gym}'];
+    const missingTags = requiredTags.filter((tag) => !whatsAppTemplateInput.includes(tag));
+    if (missingTags.length > 0) {
+      showAlert({
+        title: 'Required Variables Missing',
+        message: `Keep these variables in the message: ${missingTags.join(', ')}`,
         type: 'warning',
       });
       return;
@@ -292,6 +304,22 @@ export default function SettingsScreen() {
     }
 
     try {
+      JSON.parse(restoreJsonInput.trim());
+      setRestoreConfirmOpen(true);
+    } catch (err: unknown) {
+      playTaptic('warning');
+      const msg = err instanceof Error ? err.message : 'Invalid Royal Gym backup JSON.';
+      showAlert({
+        title: 'Restore Failed',
+        message: msg,
+        type: 'error',
+      });
+    }
+  };
+
+  const confirmRestore = async () => {
+    setRestoreConfirmOpen(false);
+    try {
       const parsed = JSON.parse(restoreJsonInput.trim());
       await restoreBackup(parsed);
       playTaptic('success');
@@ -305,9 +333,26 @@ export default function SettingsScreen() {
     } catch (err: unknown) {
       playTaptic('warning');
       const msg = err instanceof Error ? err.message : 'Invalid Royal Gym backup JSON.';
+      showAlert({ title: 'Restore Failed', message: msg, type: 'error' });
+    }
+  };
+
+  const handlePickBackupFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/json',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled) return;
+      const file = result.assets[0];
+      const content = await FileSystem.readAsStringAsync(file.uri);
+      setRestoreJsonInput(content);
+      showAlert({ title: 'Backup Selected', message: `${file.name} is ready to restore.`, type: 'success' });
+    } catch (error) {
       showAlert({
-        title: 'Restore Failed',
-        message: msg,
+        title: 'File Selection Failed',
+        message: error instanceof Error ? error.message : 'Could not read the selected JSON file.',
         type: 'error',
       });
     }
@@ -344,6 +389,11 @@ export default function SettingsScreen() {
         document.body.removeChild(link);
         showAlert({ title: 'Export Complete', message: 'Ledger report downloaded as CSV.', type: 'success' });
       } else {
+        showAlert({
+          title: 'CSV Statement',
+          message: 'This is a CSV file. Share it through WhatsApp/Gmail or open it in Google Sheets.',
+          type: 'info',
+        });
         await Share.share({
           message: csvContent,
           title: 'Royal Gym Ledger Export',
@@ -352,21 +402,6 @@ export default function SettingsScreen() {
     } catch {
       showAlert({ title: 'Export', message: 'Ledger ready for export.', type: 'info' });
     }
-  };
-
-  const handleResetData = () => {
-    showAlert({
-      title: 'Reset Gym Records',
-      message: 'This will reset all members and payment transactions back to an empty zero-data state. This cannot be undone.',
-      confirmText: 'Reset Records',
-      cancelText: 'Cancel',
-      destructive: true,
-      onConfirm: () => {
-        playTaptic('warning');
-        resetToSampleData();
-        showAlert({ title: 'Reset Complete', message: 'Gym data has been cleared.', type: 'success' });
-      },
-    });
   };
 
   return (
@@ -417,9 +452,9 @@ export default function SettingsScreen() {
                 <Tag size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
               <View style={styles.cellContent}>
-                <View>
-                  <Text style={styles.cellTitle}>Membership Plans</Text>
-                  <Text style={styles.cellSub}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.cellTitle} numberOfLines={1}>Membership Plans</Text>
+                  <Text style={styles.cellSub} numberOfLines={1}>
                     {settings.plans?.length || 3} Plans Active (1M, 3M, 12M)
                   </Text>
                 </View>
@@ -439,9 +474,9 @@ export default function SettingsScreen() {
                 <Banknote size={18} color="#FFFFFF" strokeWidth={2.2} />
               </View>
               <View style={styles.cellContent}>
-                <View>
-                  <Text style={styles.cellTitle}>Admission Fee</Text>
-                  <Text style={styles.cellSub}>₹{settings.admissionFee} one-time charge</Text>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.cellTitle} numberOfLines={1}>Admission Fee</Text>
+                  <Text style={styles.cellSub} numberOfLines={1}>₹{settings.admissionFee} one-time charge</Text>
                 </View>
                 <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
@@ -595,7 +630,7 @@ export default function SettingsScreen() {
               <View style={styles.cellContent}>
                 <View>
                   <Text style={styles.cellTitle}>Export Payment Ledger (CSV)</Text>
-                  <Text style={styles.cellSub}>Spreadsheet ({payments.length} transactions)</Text>
+                  <Text style={styles.cellSub}>CSV file ({payments.length} txns) — open in Excel or share via WhatsApp</Text>
                 </View>
                 <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
               </View>
@@ -624,16 +659,6 @@ export default function SettingsScreen() {
               </View>
             </ScalePressable>
           </View>
-
-          {/* Reset Action */}
-          <TouchableOpacity
-            style={styles.resetButton}
-            onPress={handleResetData}
-            activeOpacity={0.8}
-          >
-            <RotateCcw size={15} color="#DC2626" strokeWidth={2} />
-            <Text style={styles.resetButtonText}>Reset Gym Records</Text>
-          </TouchableOpacity>
 
           {/* App Info Footer */}
           <View style={{ alignItems: 'center', marginTop: 32, marginBottom: 16 }}>
@@ -671,7 +696,7 @@ export default function SettingsScreen() {
                 style={styles.textInput}
                 value={gymNameInput}
                 onChangeText={setGymNameInput}
-                placeholder="e.g. Royal Gym"
+                placeholder="Enter gym name"
                 placeholderTextColor="#94A3B8"
               />
 
@@ -680,7 +705,7 @@ export default function SettingsScreen() {
                 style={styles.textInput}
                 value={locationInput}
                 onChangeText={setLocationInput}
-                placeholder="e.g. Chandankiyari, Bokaro"
+                placeholder="Enter gym address or city"
                 placeholderTextColor="#94A3B8"
               />
 
@@ -695,6 +720,17 @@ export default function SettingsScreen() {
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
+
+      <RoyalAlertDialog
+        visible={restoreConfirmOpen}
+        title="Replace Current Gym Data?"
+        message="This will replace the members, payments, and settings currently stored on this device. Continue only if this backup is the one you want."
+        confirmText="Replace Data"
+        cancelText="Cancel"
+        destructive
+        onCancel={() => setRestoreConfirmOpen(false)}
+        onConfirm={confirmRestore}
+      />
 
       {/* ========================================================
           MODAL 2: MEMBERSHIP PLANS
@@ -739,7 +775,7 @@ export default function SettingsScreen() {
                         copy[index].name = text;
                         setEditablePlans(copy);
                       }}
-                      placeholder="e.g. 1 Month Plan"
+                      placeholder="Enter plan name (e.g. 1 Month Plan)"
                       placeholderTextColor="#94A3B8"
                     />
 
@@ -756,7 +792,7 @@ export default function SettingsScreen() {
                             setEditablePlans(copy);
                           }}
                           keyboardType="numeric"
-                          placeholder="1"
+                          placeholder="Duration (months)"
                           placeholderTextColor="#94A3B8"
                         />
                       </View>
@@ -772,7 +808,7 @@ export default function SettingsScreen() {
                             setEditablePlans(copy);
                           }}
                           keyboardType="numeric"
-                          placeholder="500"
+                          placeholder="Plan fee in ₹"
                           placeholderTextColor="#94A3B8"
                         />
                       </View>
@@ -823,7 +859,7 @@ export default function SettingsScreen() {
                 value={admissionFeeInput}
                 onChangeText={setAdmissionFeeInput}
                 keyboardType="numeric"
-                placeholder="800"
+                placeholder="Enter admission fee in ₹"
                 placeholderTextColor="#94A3B8"
               />
 
@@ -863,7 +899,7 @@ export default function SettingsScreen() {
                 style={[styles.textInput, { height: 100, textAlignVertical: 'top' }]}
                 value={whatsAppTemplateInput}
                 onChangeText={setWhatsAppTemplateInput}
-                placeholder="Hello {name}, your fee of {amount} is pending..."
+                placeholder="Enter message template (e.g. Dear {name}, your fee of ₹{amount} is due for {gym}.)"
                 placeholderTextColor="#94A3B8"
                 multiline
               />
@@ -960,8 +996,12 @@ export default function SettingsScreen() {
               </View>
 
               <Text style={styles.modalSubHeader}>
-                Paste your exported JSON database backup text below. This safely restores your member directory and payment records.
+                Pick the exported .json backup file from your phone. You can paste JSON manually only if needed.
               </Text>
+
+              <ScalePressable style={[styles.saveActionBtn, { backgroundColor: '#007AFF', marginBottom: 14 }]} onPress={handlePickBackupFile} haptic="light">
+                <Text style={styles.saveActionText}>Pick Backup File</Text>
+              </ScalePressable>
 
               <Text style={styles.inputLabel}>BACKUP JSON DATA</Text>
               <TextInput
@@ -994,6 +1034,7 @@ export default function SettingsScreen() {
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
+
     </SafeAreaView>
   );
 }

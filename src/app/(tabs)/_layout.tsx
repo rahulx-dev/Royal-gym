@@ -1,5 +1,5 @@
-import React from 'react';
-import { Tabs } from 'expo-router';
+import React, { useEffect } from 'react';
+import { Tabs, useRouter } from 'expo-router';
 import { Platform, StyleSheet } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,9 +9,22 @@ import { useGym } from '../../context/GymContext';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const { settings, stats } = useGym();
+  const { settings, stats, isSessionUnlocked, isHydrated } = useGym();
+  const router = useRouter();
+
+  // Route security guard: prevent direct deep link access without verified device activation
+  useEffect(() => {
+    if (isHydrated && !isSessionUnlocked) {
+      router.replace('/');
+    }
+  }, [isHydrated, isSessionUnlocked, router]);
+
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 12);
   const barHeight = 56 + bottomPadding;
+
+  if (isHydrated && !isSessionUnlocked) {
+    return null;
+  }
 
   const overdueBadge =
     settings.notificationReminders && stats.pendingCount > 0 ? stats.pendingCount : undefined;
@@ -20,6 +33,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarAllowFontScaling: false,
         tabBarActiveTintColor: '#007AFF',
         tabBarInactiveTintColor: '#8E8E93',
         tabBarBackground: () => (
@@ -116,11 +130,13 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     letterSpacing: -0.2,
+    includeFontPadding: false,
   },
   badgeStyle: {
     backgroundColor: '#E11D48',
     color: '#FFFFFF',
     fontSize: 10.5,
     fontWeight: '700',
+    includeFontPadding: false,
   },
 });

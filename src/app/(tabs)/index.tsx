@@ -5,6 +5,8 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Pressable,
+  Modal,
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -60,6 +62,7 @@ export default function OverviewScreen() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [quickPayMember, setQuickPayMember] = useState<Member | null>(null);
 
   const [celebration, setCelebration] = useState<{
     visible: boolean;
@@ -76,14 +79,24 @@ export default function OverviewScreen() {
   const pendingMembers = useMemo(() => activeMembers.filter((m) => m.dueAmount > 0), [activeMembers]);
 
   const handleQuickMarkPaid = (member: Member) => {
-    const receipt = markMemberPaid(member.id, 'UPI');
+    setQuickPayMember(member);
+  };
+
+  const completeQuickPay = (mode: 'CASH' | 'UPI') => {
+    if (!quickPayMember) return;
+    const receipt = markMemberPaid(quickPayMember.id, mode);
+    setQuickPayMember(null);
     if (receipt) {
-      setCelebration({
-        visible: true,
-        amount: receipt.amount,
-        memberName: receipt.memberName,
-        receiptNumber: receipt.receiptNumber,
-      });
+      if (receipt.amount > 0) {
+        setCelebration({
+          visible: true,
+          amount: receipt.amount,
+          memberName: receipt.memberName,
+          receiptNumber: receipt.receiptNumber,
+        });
+      } else {
+        playTaptic('success');
+      }
     }
   };
 
@@ -112,7 +125,7 @@ export default function OverviewScreen() {
           {/* Top Bar Header */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
-              <Text style={styles.headerTitle}>Overview</Text>
+              <Text style={styles.headerTitle} numberOfLines={1}>{settings.gymName || 'Overview'}</Text>
             </View>
 
             {/* Right Action Icons */}
@@ -139,14 +152,14 @@ export default function OverviewScreen() {
 
             {/* Header Row: Month Label & Circular Progress Indicator */}
             <View style={styles.cardHeaderRow}>
-              <View>
-                <Text style={styles.monthLabel}>{currentMonthName} SUMMARY</Text>
-                <Text style={styles.monthSublabel}>Financial Health &amp; Dues Ledger</Text>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.monthLabel} numberOfLines={1}>{currentMonthName} SUMMARY</Text>
+                <Text style={styles.monthSublabel} numberOfLines={1}>Financial Health &amp; Dues Ledger</Text>
               </View>
 
               {/* Circular Settlement Progress Gauge */}
               <View style={styles.settlementGaugePill}>
-                <Text style={styles.settlementGaugeLabel}>Settlement</Text>
+                <Text style={styles.settlementGaugeLabel} allowFontScaling={false}>Settlement</Text>
                 <AnimatedCircularProgress value={stats.settlementRatio} size={36} strokeWidth={3.5} />
               </View>
             </View>
@@ -170,7 +183,9 @@ export default function OverviewScreen() {
                   <View style={styles.cardTopRow}>
                     <View style={styles.cardTagRow}>
                       <View style={styles.dotGreen} />
-                      <Text style={styles.collectedTagText}>Collected</Text>
+                      <Text style={styles.collectedTagText} numberOfLines={1} allowFontScaling={false}>
+                        Collected
+                      </Text>
                     </View>
                     <FloatingCoin theme="green" size={38} />
                   </View>
@@ -189,7 +204,7 @@ export default function OverviewScreen() {
                     <View style={styles.trendIconBox}>
                       <TrendingUp size={10} color="#16A34A" strokeWidth={2.4} />
                     </View>
-                    <Text style={styles.trendText}>
+                    <Text style={styles.trendText} numberOfLines={1} ellipsizeMode="tail">
                       {stats.collectionGrowthPct >= 0 ? `+${stats.collectionGrowthPct}%` : `${stats.collectionGrowthPct}%`} vs last month
                     </Text>
                   </View>
@@ -213,7 +228,9 @@ export default function OverviewScreen() {
                   <View style={styles.cardTopRow}>
                     <View style={styles.cardTagRow}>
                       <View style={styles.dotRosePulse} />
-                      <Text style={styles.pendingTagText}>Pending Dues</Text>
+                      <Text style={styles.pendingTagText} numberOfLines={1} allowFontScaling={false}>
+                        Pending Dues
+                      </Text>
                     </View>
                     <FloatingCoin theme="pink" size={38} delay={0.6} />
                   </View>
@@ -230,7 +247,7 @@ export default function OverviewScreen() {
                   {/* Card Bottom: Pending Members Count Badge */}
                   <View style={styles.pendingMembersRow}>
                     <View style={styles.pendingDotSmall} />
-                    <Text style={styles.pendingMembersText}>
+                    <Text style={styles.pendingMembersText} numberOfLines={1} ellipsizeMode="tail">
                       {stats.pendingCount} dues pending
                     </Text>
                   </View>
@@ -295,7 +312,15 @@ export default function OverviewScreen() {
               haptic="light"
             >
               <Plus size={18} color="#FFFFFF" strokeWidth={2.6} />
-              <Text style={styles.recordActionText}>Record Payment</Text>
+              <Text
+                style={styles.recordActionText}
+                numberOfLines={1}
+                adjustsFontSizeToFit={true}
+                minimumFontScale={0.8}
+                allowFontScaling={false}
+              >
+                Record Payment
+              </Text>
             </ScalePressable>
 
             {/* Add Member Button */}
@@ -307,7 +332,15 @@ export default function OverviewScreen() {
               haptic="light"
             >
               <Plus size={18} color="#0066FF" strokeWidth={2.6} />
-              <Text style={styles.addActionText}>Add Member</Text>
+              <Text
+                style={styles.addActionText}
+                numberOfLines={1}
+                adjustsFontSizeToFit={true}
+                minimumFontScale={0.8}
+                allowFontScaling={false}
+              >
+                Add Member
+              </Text>
             </ScalePressable>
           </View>
 
@@ -377,17 +410,17 @@ export default function OverviewScreen() {
                       {member.photoUri ? (
                         <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
                       ) : (
-                        <Text style={styles.avatarText}>{member.initials}</Text>
+                        <Text style={styles.avatarText} allowFontScaling={false}>{member.initials}</Text>
                       )}
                     </View>
 
                     <View style={styles.dueItemDetails}>
-                      <Text style={styles.dueItemName} numberOfLines={1}>
+                      <Text style={styles.dueItemName} numberOfLines={1} ellipsizeMode="tail">
                         {member.fullName}
                       </Text>
                       <View style={styles.dueMetaRow}>
                         <Clock size={11} color="#E11D48" strokeWidth={1.8} />
-                        <Text style={styles.dueMetaText}>
+                        <Text style={styles.dueMetaText} numberOfLines={1}>
                           {member.dueStatusText || 'Overdue'}
                         </Text>
                       </View>
@@ -395,7 +428,7 @@ export default function OverviewScreen() {
                   </View>
 
                   <View style={styles.dueItemRight}>
-                    <Text style={styles.dueAmount}>
+                    <Text style={styles.dueAmount} numberOfLines={1} allowFontScaling={false}>
                       {formatRupees(member.dueAmount)}
                     </Text>
 
@@ -451,11 +484,15 @@ export default function OverviewScreen() {
       {isRecordOpen && (
         <RecordPaymentModal
           visible={isRecordOpen}
-          onClose={() => setIsRecordOpen(false)}
+          onClose={() => {
+            setIsRecordOpen(false);
+            setRecordMemberId(undefined);
+          }}
           members={activeMembers}
           preSelectedMemberId={recordMemberId}
           onRecord={(id, amt, m, note) => {
             const receipt = recordCustomPayment(id, amt, m, note);
+            setRecordMemberId(undefined);
             if (receipt) {
               setCelebration({
                 visible: true,
@@ -495,12 +532,16 @@ export default function OverviewScreen() {
             setSelectedMember(null);
           }}
           onOpenRecord={(id) => {
+            setIsDetailOpen(false);
+            setSelectedMember(null);
             setRecordMemberId(id);
-            setIsRecordOpen(true);
+            setTimeout(() => setIsRecordOpen(true), 80);
           }}
           onOpenReminder={(m) => {
+            setIsDetailOpen(false);
+            setSelectedMember(null);
             setReminderMember(m);
-            setIsReminderOpen(true);
+            setTimeout(() => setIsReminderOpen(true), 80);
           }}
           onDeleteMember={(id, purgePayments) => {
             deleteMember(id, purgePayments);
@@ -525,6 +566,28 @@ export default function OverviewScreen() {
         />
       )}
 
+      {quickPayMember && (
+        <Modal transparent visible animationType="fade" onRequestClose={() => setQuickPayMember(null)}>
+          <Pressable style={styles.quickPayOverlay} onPress={() => setQuickPayMember(null)}>
+            <Pressable style={styles.quickPayCard} onPress={(event) => event.stopPropagation()}>
+              <Text style={styles.quickPayTitle}>How did {quickPayMember.fullName.split(' ')[0]} pay?</Text>
+              <Text style={styles.quickPaySubtitle}>Choose the payment method for this receipt.</Text>
+              <View style={styles.quickPayActions}>
+                <TouchableOpacity style={styles.quickPayCash} onPress={() => completeQuickPay('CASH')}>
+                  <Text style={styles.quickPayActionText}>Cash</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.quickPayUpi} onPress={() => completeQuickPay('UPI')}>
+                  <Text style={styles.quickPayActionText}>UPI</Text>
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity onPress={() => setQuickPayMember(null)} style={styles.quickPayCancel}>
+                <Text style={styles.quickPayCancelText}>Cancel</Text>
+              </TouchableOpacity>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      )}
+
       {/* First-Run Gym Profile Onboarding Modal */}
       <FirstRunSetupModal />
     </SafeAreaView>
@@ -536,6 +599,28 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8F9FA',
   },
+  quickPayOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  quickPayCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 22,
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+  },
+  quickPayTitle: { fontSize: 20, fontWeight: '800', color: '#111827', textAlign: 'center' },
+  quickPaySubtitle: { fontSize: 14, color: '#6B7280', textAlign: 'center', marginTop: 6 },
+  quickPayActions: { flexDirection: 'row', gap: 12, marginTop: 22 },
+  quickPayCash: { flex: 1, backgroundColor: '#10B981', borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
+  quickPayUpi: { flex: 1, backgroundColor: '#007AFF', borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
+  quickPayActionText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  quickPayCancel: { alignItems: 'center', paddingVertical: 14 },
+  quickPayCancelText: { color: '#6B7280', fontSize: 15, fontWeight: '600' },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 8,
@@ -725,18 +810,20 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   collectedAmountText: {
-    fontSize: 25,
+    fontSize: 23,
     fontWeight: '700',
     letterSpacing: -0.5,
     color: '#0F172A',
-    lineHeight: 32,
+    lineHeight: 28,
+    includeFontPadding: false,
   },
   pendingAmountText: {
-    fontSize: 25,
+    fontSize: 23,
     fontWeight: '700',
     letterSpacing: -0.5,
     color: '#E11D48',
-    lineHeight: 32,
+    lineHeight: 28,
+    includeFontPadding: false,
   },
   trendRow: {
     flexDirection: 'row',
@@ -1029,6 +1116,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    marginRight: 8,
   },
   avatarCircle: {
     width: 48,
@@ -1048,6 +1136,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#0066FF',
+    includeFontPadding: false,
   },
   dueItemDetails: {
     flex: 1,
@@ -1058,6 +1147,7 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     marginBottom: 3,
     letterSpacing: -0.2,
+    includeFontPadding: false,
   },
   dueMetaRow: {
     flexDirection: 'row',
@@ -1068,15 +1158,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
     color: '#E11D48',
+    includeFontPadding: false,
   },
   dueItemRight: {
     alignItems: 'flex-end',
     gap: 6,
+    flexShrink: 0,
   },
   dueAmount: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '700',
     color: '#0F172A',
+    includeFontPadding: false,
   },
   actionButtonsRow: {
     flexDirection: 'row',

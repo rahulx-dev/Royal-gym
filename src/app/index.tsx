@@ -91,10 +91,16 @@ export default function RootIndex() {
     setTimeout(async () => {
       const isValid = verifyActivationCode(trimmed, deviceCode);
       if (isValid) {
-        await markDeviceActivated(trimmed);
-        playTaptic('success');
-        setSessionUnlocked(true);
-        router.replace('/(tabs)');
+        try {
+          await markDeviceActivated(trimmed);
+          playTaptic('success');
+          setSessionUnlocked(true);
+          router.replace('/(tabs)');
+        } catch {
+          setIsActivating(false);
+          setErrorMessage('Storage error: Could not persist activation key. Please check storage permissions.');
+          playTaptic('error');
+        }
       } else {
         setIsActivating(false);
         setErrorMessage('Invalid activation key for this device. Please check and try again.');
@@ -234,6 +240,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 28,
     paddingVertical: 32,
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
   },
   header: {
     alignItems: 'center',

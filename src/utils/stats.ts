@@ -54,20 +54,23 @@ export const calculateFinancialStats = (
     })
     .reduce((acc, c) => acc + c.amount, 0);
 
-  // Monthly Target = collected this month + dues falling in or prior to this month
-  // (Prevents lifetime global debt from distorting monthly collection efficiency)
+  // Monthly Target = collected this month + active dues falling in or prior to this month.
+  // Active members with dueAmount > 0 whose billing started on or before this month are included,
+  // even if recurring billing or initial plan period already stepped nextDueDate into the next cycle.
   const currentMonthPending = activeMembers
     .filter(
       (m) =>
         m.status !== 'PAID' &&
         m.dueAmount > 0 &&
-        (!m.nextDueDate || m.nextDueDate.slice(0, 7) <= thisMonthIsoPrefix)
+        (!m.billingStartDate || m.billingStartDate.slice(0, 7) <= thisMonthIsoPrefix)
     )
     .reduce((acc, curr) => acc + curr.dueAmount, 0);
 
   const monthlyTarget = thisMonthTotal + currentMonthPending;
   const settlementRatio =
-    monthlyTarget > 0 ? Math.round((thisMonthTotal / monthlyTarget) * 100) : 100;
+    monthlyTarget > 0
+      ? Math.min(100, Math.max(0, Math.round((thisMonthTotal / monthlyTarget) * 100)))
+      : 100;
 
   const collectionGrowthPct =
     prevMonthTotal > 0

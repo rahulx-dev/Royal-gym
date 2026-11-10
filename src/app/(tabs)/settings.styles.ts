@@ -153,26 +153,6 @@ export const styles = StyleSheet.create({
     marginLeft: 68,
   },
 
-  /* Reset Button */
-  resetButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 13,
-    backgroundColor: Colors.status.dangerSubtle,
-    borderRadius: 16,
-    marginTop: 4,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Colors.status.dangerLight,
-  },
-  resetButtonText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: Colors.status.danger,
-  },
-
   /* Modals */
   modalOverlay: {
     flex: 1,

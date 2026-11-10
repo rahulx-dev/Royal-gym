@@ -13,7 +13,6 @@ import {
 import {
   Calendar as CalendarIcon,
   Check,
-  RotateCcw,
   X,
   ChevronLeft,
   ChevronRight,
@@ -102,10 +101,10 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     return `${dd}/${mm}/${initial.getFullYear()}`;
   });
 
-  // Generate selectable years: e.g. from 2018 up to next year
+  // Joining dates cannot be in the future.
   const availableYears = useMemo(() => {
     const start = Math.min(2018, currentYear - 6);
-    const end = currentYear + 1;
+    const end = currentYear;
     const years: number[] = [];
     for (let y = start; y <= end; y++) {
       years.push(y);
@@ -146,14 +145,19 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
   // Handlers
   const handleSelectDay = (day: number) => {
     playTaptic('selection');
+    if (isFutureDate(selectedYear, selectedMonth, day)) return;
     setSelectedDay(day);
     const dd = String(day).padStart(2, '0');
     const mm = String(selectedMonth + 1).padStart(2, '0');
     setManualInput(`${dd}/${mm}/${selectedYear}`);
   };
 
+  const isFutureDate = (year: number, month: number, day: number) =>
+    new Date(year, month, day).getTime() > new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+
   const handleSelectMonth = (monthIdx: number) => {
     playTaptic('selection');
+    if (selectedYear === currentYear && monthIdx > today.getMonth()) return;
     setSelectedMonth(monthIdx);
     const maxDays = new Date(selectedYear, monthIdx + 1, 0).getDate();
     const clampedDay = Math.min(selectedDay, maxDays);
@@ -165,6 +169,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
 
   const handleSelectYear = (year: number) => {
     playTaptic('selection');
+    if (year > currentYear) return;
     setSelectedYear(year);
     const maxDays = new Date(year, selectedMonth + 1, 0).getDate();
     const clampedDay = Math.min(selectedDay, maxDays);
@@ -186,7 +191,8 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
 
   const handleNextMonth = () => {
     playTaptic('selection');
-    if (selectedMonth === 11) {
+    if (selectedMonth === 11 || (selectedYear === currentYear && selectedMonth + 1 > today.getMonth())) {
+      if (selectedYear === currentYear) return;
       setSelectedYear((y) => y + 1);
       setSelectedMonth(0);
     } else {
@@ -227,6 +233,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
       if (y >= 2000 && y <= currentYear + 2 && m >= 0 && m <= 11) {
         const maxD = new Date(y, m + 1, 0).getDate();
         if (d >= 1 && d <= maxD) {
+          if (isFutureDate(y, m, d)) return;
           setSelectedYear(y);
           setSelectedMonth(m);
           setSelectedDay(d);
@@ -423,6 +430,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
               {Array.from({ length: daysInCurrentMonth }).map((_, idx) => {
                 const dayNum = idx + 1;
                 const isSelected = dayNum === effectiveDay;
+                const disabled = isFutureDate(selectedYear, selectedMonth, dayNum);
                 const isToday =
                   dayNum === today.getDate() &&
                   selectedMonth === today.getMonth() &&
@@ -435,8 +443,10 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
                       styles.dayCell,
                       isSelected && styles.dayCellActive,
                       isToday && !isSelected && styles.dayCellToday,
+                      disabled && { opacity: 0.3 },
                     ]}
                     onPress={() => handleSelectDay(dayNum)}
+                    disabled={disabled}
                   >
                     <Text
                       style={[
@@ -466,14 +476,6 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
                 keyboardType="numeric"
                 maxLength={10}
               />
-              <TouchableOpacity
-                style={styles.resetTodayBtn}
-                onPress={() => applyPreset('today')}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <RotateCcw size={14} color="#007AFF" />
-                <Text style={styles.resetTodayText}>Reset Today</Text>
-              </TouchableOpacity>
             </View>
           </View>
         </ScrollView>
@@ -519,6 +521,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     paddingTop: 10,
     maxHeight: '90%',
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.12,
@@ -810,29 +815,15 @@ const styles = StyleSheet.create({
   },
   manualTextInput: {
     flex: 1,
-    height: 40,
+    height: 44,
     backgroundColor: '#F2F2F7',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    fontSize: 13.5,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    fontSize: 14,
     fontWeight: '600',
     color: '#1C1C1E',
     borderWidth: 1,
     borderColor: '#E5E5EA',
-  },
-  resetTodayBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#EBF5FF',
-  },
-  resetTodayText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#007AFF',
   },
 
   /* Bottom Bar */

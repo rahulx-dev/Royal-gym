@@ -62,5 +62,15 @@ export const NumberTicker: React.FC<NumberTickerProps> = ({
     ? formatRupees(displayValue)
     : `${prefix}${displayValue.toLocaleString('en-IN')}${suffix}`;
 
-  return <Text style={style}>{formattedText}</Text>;
+  return (
+    <Text
+      style={style}
+      numberOfLines={1}
+      adjustsFontSizeToFit={true}
+      minimumFontScale={0.75}
+      allowFontScaling={false}
+    >
+      {formattedText}
+    </Text>
+  );
 };

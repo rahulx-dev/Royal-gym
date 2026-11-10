@@ -132,6 +132,21 @@ describe('Money & Billing Logic — computeMemberDueStatus', () => {
     expect(status.dueStatusText).toBe('Covered by Advance');
   });
 
+  it('marks member PAID and Covered by Advance when stored dueAmount > 0 but covered by advanceCredit', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 500,
+      advanceCredit: 500,
+    });
+    const refDate = new Date(2026, 1, 20); // 5 days past due
+    const status = computeMemberDueStatus(member, mockSettings, refDate);
+
+    expect(status.status).toBe('PAID');
+    expect(status.dueAmount).toBe(0);
+    expect(status.isOverdue).toBe(false);
+    expect(status.dueStatusText).toBe('Covered by Advance');
+  });
+
   it('pauses dues when member is marked absent and absentMonthPolicy is enabled', () => {
     const member = createMockMember({
       nextDueDate: '2026-02-15',
@@ -285,6 +300,20 @@ describe('Money & Billing Logic — calculateNextDueDate & parseFlexibleDate', (
     expect(leapDate.getFullYear()).toBe(2024);
     expect(leapDate.getMonth()).toBe(1);
     expect(leapDate.getDate()).toBe(29);
+  });
+
+  it('returns invalid Date on corrupt or unparseable date strings instead of silently defaulting to today', () => {
+    const invalid1 = parseFlexibleDate('not-a-date');
+    expect(isNaN(invalid1.getTime())).toBe(true);
+
+    const invalid2 = parseFlexibleDate('');
+    expect(isNaN(invalid2.getTime())).toBe(true);
+
+    const invalid3 = parseFlexibleDate(undefined);
+    expect(isNaN(invalid3.getTime())).toBe(true);
+
+    const withFallback = parseFlexibleDate('corrupt', new Date('2026-01-01'));
+    expect(withFallback.getFullYear()).toBe(2026);
   });
 
   it('normalizes legacy YYYY-MM lastBilledPeriod during migrateToV3', () => {

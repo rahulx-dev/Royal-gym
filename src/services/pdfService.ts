@@ -2,7 +2,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 import { Member, GymSettings, FinancialStats, PaymentReceipt, PaymentTransaction } from '../types';
-import { formatRupees, formatDate, formatTime } from '../utils/format';
+import { formatRupees, formatDate, formatTime, getGymInitials } from '../utils/format';
 
 const escapeHtml = (str: string | number | undefined): string => {
   return String(str ?? '')
@@ -118,7 +118,7 @@ export async function generateAndShareMonthlyStatementPdf(
 
   const now = new Date();
   const timestampStr = `${formatDate(now)} ${now.getFullYear()} • ${formatTime(now)}`;
-  const gymAddress = settings.gymAddress || settings.location || 'Main Road, Bokaro';
+  const gymAddress = settings.gymAddress || settings.location || 'Your Gym Address';
 
   let totalBalanceDue = 0;
 
@@ -408,10 +408,10 @@ export async function generateAndShareMonthlyStatementPdf(
     <body>
       <div class="header">
         <div class="brand-row">
-          <div class="logo-circle">RG</div>
+          <div class="logo-circle">${escapeHtml(getGymInitials(settings.gymName))}</div>
           <div>
-            <div class="gym-title">${escapeHtml(settings.gymName || 'ROYAL GYM')}</div>
-            <div class="gym-sub">${escapeHtml(gymAddress)} • Tel: +91 ${escapeHtml(settings.phone || '9826012345')}</div>
+            <div class="gym-title">${escapeHtml((settings.gymName || 'ROYAL GYM').toUpperCase())}</div>
+            <div class="gym-sub">${escapeHtml(gymAddress)}${settings.phone ? ` • Tel: +91 ${escapeHtml(settings.phone)}` : ''}</div>
           </div>
         </div>
         <div class="meta-right">
@@ -542,7 +542,7 @@ export async function generateAndShareMonthlyStatementPdf(
       <div class="verification-row">
         <div class="disclaimer">
           This is an official system-generated monthly account statement for <strong>${escapeHtml(monthString)}</strong>.<br/>
-          All transactions are secured by Royal Gym offline-first verified cryptographic ledger.
+          All transactions are secured by ${escapeHtml(settings.gymName || 'Royal Gym')} offline-first verified cryptographic ledger.
         </div>
         <div class="signature-box">
           <div class="signature-line"></div>
@@ -577,7 +577,7 @@ export async function generateAndShareGymReportPdf(params: {
   const activeMembers = members.filter((m) => !m.isArchived);
   const now = new Date();
   const timestampStr = `${formatDate(now)} ${now.getFullYear()} • ${formatTime(now)}`;
-  const gymAddress = settings.gymAddress || settings.location || 'Main Road, Bokaro';
+  const gymAddress = settings.gymAddress || settings.location || 'Your Gym Address';
 
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
     now.getDate()
@@ -767,10 +767,10 @@ export async function generateAndShareGymReportPdf(params: {
     <body>
       <div class="header">
         <div class="brand-row">
-          <div class="logo-circle">RG</div>
+          <div class="logo-circle">${escapeHtml(getGymInitials(settings.gymName))}</div>
           <div>
-            <div class="gym-title">${escapeHtml(settings.gymName || 'ROYAL GYM')}</div>
-            <div class="gym-sub">${escapeHtml(gymAddress)} • Tel: +91 ${escapeHtml(settings.phone || '9826012345')}</div>
+            <div class="gym-title">${escapeHtml((settings.gymName || 'ROYAL GYM').toUpperCase())}</div>
+            <div class="gym-sub">${escapeHtml(gymAddress)}${settings.phone ? ` • Tel: +91 ${escapeHtml(settings.phone)}` : ''}</div>
           </div>
         </div>
         <div class="meta-right">
@@ -896,9 +896,8 @@ export async function generateThermalReceiptPdfUri(receipt: PaymentReceipt): Pro
     <body>
       <div class="slip">
         <div class="center">
-          <div style="color: #C5A059; font-size: 18px; font-weight: 900; letter-spacing: 3px;">ROYAL GYM</div>
-          <div class="gym-name">${escapeHtml(receipt.gymName || 'ROYAL GYM')}</div>
-          <div class="gym-addr">${escapeHtml(receipt.location || 'Main Road, Bokaro')}</div>
+          <div style="color: #C5A059; font-size: 19px; font-weight: 900; letter-spacing: 2px;">${escapeHtml((receipt.gymName || 'ROYAL GYM').toUpperCase())}</div>
+          <div class="gym-addr">${escapeHtml(receipt.location || 'Your Gym Address')}</div>
         </div>
         <div class="divider"></div>
         <div class="section-label">F E E &nbsp; R E C E I P T</div>

@@ -64,11 +64,14 @@ export const computeMemberDueStatus = (
 
   let targetDueDate: Date;
   if (member.nextDueDate) {
-    targetDueDate = parseFlexibleDate(member.nextDueDate);
+    const parsedNextDue = parseFlexibleDate(member.nextDueDate);
+    targetDueDate = !isNaN(parsedNextDue.getTime())
+      ? parsedNextDue
+      : new Date(now.getFullYear(), now.getMonth(), now.getDate());
   } else {
     const parsedJoined = parseFlexibleDate(member.joinedDate || member.billingStartDate || '');
     const dueDay =
-      !isNaN(parsedJoined.getDate()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
+      !isNaN(parsedJoined.getTime()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
     const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     targetDueDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dueDay, daysInThisMonth));
   }
@@ -99,6 +102,16 @@ export const computeMemberDueStatus = (
 
   if (member.dueAmount > 0) {
     const effectiveStoredDue = Math.max(0, member.dueAmount - (member.advanceCredit || 0));
+    if (effectiveStoredDue === 0) {
+      const remainingAdvance = Math.max(0, (member.advanceCredit || 0) - member.dueAmount);
+      return {
+        dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Covered by Advance',
+        status: 'PAID',
+        dueAmount: 0,
+        isOverdue: false,
+        daysRemainingOrOverdue: 0,
+      };
+    }
     const displayStatus: PaymentStatus =
       member.status === 'PARTIAL' && diffDays <= 0 ? 'PARTIAL' : 'PENDING';
     if (diffDays > 0) {
@@ -264,12 +277,14 @@ export const processRecurringBilling = (
       currentSettings,
       m.planDurationMonths
     );
-    const preferredDay = parseFlexibleDate(m.joinedDate || m.billingStartDate).getDate();
+    const parsedBase = parseFlexibleDate(m.joinedDate || m.billingStartDate);
+    const preferredDay =
+      !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
 
-    // Step forward cycle-by-cycle to count all elapsed billing cycles (capped at 12)
+    // Step forward cycle-by-cycle to count all elapsed billing cycles until current date
     let cyclesElapsed = 0;
     let cursorDueDate = m.nextDueDate;
-    while (cursorDueDate <= todayStr && cyclesElapsed < 12) {
+    while (cursorDueDate <= todayStr) {
       cyclesElapsed++;
       const nextCandidate = calculateNextDueDate(
         cursorDueDate,

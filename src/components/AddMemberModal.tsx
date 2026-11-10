@@ -32,7 +32,7 @@ import {
   Trash2,
   AlertTriangle,
 } from 'lucide-react-native';
-import { isValidIndianPhone, cleanPhoneNumber, formatRupees, formatDate } from '../utils/format';
+import { isValidIndianPhone, getStandardIndian10Digit, formatRupees, formatDate } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import {
   pickAvatarFromCamera,
@@ -91,17 +91,18 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     message: '',
   });
 
-  // Custom rates overrides (defaults from settings)
+  // Custom rates overrides (defaults dynamically from settings)
+  const defaultAdmissionFee = typeof settings.admissionFee === 'number' ? settings.admissionFee : 0;
   const [customPlanFee, setCustomPlanFee] = useState<number | null>(null);
   const [overrideAdmissionFee, setOverrideAdmissionFee] = useState<number | null>(null);
-  const customAdmissionFee = overrideAdmissionFee !== null ? overrideAdmissionFee : (settings.admissionFee || 800);
+  const customAdmissionFee = overrideAdmissionFee !== null ? overrideAdmissionFee : defaultAdmissionFee;
 
   // Active Plan
   const activePlan = useMemo(() => {
     return plans.find((p) => p.id === selectedPlanId) || plans[0];
   }, [plans, selectedPlanId]);
 
-  const currentPlanFee = customPlanFee !== null ? customPlanFee : (activePlan?.fee ?? 500);
+  const currentPlanFee = customPlanFee !== null ? customPlanFee : (activePlan?.fee ?? settings.monthlyFee ?? 500);
   const currentPlanName = activePlan?.name ?? '1 Month Plan';
   const currentDurationMonths = activePlan?.durationMonths ?? 1;
 
@@ -116,8 +117,22 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     setIsCustomDate(false);
   };
 
-  const handleModalClose = () => {
+  const resetForm = () => {
+    setFullName('');
+    setPhone('');
+    setSelectedPlanId(plans[0]?.id || 'plan_1');
+    setCustomPlanFee(null);
+    setOverrideAdmissionFee(null);
+    setDiscountStr('');
+    setIsPayLater(false);
+    setSelectedPhotoUri(null);
     resetJoiningDate();
+    setInputAdmissionFee(String(settings.admissionFee ?? 0));
+    setInputPlanFee(String(plans[0]?.fee ?? settings.monthlyFee ?? 500));
+  };
+
+  const handleModalClose = () => {
+    resetForm();
     onClose();
   };
 
@@ -126,8 +141,28 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   }, [selectedJoiningDate]);
 
   // Input strings for Custom Rate modal
-  const [inputPlanFee, setInputPlanFee] = useState('500');
-  const [inputAdmissionFee, setInputAdmissionFee] = useState('800');
+  const [inputPlanFee, setInputPlanFee] = useState(String(plans[0]?.fee ?? settings.monthlyFee ?? 500));
+  const [inputAdmissionFee, setInputAdmissionFee] = useState(String(settings.admissionFee ?? 0));
+
+  // Reset fields when transitioning from hidden to visible
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setFullName('');
+      setPhone('');
+      setSelectedPlanId(plans[0]?.id || 'plan_1');
+      setCustomPlanFee(null);
+      setOverrideAdmissionFee(null);
+      setDiscountStr('');
+      setIsPayLater(false);
+      setSelectedPhotoUri(null);
+      setSelectedJoiningDate(new Date());
+      setIsCustomDate(false);
+      setInputAdmissionFee(String(settings.admissionFee ?? 0));
+      setInputPlanFee(String(plans[0]?.fee ?? settings.monthlyFee ?? 500));
+    }
+  }
 
   // Calculations with Discount
   const discountAmount = Math.max(0, Math.floor(Number(discountStr) || 0));
@@ -226,6 +261,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       return;
     }
 
+    const canonicalPhone = phone.trim() ? getStandardIndian10Digit(phone.trim()) : '';
+
     if (phone.trim() && !isValidIndianPhone(phone.trim())) {
       setAlertDialog({
         visible: true,
@@ -237,16 +274,15 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       return;
     }
 
-    if (phone.trim()) {
-      const cleanedNew = cleanPhoneNumber(phone.trim());
+    if (canonicalPhone) {
       const duplicate = members.find(
-        (m) => !m.isArchived && m.phone && cleanPhoneNumber(m.phone) === cleanedNew
+        (m) => !m.isArchived && m.phone && getStandardIndian10Digit(m.phone) === canonicalPhone
       );
       if (duplicate) {
         setAlertDialog({
           visible: true,
           title: 'Duplicate Phone Number',
-          message: `An active member (${duplicate.fullName}) is already registered with +91 ${cleanedNew}.`,
+          message: `An active member (${duplicate.fullName}) is already registered with +91 ${canonicalPhone}.`,
           icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
           iconBgColor: '#FF9500',
         });
@@ -259,7 +295,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
     onAdd(
       fullName.trim(),
-      phone.trim(),
+      canonicalPhone,
       currentPlanName,
       currentPlanFee,
       customAdmissionFee,
@@ -350,7 +386,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                 <Text style={styles.microLabel}>FULL NAME</Text>
                 <TextInput
                   style={styles.textInput}
-                  placeholder="e.g. Ramesh Kumar"
+                  placeholder="Enter member's full name"
                   placeholderTextColor="#8E8E93"
                   value={fullName}
                   onChangeText={setFullName}
@@ -372,7 +408,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                   <Text style={styles.countryCode}>+91 </Text>
                   <TextInput
                     style={[styles.textInput, styles.phoneTextInput]}
-                    placeholder="98765 43210"
+                    placeholder="Enter 10-digit mobile number"
                     placeholderTextColor="#8E8E93"
                     keyboardType="phone-pad"
                     maxLength={10}
@@ -520,7 +556,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               <TextInput
                 style={styles.discountInput}
                 keyboardType="numeric"
-                placeholder="0 (e.g. 100, 200)"
+                placeholder="Enter discount in ₹ (optional)"
                 placeholderTextColor="#94A3B8"
                 value={discountStr}
                 onChangeText={setDiscountStr}

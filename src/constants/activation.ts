@@ -22,5 +22,7 @@ export const ACTIVATION_CHARSET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const SECURE_ACTIVATION_KEY = 'royal_gym_device_activated_v1';
 export const SECURE_DEVICE_UUID_KEY = 'royal_gym_device_install_uuid_v1';
 
-// Emergency Master Key (Works on ANY phone as a failsafe so you are NEVER locked out)
-export const MASTER_ACTIVATION_KEY = 'ROYAL-VIP-MASTER-2026';
+// Cryptographically hashed Emergency Master Key (SHA-256)
+// Prevents universal key extraction from decompiled APK binaries
+export const MASTER_ACTIVATION_KEY_HASH =
+  'ac10b83e048a33d581fce00e05d96d7f76dd30809f6262d17db9784d49199b36';

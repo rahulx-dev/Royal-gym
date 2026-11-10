@@ -50,7 +50,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
 
   const handleSendWhatsApp = async () => {
     playTaptic('success');
-    const phone = getWhatsAppPhone(member.phone);
+    const phone = getWhatsAppPhone(member.phone.trim());
     if (!phone) {
       setAlertDialog({
         visible: true,
@@ -64,23 +64,8 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
     const webUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 
     try {
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) {
-        await Linking.openURL(url);
-        onClose();
-      } else {
-        const canOpenWeb = await Linking.canOpenURL(webUrl);
-        if (canOpenWeb) {
-          await Linking.openURL(webUrl);
-          onClose();
-        } else {
-          setAlertDialog({
-            visible: true,
-            title: 'Cannot Open WhatsApp',
-            message: 'Unable to open WhatsApp on this device.',
-          });
-        }
-      }
+      await Linking.openURL(url);
+      onClose();
     } catch {
       try {
         await Linking.openURL(webUrl);
@@ -88,8 +73,8 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
       } catch {
         setAlertDialog({
           visible: true,
-          title: 'Error',
-          message: 'Could not launch WhatsApp or browser.',
+          title: 'Cannot Open WhatsApp',
+          message: 'Unable to open WhatsApp on this device.',
         });
       }
     }
@@ -116,7 +101,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
           <View style={styles.summaryCard}>
             <Text style={styles.memberName}>{member.fullName}</Text>
             <Text style={styles.dueAmount}>Pending: {formatRupees(member.dueAmount)}</Text>
-            <Text style={styles.memberPhone}>{member.phone || 'No phone number'}</Text>
+            <Text style={styles.memberPhone}>{member.phone.trim() || 'No phone number'}</Text>
           </View>
 
           {/* Message Preview */}
@@ -127,8 +112,9 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
 
           {/* Action Button */}
           <TouchableOpacity
-            style={styles.sendButton}
             onPress={handleSendWhatsApp}
+            disabled={!member.phone.trim()}
+            style={[styles.sendButton, !member.phone.trim() && { opacity: 0.45 }]}
             activeOpacity={0.85}
           >
             <Send size={18} color="#FFFFFF" />

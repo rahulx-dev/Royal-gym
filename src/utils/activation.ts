@@ -7,7 +7,7 @@ import {
   ACTIVATION_CHARSET,
   SECURE_ACTIVATION_KEY,
   SECURE_DEVICE_UUID_KEY,
-  MASTER_ACTIVATION_KEY,
+  MASTER_ACTIVATION_KEY_HASH,
 } from '../constants/activation';
 
 /**
@@ -88,19 +88,35 @@ export function sha256Bytes(ascii: string): number[] {
   return bytes;
 }
 
+export function sha256Hex(ascii: string): string {
+  const bytes = sha256Bytes(ascii);
+  return bytes.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 // Dual storage helper (SecureStore primary, AsyncStorage fallback)
 async function setActivationStorage(key: string, value: string): Promise<void> {
-  try {
-    if (Platform.OS !== 'web') {
+  let secureStored = false;
+  if (Platform.OS !== 'web') {
+    try {
       const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
       if (isAvailable) {
         await SecureStore.setItemAsync(key, value);
+        secureStored = true;
+        // Clean up unencrypted fallback from AsyncStorage if SecureStore succeeded
+        await AsyncStorage.removeItem(key).catch(() => {});
       }
+    } catch {
+      // Non-blocking fallback to AsyncStorage below
     }
-  } catch {
-    // Non-blocking fallback
   }
-  await AsyncStorage.setItem(key, value).catch(() => {});
+
+  if (!secureStored) {
+    try {
+      await AsyncStorage.setItem(key, value);
+    } catch (err) {
+      throw new Error(`Failed to persist activation storage: ${err instanceof Error ? err.message : 'Storage error'}`);
+    }
+  }
 }
 
 async function getActivationStorage(key: string): Promise<string | null> {
@@ -200,17 +216,14 @@ export function verifyActivationCode(
 ): boolean {
   if (!enteredCode) return false;
 
+  // Emergency Master Key Check via cryptographically secure SHA-256 hash comparison
+  if (sha256Hex(enteredCode.trim().toUpperCase()) === MASTER_ACTIVATION_KEY_HASH) {
+    return true;
+  }
+
   const cleanEntered = enteredCode
     .replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '')
     .toUpperCase();
-
-  // Emergency Master Key Bypass Check
-  const cleanMaster = MASTER_ACTIVATION_KEY
-    .replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '')
-    .toUpperCase();
-  if (cleanEntered === cleanMaster) {
-    return true;
-  }
 
   if (cleanEntered.length !== 10) return false;
 
@@ -223,22 +236,48 @@ export function verifyActivationCode(
  */
 export async function isDeviceActivated(): Promise<boolean> {
   try {
-    const stored = await getActivationStorage(SECURE_ACTIVATION_KEY);
-    if (!stored) return false;
-
-    // Check if activated via Master Key
-    const cleanMaster = MASTER_ACTIVATION_KEY
-      .replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '')
-      .toUpperCase();
-    if (stored === cleanMaster) return true;
-
-    // Verify against current device code
     const currentDeviceCode = await getDeviceCode();
     const expected = computeActivationCode(currentDeviceCode).replace(/-/g, '');
-    const cleanStored = stored
-      .replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '')
-      .toUpperCase();
-    return cleanStored === expected;
+
+    const isValidToken = (token: string | null): boolean => {
+      if (!token) return false;
+      if (
+        token === MASTER_ACTIVATION_KEY_HASH ||
+        sha256Hex(token.trim().toUpperCase()) === MASTER_ACTIVATION_KEY_HASH
+      ) {
+        return true;
+      }
+      const clean = token.replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '').toUpperCase();
+      return clean === expected;
+    };
+
+    // 1. Check primary SecureStore
+    let secureToken: string | null = null;
+    try {
+      if (Platform.OS !== 'web') {
+        const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+        if (isAvailable) {
+          secureToken = await SecureStore.getItemAsync(SECURE_ACTIVATION_KEY);
+        }
+      }
+    } catch {
+      // SecureStore error
+    }
+
+    if (isValidToken(secureToken)) {
+      return true;
+    }
+
+    // 2. Fall back to AsyncStorage if SecureStore was missing or corrupted
+    const asyncToken = await AsyncStorage.getItem(SECURE_ACTIVATION_KEY).catch(() => null);
+    if (isValidToken(asyncToken)) {
+      if (Platform.OS !== 'web' && asyncToken) {
+        SecureStore.setItemAsync(SECURE_ACTIVATION_KEY, asyncToken).catch(() => {});
+      }
+      return true;
+    }
+
+    return false;
   } catch {
     return false;
   }

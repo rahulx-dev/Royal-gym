@@ -43,6 +43,7 @@ export function formatShortMonthYear(d: Date = new Date()): string {
 }
 
 export function toLocalISODate(d: Date = new Date()): string {
+  if (isNaN(d.getTime())) return '';
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -71,14 +72,36 @@ export function cleanPhoneNumber(phone: string): string {
 }
 
 /**
+ * Normalizes Indian phone numbers to canonical 10-digit mobile number:
+ * - Strips leading +91 or 91 country code (12 digits -> 10 digits)
+ * - Strips leading 0 trunk prefix (11 digits -> 10 digits)
+ * - Returns clean 10-digit number if valid format
+ */
+export function getStandardIndian10Digit(phone: string): string {
+  const digits = cleanPhoneNumber(phone);
+  if (!digits) return '';
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    return digits.slice(1);
+  }
+  if (digits.length === 10) {
+    return digits;
+  }
+  return digits;
+}
+
+/**
  * Validates Indian Mobile Number:
  * - Optional (empty string is valid)
- * - If entered, must be 10 digits starting with 6, 7, 8, or 9
+ * - Accepts 10-digit numbers, +91/91 prefixed, or 0 prefixed
+ * - Core 10-digit number must start with 6, 7, 8, or 9
  */
 export function isValidIndianPhone(phone: string): boolean {
-  const digits = cleanPhoneNumber(phone);
-  if (!digits) return true; // Optional
-  return /^[6-9]\d{9}$/.test(digits);
+  const standard10 = getStandardIndian10Digit(phone);
+  if (!standard10) return true; // Optional
+  return /^[6-9]\d{9}$/.test(standard10);
 }
 
 export function getWhatsAppPhone(rawPhone: string): string {
@@ -92,6 +115,15 @@ export function getWhatsAppPhone(rawPhone: string): string {
 export function generateReceiptNumber(seq: number, gymInitials: string = 'RG'): string {
   const year = new Date().getFullYear();
   return `${gymInitials}-${year}-${seq.toString().padStart(4, '0')}`;
+}
+
+export function getGymInitials(gymName?: string): string {
+  if (!gymName || !gymName.trim()) return 'RG';
+  const words = gymName.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 1) {
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  return words.map((w) => w[0]).join('').slice(0, 3).toUpperCase();
 }
 
 export function getWhatsAppReminderMessage(
@@ -124,7 +156,7 @@ Plan: ${receipt.plan}
 Remaining Due: ${formatRupees(receipt.remainingDue)}
 Location: ${receipt.location}
 -----------------------------
-Thank you for training with Royal Gym!`;
+Thank you for training with ${receipt.gymName || 'our Gym'}!`;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
 }

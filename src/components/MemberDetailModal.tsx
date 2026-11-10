@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -9,6 +9,9 @@ import {
   ScrollView,
   Linking,
   Image,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import {
   X,
@@ -24,14 +27,16 @@ import {
   Receipt,
   ChevronRight,
   Archive,
+  Pencil,
+  Check,
 } from 'lucide-react-native';
 import { Member, MemberHistoryItem, PaymentReceipt } from '../types';
-import { formatRupees } from '../utils/format';
+import { formatRupees, isValidIndianPhone } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { ReceiptSlipModal } from './ReceiptSlipModal';
 import { RoyalActionSheet, RoyalAlertDialog } from './RoyalActionSheet';
-import { useGym } from '../context/GymContext';
+import { useGym, DEFAULT_PLANS } from '../context/GymContext';
 import {
   pickAvatarFromCamera,
   pickAvatarFromGallery,
@@ -60,8 +65,16 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onWaiveFee,
   onToggleAbsent,
 }) => {
-  const { settings, payments, updateMemberPhoto } = useGym();
+  const { settings, payments, updateMemberPhoto, updateMember } = useGym();
+  const plans = settings.plans && settings.plans.length > 0 ? settings.plans : DEFAULT_PLANS;
   const [isPhotoSheetOpen, setIsPhotoSheetOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editPlanId, setEditPlanId] = useState('');
+  const [editPlanFee, setEditPlanFee] = useState('');
+  const [editAdmissionFee, setEditAdmissionFee] = useState('');
+  const [editDiscount, setEditDiscount] = useState('');
   const [selectedSlipReceipt, setSelectedSlipReceipt] = useState<PaymentReceipt | null>(null);
   const [removeSheetVisible, setRemoveSheetVisible] = useState(false);
   const [waiveSheetVisible, setWaiveSheetVisible] = useState(false);
@@ -75,26 +88,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     message: '',
   });
 
-  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (transitionTimerRef.current) {
-        clearTimeout(transitionTimerRef.current);
-      }
-    };
-  }, []);
-
-  const scheduleAfterClose = (fn: () => void) => {
-    if (transitionTimerRef.current) {
-      clearTimeout(transitionTimerRef.current);
-    }
-    onClose();
-    transitionTimerRef.current = setTimeout(() => {
-      transitionTimerRef.current = null;
-      fn();
-    }, 220);
-  };
 
   const memberPayments = useMemo(() => {
     if (!member) return [];
@@ -198,7 +192,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       plan: h.planName || member.plan,
       periodLabel: h.monthYear,
       gymName: settings.gymName || 'Royal Gym',
-      location: settings.gymAddress || settings.location || 'Main Road, Bokaro',
+      location: settings.gymAddress || settings.location || '',
       remainingDue,
     };
 
@@ -206,7 +200,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   const handleCall = async () => {
-    if (!member.phone) {
+    if (!member.phone.trim()) {
       setAlertDialog({
         visible: true,
         title: 'No Phone',
@@ -216,17 +210,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
     playTaptic('light');
     try {
-      const url = `tel:${member.phone}`;
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        setAlertDialog({
-          visible: true,
-          title: 'Call Not Supported',
-          message: `Cannot place calls to ${member.phone} on this device.`,
-        });
-      }
+      const cleanPhone = member.phone.replace(/[^0-9+]/g, '');
+      const url = `tel:${cleanPhone}`;
+      await Linking.openURL(url);
     } catch {
       setAlertDialog({
         visible: true,
@@ -237,7 +223,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   const handleSMS = async () => {
-    if (!member.phone) {
+    if (!member.phone.trim()) {
       setAlertDialog({
         visible: true,
         title: 'No Phone',
@@ -247,17 +233,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
     playTaptic('light');
     try {
-      const url = `sms:${member.phone}`;
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        setAlertDialog({
-          visible: true,
-          title: 'SMS Not Supported',
-          message: `Cannot send SMS to ${member.phone} on this device.`,
-        });
-      }
+      const cleanPhone = member.phone.replace(/[^0-9+]/g, '');
+      const url = `sms:${cleanPhone}`;
+      await Linking.openURL(url);
     } catch {
       setAlertDialog({
         visible: true,
@@ -272,8 +250,70 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     setRemoveSheetVisible(true);
   };
 
+  const handleOpenEdit = () => {
+    if (!member) return;
+    playTaptic('selection');
+    setEditName(member.fullName);
+    setEditPhone(member.phone || '');
+    const matchedPlan = plans.find((p) => p.name === member.plan);
+    setEditPlanId(matchedPlan?.id || plans[0]?.id || 'plan_1');
+    setEditPlanFee(String(member.planFee || 500));
+    setEditAdmissionFee(
+      member.admissionFee !== undefined ? String(member.admissionFee) : String(settings.admissionFee ?? 0)
+    );
+    setEditDiscount(member.discount ? String(member.discount) : '');
+    setIsEditModalOpen(true);
+  };
+
+  const handleSaveEdit = () => {
+    if (!member) return;
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      setAlertDialog({
+        visible: true,
+        title: 'Name Required',
+        message: 'Member full name cannot be empty.',
+      });
+      return;
+    }
+
+    if (editPhone.trim() && !isValidIndianPhone(editPhone.trim())) {
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Mobile Number',
+        message: 'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9.',
+      });
+      return;
+    }
+
+    const selectedPlan = plans.find((p) => p.id === editPlanId) || plans[0];
+    const feeNum = Math.max(0, parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10) || selectedPlan.fee || 500);
+    const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
+    const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
+
+    const success = updateMember(member.id, {
+      fullName: trimmed,
+      phone: editPhone.trim(),
+      plan: selectedPlan.name,
+      planFee: feeNum,
+      planDurationMonths: selectedPlan.durationMonths || 1,
+      admissionFee: admFeeNum,
+      discount: discountNum,
+    });
+
+    if (success) {
+      playTaptic('success');
+      setIsEditModalOpen(false);
+    }
+  };
+
   const hasDue = member.dueAmount > 0;
-  const admissionStatusLabel = member.admissionStatus || 'Paid';
+  const admissionStatusLabel =
+    member.admissionStatus === 'Waived'
+      ? 'Waived'
+      : (member.admissionFee ?? 0) === 0 || member.admissionStatus === 'Paid'
+      ? 'Paid'
+      : 'Pending';
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -293,13 +333,24 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <Text style={styles.backText}>Members</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.closeBtn}
-              onPress={onClose}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <X size={18} color="#8E8E93" />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <TouchableOpacity
+                style={styles.editTopNavBtn}
+                onPress={handleOpenEdit}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Pencil size={14} color="#007AFF" strokeWidth={2.4} />
+                <Text style={styles.editTopNavText}>Edit</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.closeBtn}
+                onPress={onClose}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={18} color="#8E8E93" />
+              </TouchableOpacity>
+            </View>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -346,7 +397,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
             {/* Quick Action Circle Buttons (Call, WhatsApp, SMS, Remove) */}
             <View style={styles.actionCirclesRow}>
-              <ScalePressable style={styles.actionCircleItem} onPress={handleCall} haptic="light">
+              <ScalePressable disabled={!member.phone.trim()} style={[styles.actionCircleItem, !member.phone.trim() && styles.disabledAction]} onPress={handleCall} haptic="light">
                 <View style={styles.actionCircle}>
                   <Phone size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
@@ -354,8 +405,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               </ScalePressable>
 
               <ScalePressable
-                style={styles.actionCircleItem}
-                onPress={() => scheduleAfterClose(() => onOpenReminder(member))}
+                style={[styles.actionCircleItem, !member.phone.trim() && styles.disabledAction]}
+                disabled={!member.phone.trim()}
+                onPress={() => onOpenReminder(member)}
                 haptic="light"
               >
                 <View style={styles.actionCircle}>
@@ -364,11 +416,18 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.actionCircleLabel}>WhatsApp</Text>
               </ScalePressable>
 
-              <ScalePressable style={styles.actionCircleItem} onPress={handleSMS} haptic="light">
+              <ScalePressable disabled={!member.phone.trim()} style={[styles.actionCircleItem, !member.phone.trim() && styles.disabledAction]} onPress={handleSMS} haptic="light">
                 <View style={styles.actionCircle}>
                   <MessageSquare size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.actionCircleLabel}>Message</Text>
+              </ScalePressable>
+
+              <ScalePressable style={styles.actionCircleItem} onPress={handleOpenEdit} haptic="selection">
+                <View style={[styles.actionCircle, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', borderWidth: 1 }]}>
+                  <Pencil size={20} color="#007AFF" strokeWidth={2.2} />
+                </View>
+                <Text style={[styles.actionCircleLabel, { color: '#007AFF' }]}>Edit</Text>
               </ScalePressable>
 
               <ScalePressable style={styles.actionCircleItem} onPress={handleDelete} haptic="warning">
@@ -384,7 +443,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               {hasDue && (
                 <ScalePressable
                   style={styles.primaryRecordBtn}
-                  onPress={() => scheduleAfterClose(() => onOpenRecord(member.id))}
+                  onPress={() => onOpenRecord(member.id)}
                   haptic="light"
                 >
                   <CreditCard size={18} color="#FFFFFF" strokeWidth={2.2} />
@@ -394,10 +453,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 </ScalePressable>
               )}
 
-              {member.phone && hasDue && (
+              {member.phone.trim() && hasDue && (
                 <ScalePressable
                   style={styles.secondaryWaBtn}
-                  onPress={() => scheduleAfterClose(() => onOpenReminder(member))}
+                  onPress={() => onOpenReminder(member)}
                   haptic="light"
                 >
                   <MessageCircle size={18} color="#34C759" strokeWidth={2.2} />
@@ -415,7 +474,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   haptic="selection"
                 >
                   <Moon size={18} color="#007AFF" strokeWidth={2.2} />
-                  <Text style={styles.secondaryWaiveText}>Waive Month Fee (Absent)</Text>
+                  <Text style={styles.secondaryWaiveText}>Waive This Month&apos;s Fee</Text>
                 </ScalePressable>
               )}
 
@@ -438,7 +497,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                       member.isAbsent && { color: '#16A34A' },
                     ]}
                   >
-                    {member.isAbsent ? 'Resume Active Billing (Present)' : 'Mark Absent (Pause Fees)'}
+                    {member.isAbsent ? 'Resume Active Billing (Present)' : 'Pause Billing (Member Absent)'}
                   </Text>
                 </ScalePressable>
               )}
@@ -465,7 +524,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.detailLabel}>Admission Fee</Text>
                 <View style={styles.valWithBadge}>
                   <Text style={styles.detailValue}>
-                    {formatRupees(member.admissionFee ?? 800)}
+                    {formatRupees(member.admissionFee ?? settings.admissionFee ?? 0)}
                   </Text>
                   <Text
                     style={[
@@ -598,6 +657,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
       {/* Thermal POS Fee Receipt Slip Modal */}
       <ReceiptSlipModal
+        inline
         receipt={selectedSlipReceipt}
         visible={Boolean(selectedSlipReceipt)}
         onClose={() => setSelectedSlipReceipt(null)}
@@ -605,6 +665,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
       {/* Remove Member Action Sheet */}
       <RoyalActionSheet
+        inline
         visible={removeSheetVisible}
         title={`Remove Member — ${member.fullName.split(' ')[0]}`}
         options={[
@@ -641,6 +702,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
       {/* Waive Fee Action Sheet */}
       <RoyalActionSheet
+        inline
         visible={waiveSheetVisible}
         title={`Waive Fee — ${member.fullName.split(' ')[0]}`}
         subtitle={`Apply Absent Month policy for ${member.fullName}? This will waive the pending balance of ${formatRupees(
@@ -665,11 +727,139 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
       {/* In-Modal Alert Dialog */}
       <RoyalAlertDialog
+        inline
         visible={alertDialog.visible}
         title={alertDialog.title}
         message={alertDialog.message}
         onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
       />
+
+      {/* Edit Member Profile Sheet Overlay */}
+      {isEditModalOpen && (
+        <View style={[StyleSheet.absoluteFill, { zIndex: 9999, elevation: 9999 }]}>
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <Pressable style={styles.editSheetOverlay} onPress={() => setIsEditModalOpen(false)}>
+              <Pressable style={styles.editSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.handleBar} />
+
+              <View style={styles.editSheetHeader}>
+                <Text style={styles.editSheetTitle}>Edit Member Profile</Text>
+                <TouchableOpacity
+                  onPress={() => setIsEditModalOpen(false)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                {/* Full Name */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Full Name</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editName}
+                    onChangeText={setEditName}
+                    placeholder="Enter member's full name"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+
+                {/* Phone Number */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Phone Number</Text>
+                  <View style={styles.editPhoneRow}>
+                    <Text style={styles.editPhonePrefix}>+91</Text>
+                    <TextInput
+                      style={styles.editPhoneInput}
+                      value={editPhone}
+                      onChangeText={setEditPhone}
+                      placeholder="Enter 10-digit mobile number"
+                      placeholderTextColor="#94A3B8"
+                      keyboardType="phone-pad"
+                      maxLength={10}
+                    />
+                  </View>
+                </View>
+
+                {/* Plan Selection */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Membership Plan</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.editPlansScroll}>
+                    {plans.map((p) => {
+                      const isSelected = p.id === editPlanId;
+                      return (
+                        <TouchableOpacity
+                          key={p.id}
+                          style={[styles.editPlanChip, isSelected && styles.editPlanChipActive]}
+                          onPress={() => {
+                            playTaptic('selection');
+                            setEditPlanId(p.id);
+                            setEditPlanFee(String(p.fee));
+                          }}
+                        >
+                          <Text style={[styles.editPlanChipText, isSelected && styles.editPlanChipTextActive]}>
+                            {p.name} (₹{p.fee})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+
+                {/* Plan Fee */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Plan Fee (₹)</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editPlanFee}
+                    onChangeText={setEditPlanFee}
+                    placeholder="Enter plan fee in ₹"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                {/* Admission Fee */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Admission Fee (₹)</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editAdmissionFee}
+                    onChangeText={setEditAdmissionFee}
+                    placeholder="Enter admission fee in ₹"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                {/* Special Discount */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Special Discount (₹)</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editDiscount}
+                    onChangeText={setEditDiscount}
+                    placeholder="Enter discount in ₹ (optional)"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                {/* Save Button */}
+                <ScalePressable style={styles.editSaveBtn} onPress={handleSaveEdit} haptic="success">
+                  <Check size={18} color="#FFFFFF" strokeWidth={2.8} />
+                  <Text style={styles.editSaveBtnText}>Save Member Changes</Text>
+                </ScalePressable>
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </View>
+      )}
     </Modal>
   );
 };

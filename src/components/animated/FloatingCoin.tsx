@@ -121,6 +121,7 @@ export const FloatingCoin: React.FC<FloatingCoinProps> = ({
           <View style={styles.highlight} />
           {/* Rupee Symbol */}
           <Text
+            allowFontScaling={false}
             style={[
               styles.symbol,
               {

@@ -95,7 +95,9 @@ export const cancelAllDueNotifications = async (): Promise<void> => {
 export const syncDueNotifications = async (
   members: Member[],
   isEnabled = true,
-  summaryTimeStr = '08:00 AM'
+  summaryTimeStr = '08:00 AM',
+  gymName = 'Gym',
+  absentMonthPolicy = true
 ): Promise<void> => {
   if (Platform.OS === 'web') return;
   if (!isEnabled) {
@@ -114,7 +116,7 @@ export const syncDueNotifications = async (
   const dueOrOverdue = members.filter(
     (m) =>
       !m.isArchived &&
-      !m.isAbsent &&
+      (!absentMonthPolicy || !m.isAbsent) &&
       m.status !== 'PAID' &&
       m.dueAmount > 0 &&
       Boolean(m.nextDueDate && m.nextDueDate <= todayIso)
@@ -125,7 +127,7 @@ export const syncDueNotifications = async (
   const totalDueAmount = dueOrOverdue.reduce((acc, curr) => acc + curr.dueAmount, 0);
   const { hour, minute } = parseSummaryTime(summaryTimeStr);
 
-  let title = 'Royal Gym — Fees Due Today';
+  let title = `${gymName || 'Gym'} — Fees Due Today`;
   let body = '';
 
   if (dueOrOverdue.length === 1) {

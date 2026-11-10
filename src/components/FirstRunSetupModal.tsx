@@ -16,6 +16,7 @@ import { Colors } from '../constants/colors';
 import { useGym } from '../context/GymContext';
 import { cleanPhoneNumber, isValidIndianPhone } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
+import { RoyalAlertDialog } from './RoyalActionSheet';
 
 const STORAGE_KEY_SETUP_ONBOARDING_DONE = '@royal_gym_setup_onboarding_done';
 
@@ -27,6 +28,8 @@ export const FirstRunSetupModal: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [monthlyFee, setMonthlyFee] = useState('');
+  const [admissionFee, setAdmissionFee] = useState('');
+  const [alertDialog, setAlertDialog] = useState({ visible: false, title: '', message: '' });
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -36,10 +39,11 @@ export const FirstRunSetupModal: React.FC = () => {
         const done = await AsyncStorage.getItem(STORAGE_KEY_SETUP_ONBOARDING_DONE);
         // Show only on first run if not previously done and member directory is fresh
         if (!done && members.length === 0 && isMounted) {
-          setGymName(settings.gymName || 'Royal Gym');
-          setPhone(settings.phone || '9826012345');
-          setAddress(settings.gymAddress || settings.location || 'Chandankiyari, Bokaro');
-          setMonthlyFee(String(settings.monthlyFee || 500));
+          setGymName('');
+          setPhone('');
+          setAddress('');
+          setMonthlyFee('');
+          setAdmissionFee('');
           setVisible(true);
         } else if (members.length > 0 && isMounted) {
           setVisible(false);
@@ -59,6 +63,7 @@ export const FirstRunSetupModal: React.FC = () => {
     settings.gymAddress,
     settings.location,
     settings.monthlyFee,
+    settings.admissionFee,
   ]);
 
   const handleSave = async () => {
@@ -66,11 +71,20 @@ export const FirstRunSetupModal: React.FC = () => {
     const rawDigits = monthlyFee.replace(/[^0-9]/g, '');
     const rawNum = rawDigits ? parseInt(rawDigits, 10) : 500;
     const parsedFee = rawNum > 0 ? rawNum : 500;
-    const trimmedName = gymName.trim() || 'Royal Gym';
+    const rawAdmDigits = admissionFee.replace(/[^0-9]/g, '');
+    const parsedAdmissionFee = rawAdmDigits !== '' ? Math.max(0, parseInt(rawAdmDigits, 10)) : 0;
+    const trimmedName = gymName.trim();
+    if (!trimmedName) {
+      setAlertDialog({
+        visible: true,
+        title: 'Gym Name Required',
+        message: 'Enter your gym name before finishing setup.',
+      });
+      return;
+    }
     const cleanedPhone = cleanPhoneNumber(phone.trim());
-    const trimmedPhone =
-      cleanedPhone && isValidIndianPhone(cleanedPhone) ? cleanedPhone : '9826012345';
-    const trimmedAddress = address.trim() || 'Chandankiyari, Bokaro';
+    const trimmedPhone = cleanedPhone && isValidIndianPhone(cleanedPhone) ? cleanedPhone : '';
+    const trimmedAddress = address.trim();
 
     // Synchronize 1-Month plan fee if present
     const updatedPlans = (settings.plans || []).map((p) => {
@@ -86,19 +100,10 @@ export const FirstRunSetupModal: React.FC = () => {
       gymAddress: trimmedAddress,
       location: trimmedAddress,
       monthlyFee: parsedFee,
+      admissionFee: parsedAdmissionFee,
       plans: updatedPlans.length > 0 ? updatedPlans : settings.plans,
     });
 
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY_SETUP_ONBOARDING_DONE, 'true');
-    } catch {
-      // Ignore
-    }
-    setVisible(false);
-  };
-
-  const handleSkip = async () => {
-    playTaptic('light');
     try {
       await AsyncStorage.setItem(STORAGE_KEY_SETUP_ONBOARDING_DONE, 'true');
     } catch {
@@ -136,7 +141,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   style={styles.input}
                   value={gymName}
                   onChangeText={setGymName}
-                  placeholder="Royal Gym"
+                  placeholder="Enter gym name"
                   placeholderTextColor={Colors.text.tertiary}
                 />
               </View>
@@ -151,7 +156,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   style={styles.input}
                   value={phone}
                   onChangeText={setPhone}
-                  placeholder="9826012345"
+                  placeholder="Enter 10-digit mobile number"
                   keyboardType="phone-pad"
                   maxLength={10}
                   placeholderTextColor={Colors.text.tertiary}
@@ -168,7 +173,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   style={styles.input}
                   value={address}
                   onChangeText={setAddress}
-                  placeholder="Chandankiyari, Bokaro"
+                  placeholder="Enter gym address or city"
                   placeholderTextColor={Colors.text.tertiary}
                 />
               </View>
@@ -183,7 +188,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   style={styles.input}
                   value={monthlyFee}
                   onChangeText={setMonthlyFee}
-                  placeholder="500"
+                  placeholder="Enter monthly fee in ₹ (e.g. 500)"
                   keyboardType="number-pad"
                   placeholderTextColor={Colors.text.tertiary}
                 />
@@ -195,18 +200,42 @@ export const FirstRunSetupModal: React.FC = () => {
               </Text>
             </View>
 
+            {/* Admission Fee */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>ADMISSION / REGISTRATION FEE (₹)</Text>
+              <View style={styles.inputRow}>
+                <IndianRupee size={18} color={Colors.text.muted} style={styles.inputIcon} />
+                <TextInput
+                  style={styles.input}
+                  value={admissionFee}
+                  onChangeText={setAdmissionFee}
+                  placeholder="Enter admission fee in ₹ (e.g. 300)"
+                  keyboardType="number-pad"
+                  placeholderTextColor={Colors.text.tertiary}
+                />
+              </View>
+              <Text style={styles.helperText}>
+                {admissionFee.trim() === ''
+                  ? 'Standard one-time registration charge (set 0 for none)'
+                  : 'Applied once when enrolling new members'}
+              </Text>
+            </View>
+
             {/* Actions */}
             <TouchableOpacity style={styles.saveBtn} onPress={handleSave} activeOpacity={0.85}>
               <Check size={18} color="#FFFFFF" strokeWidth={2.4} />
               <Text style={styles.saveBtnText}>Save &amp; Get Started</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.skipBtn} onPress={handleSkip} activeOpacity={0.7}>
-              <Text style={styles.skipBtnText}>Use Defaults for Now</Text>
-            </TouchableOpacity>
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      <RoyalAlertDialog
+        visible={alertDialog.visible}
+        title={alertDialog.title}
+        message={alertDialog.message}
+        onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
+      />
     </Modal>
   );
 };
@@ -319,16 +348,6 @@ const styles = StyleSheet.create({
     color: Colors.text.muted,
     marginTop: 5,
     paddingLeft: 2,
-  },
-  skipBtn: {
-    paddingVertical: 12,
-    alignItems: 'center',
-    marginTop: 6,
-  },
-  skipBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.text.muted,
   },
 });
 

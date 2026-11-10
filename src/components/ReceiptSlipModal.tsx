@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Linking,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import Svg, { Rect, Polygon } from 'react-native-svg';
 import * as Print from 'expo-print';
@@ -32,16 +33,20 @@ interface ReceiptSlipModalProps {
   receipt: PaymentReceipt | null;
   visible: boolean;
   onClose: () => void;
+  inline?: boolean;
 }
 
-const SLIP_WIDTH = 336;
 const TEETH_COUNT = 24;
 
 export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   receipt,
   visible,
   onClose,
+  inline = false,
 }) => {
+  const { width: windowWidth } = useWindowDimensions();
+  const slipWidth = Math.min(336, Math.floor(windowWidth - 36));
+
   const slipViewRef = useRef<any>(null);
   const [isSharingWa, setIsSharingWa] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -70,7 +75,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
 
   // Jagged thermal paper teeth points for bottom SVG edge
   const jaggedPolygonPoints = useMemo(() => {
-    const toothWidth = SLIP_WIDTH / TEETH_COUNT;
+    const toothWidth = slipWidth / TEETH_COUNT;
     const points: string[] = ['0,0'];
     for (let i = 0; i < TEETH_COUNT; i++) {
       const xMid = i * toothWidth + toothWidth / 2;
@@ -79,7 +84,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
       points.push(`${xEnd.toFixed(1)},0`);
     }
     return points.join(' ');
-  }, []);
+  }, [slipWidth]);
 
   if (!receipt) return null;
 
@@ -144,10 +149,9 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
 
       // Fallback: direct WhatsApp deep link with formatted receipt text
       const waUrl = getWhatsAppReceiptUrl(receipt);
-      const canOpen = await Linking.canOpenURL(waUrl);
-      if (canOpen) {
+      try {
         await Linking.openURL(waUrl);
-      } else {
+      } catch {
         const pdfUri = await generateThermalReceiptPdfUri(receipt);
         const canSharePdf = await Sharing.isAvailableAsync();
         if (canSharePdf) {
@@ -216,13 +220,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
     }
   };
 
-  return (
-    <Modal
-      visible={visible}
-      animationType="fade"
-      transparent
-      onRequestClose={onClose}
-    >
+  const content = (
       <Pressable style={styles.overlay} onPress={onClose}>
         <Pressable style={styles.modalContainer} onPress={(e) => e.stopPropagation()}>
           {/* Top Close Pill */}
@@ -257,7 +255,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                     {(receipt.gymName || 'ROYAL GYM').toUpperCase()}
                   </Text>
                   <Text style={styles.gymAddressSubtitle}>
-                    {receipt.location || 'Main Road, Bokaro'}
+                    {receipt.location || 'Your Gym Address'}
                   </Text>
                 </View>
 
@@ -395,7 +393,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
 
               {/* 7. Zig-Zag / Jagged Thermal Paper Cut Edge */}
               <View style={styles.jaggedEdgeWrapper}>
-                <Svg width={SLIP_WIDTH} height={12}>
+                <Svg width={slipWidth} height={12}>
                   <Polygon points={jaggedPolygonPoints} fill="#FFFFFF" />
                 </Svg>
               </View>
@@ -445,14 +443,33 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
             </View>
           </ScrollView>
         </Pressable>
-      </Pressable>
 
-      <RoyalAlertDialog
-        visible={alertDialog.visible}
-        title={alertDialog.title}
-        message={alertDialog.message}
-        onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
-      />
+        <RoyalAlertDialog
+          inline
+          visible={alertDialog.visible}
+          title={alertDialog.title}
+          message={alertDialog.message}
+          onConfirm={() => setAlertDialog((prev) => ({ ...prev, visible: false }))}
+        />
+      </Pressable>
+  );
+
+  if (inline) {
+    return (
+      <View style={[StyleSheet.absoluteFill, { zIndex: 9999, elevation: 9999 }]}>
+        {content}
+      </View>
+    );
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="fade"
+      transparent
+      onRequestClose={onClose}
+    >
+      {content}
     </Modal>
   );
 };
@@ -472,7 +489,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   topCloseRow: {
-    width: SLIP_WIDTH,
+    width: '100%',
+    maxWidth: 336,
     alignItems: 'flex-end',
     marginBottom: 10,
   },
@@ -494,7 +512,8 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   captureWrapper: {
-    width: SLIP_WIDTH,
+    width: '100%',
+    maxWidth: 336,
     alignItems: 'center',
     backgroundColor: 'transparent',
     shadowColor: '#000000',
@@ -504,7 +523,8 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   receiptPaperCard: {
-    width: SLIP_WIDTH,
+    width: '100%',
+    maxWidth: 336,
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
@@ -665,14 +685,16 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   jaggedEdgeWrapper: {
-    width: SLIP_WIDTH,
+    width: '100%',
+    maxWidth: 336,
     height: 12,
     marginTop: -1,
   },
 
   /* Action Buttons Below Slip */
   actionsContainer: {
-    width: SLIP_WIDTH,
+    width: '100%',
+    maxWidth: 336,
     marginTop: 18,
     gap: 10,
   },

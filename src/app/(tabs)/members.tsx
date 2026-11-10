@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,9 +8,10 @@ import {
   TouchableOpacity,
   Pressable,
   Image,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import {
   Search,
   Plus,
@@ -52,6 +53,13 @@ export default function MembersScreen() {
     setUserSelectedFilter(type);
   };
 
+  useFocusEffect(
+    useCallback(() => {
+      if (filter === 'pending') setUserSelectedFilter('PENDING');
+      if (filter === 'paid') setUserSelectedFilter('PAID');
+    }, [filter])
+  );
+
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -79,9 +87,9 @@ export default function MembersScreen() {
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
-        m.fullName.toLowerCase().includes(q) ||
-        m.phone.includes(q) ||
-        m.id.toLowerCase().includes(q);
+        (m.fullName && m.fullName.toLowerCase().includes(q)) ||
+        (m.phone && m.phone.includes(q)) ||
+        (m.id && m.id.toLowerCase().includes(q));
 
       if (!matchesSearch) return false;
 
@@ -93,18 +101,94 @@ export default function MembersScreen() {
     });
   }, [activeMembers, searchQuery, filterType]);
 
-  const handleOpenDetail = (member: Member) => {
+  const handleOpenDetail = useCallback((member: Member) => {
     playTaptic('light');
     setSelectedMember(member);
     setIsDetailOpen(true);
-  };
+  }, []);
+
+  const getItemLayout = useCallback(
+    (_: any, index: number) => ({
+      length: 68,
+      offset: 68 * index,
+      index,
+    }),
+    []
+  );
+
+  const renderMemberItem = useCallback(
+    ({ item: member, index }: { item: Member; index: number }) => {
+      const isFirst = index === 0;
+      const isLast = index === filteredMembers.length - 1;
+      const hasDue = member.dueAmount > 0;
+
+      return (
+        <View
+          style={[
+            styles.memberRowWrapper,
+            isFirst && styles.memberRowFirst,
+            isLast && styles.memberRowLast,
+          ]}
+        >
+          <Pressable
+            style={styles.memberRow}
+            onPress={() => handleOpenDetail(member)}
+            android_ripple={{ color: 'rgba(0,0,0,0.04)' }}
+          >
+            {/* Avatar with Photo or Initials */}
+            <View style={styles.avatar}>
+              {member.photoUri ? (
+                <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
+              ) : (
+                <Text style={styles.avatarText} allowFontScaling={false}>{member.initials}</Text>
+              )}
+            </View>
+
+            {/* Full Name & Plan subtitle */}
+            <View style={styles.memberInfo}>
+              <Text style={styles.memberName} numberOfLines={1} ellipsizeMode="tail">
+                {member.fullName}
+              </Text>
+              <Text style={styles.memberPlanSubtext} numberOfLines={1} ellipsizeMode="tail">
+                {member.phone ? `${member.phone} • ${member.plan}` : member.plan}
+              </Text>
+            </View>
+
+            {/* Status Column + Chevron */}
+            <View style={styles.memberRight}>
+              {hasDue ? (
+                <View style={styles.memberDueColumn}>
+                  <Text style={styles.dueAmountText} numberOfLines={1} allowFontScaling={false}>
+                    {formatRupees(member.dueAmount)}
+                  </Text>
+                  <Text style={styles.dueStatusBadgeText} numberOfLines={1} allowFontScaling={false}>
+                    Pending
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.paidBadge}>
+                  <CircleDot size={12} color="#16A34A" strokeWidth={2.4} />
+                  <Text style={styles.paidBadgeText} numberOfLines={1} allowFontScaling={false}>
+                    Paid
+                  </Text>
+                </View>
+              )}
+              <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.4} />
+            </View>
+          </Pressable>
+          {!isLast && <View style={styles.rowDivider} />}
+        </View>
+      );
+    },
+    [filteredMembers.length, handleOpenDetail]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.screenWrapper}>
         {/* 1. TOP NAVIGATION ROW: "Gym" + ROUND BLUE PLUS BUTTON */}
         <View style={styles.topNav}>
-          <Text style={styles.brandText}>Gym</Text>
+          <Text style={styles.brandText} numberOfLines={1}>{settings.gymName || 'Gym'}</Text>
           <ScalePressable
             style={styles.addRoundBtn}
             onPress={() => {
@@ -162,8 +246,12 @@ export default function MembersScreen() {
                 styles.filterTabText,
                 filterType === 'ALL' ? styles.filterTabTextActiveWhite : styles.filterTabTextMuted,
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit={true}
+              minimumFontScale={0.85}
+              allowFontScaling={false}
             >
-              All <Text style={styles.filterCountNumber}>{allCount}</Text>
+              All <Text style={styles.filterCountNumber} allowFontScaling={false}>{allCount}</Text>
             </Text>
           </TouchableOpacity>
 
@@ -186,8 +274,12 @@ export default function MembersScreen() {
                 styles.pendingColorText,
                 filterType === 'PENDING' && styles.filterTabTextBold,
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit={true}
+              minimumFontScale={0.85}
+              allowFontScaling={false}
             >
-              Pending <Text style={styles.filterCountNumber}>{pendingCount}</Text>
+              Pending <Text style={styles.filterCountNumber} allowFontScaling={false}>{pendingCount}</Text>
             </Text>
           </TouchableOpacity>
 
@@ -210,8 +302,12 @@ export default function MembersScreen() {
                 styles.paidColorText,
                 filterType === 'PAID' && styles.filterTabTextBold,
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit={true}
+              minimumFontScale={0.85}
+              allowFontScaling={false}
             >
-              Paid <Text style={styles.filterCountNumber}>{paidCount}</Text>
+              Paid <Text style={styles.filterCountNumber} allowFontScaling={false}>{paidCount}</Text>
             </Text>
           </TouchableOpacity>
         </View>
@@ -220,8 +316,12 @@ export default function MembersScreen() {
         <FlatList
           data={filteredMembers}
           keyExtractor={(item) => item.id}
+          renderItem={renderMemberItem}
+          getItemLayout={getItemLayout}
+          removeClippedSubviews={Platform.OS === 'android'}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           initialNumToRender={15}
           maxToRenderPerBatch={15}
           windowSize={5}
@@ -232,67 +332,14 @@ export default function MembersScreen() {
               <Text style={styles.emptySubtitle}>
                 Try adjusting your search query or filter selection.
               </Text>
+              {allCount === 0 && (
+                <TouchableOpacity style={styles.emptyAddButton} onPress={() => setIsAddOpen(true)}>
+                  <Plus size={17} color="#FFFFFF" />
+                  <Text style={styles.emptyAddButtonText}>Add First Member</Text>
+                </TouchableOpacity>
+              )}
             </View>
           }
-          renderItem={({ item: member, index }) => {
-            const isFirst = index === 0;
-            const isLast = index === filteredMembers.length - 1;
-            const hasDue = member.dueAmount > 0;
-
-            return (
-              <View
-                style={[
-                  styles.memberRowWrapper,
-                  isFirst && styles.memberRowFirst,
-                  isLast && styles.memberRowLast,
-                ]}
-              >
-                <Pressable
-                  style={styles.memberRow}
-                  onPress={() => handleOpenDetail(member)}
-                  android_ripple={{ color: 'rgba(0,0,0,0.04)' }}
-                >
-                  {/* Avatar with Photo or Initials */}
-                  <View style={styles.avatar}>
-                    {member.photoUri ? (
-                      <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
-                    ) : (
-                      <Text style={styles.avatarText}>{member.initials}</Text>
-                    )}
-                  </View>
-
-                  {/* Full Name */}
-                  <View style={styles.memberInfo}>
-                    <Text style={styles.memberName} numberOfLines={2}>
-                      {member.fullName}
-                    </Text>
-                  </View>
-
-                  {/* Status Badge + Amount (if due) + Chevron */}
-                  <View style={styles.memberRight}>
-                    {hasDue ? (
-                      <>
-                        <View style={styles.pendingBadge}>
-                          <CircleDot size={12} color="#DC2626" strokeWidth={2.4} />
-                          <Text style={styles.pendingBadgeText}>Pending</Text>
-                        </View>
-                        <Text style={styles.dueAmountText}>
-                          {formatRupees(member.dueAmount)}
-                        </Text>
-                      </>
-                    ) : (
-                      <View style={styles.paidBadge}>
-                        <CircleDot size={12} color="#16A34A" strokeWidth={2.4} />
-                        <Text style={styles.paidBadgeText}>Paid</Text>
-                      </View>
-                    )}
-                    <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.4} />
-                  </View>
-                </Pressable>
-                {!isLast && <View style={styles.rowDivider} />}
-              </View>
-            );
-          }}
         />
       </View>
 
@@ -306,12 +353,16 @@ export default function MembersScreen() {
             setSelectedMember(null);
           }}
           onOpenRecord={(id) => {
+            setIsDetailOpen(false);
+            setSelectedMember(null);
             setRecordMemberId(id);
-            setIsRecordOpen(true);
+            setTimeout(() => setIsRecordOpen(true), 80);
           }}
           onOpenReminder={(m) => {
+            setIsDetailOpen(false);
+            setSelectedMember(null);
             setReminderMember(m);
-            setIsReminderOpen(true);
+            setTimeout(() => setIsReminderOpen(true), 80);
           }}
           onDeleteMember={(id, purgePayments) => {
             deleteMember(id, purgePayments);
@@ -328,11 +379,15 @@ export default function MembersScreen() {
       {isRecordOpen && (
         <RecordPaymentModal
           visible={isRecordOpen}
-          onClose={() => setIsRecordOpen(false)}
+          onClose={() => {
+            setIsRecordOpen(false);
+            setRecordMemberId(undefined);
+          }}
           members={activeMembers}
           preSelectedMemberId={recordMemberId}
           onRecord={(id, amt, m, note) => {
             const receipt = recordCustomPayment(id, amt, m, note);
+            setRecordMemberId(undefined);
             if (receipt) {
               setActiveReceiptSlip(receipt);
             }
@@ -589,17 +644,47 @@ const styles = StyleSheet.create({
   memberInfo: {
     flex: 1,
     paddingRight: 8,
+    justifyContent: 'center',
   },
   memberName: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '700',
     letterSpacing: -0.3,
     color: '#1C1C1E',
+    includeFontPadding: false,
+  },
+  memberPlanSubtext: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    color: '#8E8E93',
+    marginTop: 2,
+    includeFontPadding: false,
   },
   memberRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    flexShrink: 0,
+  },
+  memberDueColumn: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  dueAmountText: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#DC2626',
+    letterSpacing: -0.2,
+    includeFontPadding: false,
+  },
+  dueStatusBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#DC2626',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginTop: 1,
+    includeFontPadding: false,
   },
   pendingBadge: {
     flexDirection: 'row',
@@ -614,26 +699,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#DC2626',
-  },
-  dueAmountText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#1C1C1E',
-    letterSpacing: -0.3,
+    includeFontPadding: false,
   },
   paidBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: '#DEF7EC',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
+    borderRadius: 12,
   },
   paidBadgeText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
     color: '#16A34A',
+    includeFontPadding: false,
   },
 
   /* Empty state */
@@ -641,6 +722,17 @@ const styles = StyleSheet.create({
     padding: 32,
     alignItems: 'center',
   },
+  emptyAddButton: {
+    marginTop: 16,
+    backgroundColor: '#007AFF',
+    borderRadius: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  emptyAddButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   emptyTitle: {
     fontSize: 16,
     fontWeight: '600',

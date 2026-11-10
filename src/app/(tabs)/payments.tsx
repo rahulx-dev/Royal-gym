@@ -44,7 +44,11 @@ function getMemberJoinMonthIso(m: { billingStartDate?: string; joinedDate?: stri
     return m.billingStartDate.slice(0, 7);
   }
   if (m.joinedDate) {
-    return toLocalISODate(parseFlexibleDate(m.joinedDate)).slice(0, 7);
+    const parsed = parseFlexibleDate(m.joinedDate);
+    if (!isNaN(parsed.getTime())) {
+      const iso = toLocalISODate(parsed);
+      if (iso) return iso.slice(0, 7);
+    }
   }
   return '1970-01';
 }
@@ -59,9 +63,6 @@ function resolveDynamicDateBucket(
   todayIso: string,
   yesterdayIso: string
 ): 'TODAY' | 'YESTERDAY' | 'EARLIER' {
-  if (txn.dateStr === 'Today') return 'TODAY';
-  if (txn.dateStr === 'Yesterday') return 'YESTERDAY';
-
   const parsed = parsePaymentDate(txn);
   if (parsed.confidence !== 'unknown') {
     const txnIso = toLocalISODate(parsed.date);
@@ -70,8 +71,9 @@ function resolveDynamicDateBucket(
     return 'EARLIER';
   }
 
-  if (txn.dateGroup === 'TODAY') return 'TODAY';
-  if (txn.dateGroup === 'YESTERDAY') return 'YESTERDAY';
+  // Fallback for unparseable legacy records
+  if (txn.dateStr === 'Today' || txn.dateGroup === 'TODAY') return 'TODAY';
+  if (txn.dateStr === 'Yesterday' || txn.dateGroup === 'YESTERDAY') return 'YESTERDAY';
   return 'EARLIER';
 }
 
@@ -143,21 +145,15 @@ export default function PaymentsScreen() {
     }
     if (monthTotalCollected <= 0) return '0.0';
 
-    const targetMonth = targetDate.getMonth();
-    const targetYear = targetDate.getFullYear();
-    const targetMonthIso = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`;
-
     const monthRemaining = monthPayments.reduce((acc, p) => acc + (p.remainingBalance ?? 0), 0);
-    const expectedPlanFees = members
-      .filter((m) => !m.isArchived && !m.isAbsent && getMemberJoinMonthIso(m) <= targetMonthIso)
-      .reduce((acc, m) => acc + (m.planFee || 0), 0);
-
-    const target = Math.max(monthTotalCollected + monthRemaining, expectedPlanFees);
+    // Historical member plans and discounts are not reconstructable from current
+    // member records; use the recorded ledger balance instead of today's prices.
+    const target = monthTotalCollected + monthRemaining;
     if (target <= 0) return '100.0';
 
     const ratio = Math.min(100, Math.max(0, (monthTotalCollected / target) * 100));
     return ratio.toFixed(1);
-  }, [isCurrentMonth, monthTotalCollected, stats.settlementRatio, targetDate, monthPayments, members]);
+  }, [isCurrentMonth, monthTotalCollected, stats.settlementRatio, monthPayments]);
 
   // Filtered payments by active tab
   const filteredPayments = useMemo(() => {
@@ -264,11 +260,27 @@ export default function PaymentsScreen() {
         if (getMemberJoinMonthIso(m) > targetMonthIso) {
           return false;
         }
+
+        const histItem = m.history?.find((h) => h.monthYear === displayMonthString);
+        if (histItem) {
+          return (histItem.remainingBalance ?? 0) > 0 && histItem.status !== 'Cleared';
+        }
+
         const paidThisMonth = monthPayments
           .filter((p) => p.memberId === m.id)
           .reduce((sum, p) => sum + p.amount, 0);
-        const expectedFee = m.planFee || 500;
-        return paidThisMonth < expectedFee || m.dueAmount > 0;
+
+        // For multi-month plans without an accrual record in this specific month,
+        // only consider due if their nextDueDate fell in or before this target month
+        const durationMonths = m.planDurationMonths || 1;
+        const wasDueThisMonth = Boolean(m.nextDueDate && m.nextDueDate.slice(0, 7) <= targetMonthIso);
+        if (durationMonths > 1 && !wasDueThisMonth) {
+          return false;
+        }
+
+        const histPlanFee = m.history?.find((h) => h.totalFee && h.totalFee > 0)?.totalFee;
+        const expectedFee = histPlanFee || m.planFee || 500;
+        return paidThisMonth < expectedFee;
       })
       .map((m) => {
         const paidThisMonth = monthPayments
@@ -277,8 +289,14 @@ export default function PaymentsScreen() {
 
         let dueAmount = m.dueAmount;
         if (!isCurrentMonth) {
-          const expectedFee = m.planFee || 500;
-          dueAmount = Math.max(m.dueAmount, Math.max(0, expectedFee - paidThisMonth));
+          const histItem = m.history?.find((h) => h.monthYear === displayMonthString);
+          if (histItem) {
+            dueAmount = Math.max(0, histItem.remainingBalance ?? 0);
+          } else {
+            const histPlanFee = m.history?.find((h) => h.totalFee && h.totalFee > 0)?.totalFee;
+            const expectedFee = histPlanFee || m.planFee || 500;
+            dueAmount = Math.max(0, expectedFee - paidThisMonth);
+          }
         }
 
         return {
@@ -293,7 +311,7 @@ export default function PaymentsScreen() {
         };
       })
       .sort((a, b) => b.dueAmount - a.dueAmount);
-  }, [members, monthPayments, isCurrentMonth, targetDate]);
+  }, [members, monthPayments, isCurrentMonth, targetDate, displayMonthString]);
 
   const totalOutstandingDues = useMemo(() => {
     return dueMembersList.reduce((acc, m) => acc + m.dueAmount, 0);
@@ -381,7 +399,7 @@ export default function PaymentsScreen() {
             <View style={styles.calendarIconMini}>
               <Calendar size={14} color="#0066FF" strokeWidth={2.2} />
             </View>
-            <Text style={styles.monthText}>{displayMonthString}</Text>
+            <Text style={styles.monthText} numberOfLines={1} allowFontScaling={false}>{displayMonthString}</Text>
           </View>
 
           <TouchableOpacity
@@ -407,7 +425,9 @@ export default function PaymentsScreen() {
           ) : (
             <>
               <FileDown size={15} color="#B38A38" strokeWidth={2.4} />
-              <Text style={styles.downloadStatementText}>Download Statement</Text>
+              <Text style={styles.downloadStatementText} numberOfLines={1} allowFontScaling={false}>
+                Download Statement
+              </Text>
             </>
           )}
         </ScalePressable>
@@ -486,8 +506,10 @@ export default function PaymentsScreen() {
                   <QrCode size={18} color="#0066FF" strokeWidth={2.2} />
                 </View>
                 <View style={styles.subCardInfo}>
-                  <Text style={styles.subCardTitleBlue}>UPI DIGITAL</Text>
-                  <Text style={styles.subCardAmount}>{formatRupees(upiTotal)}</Text>
+                  <Text style={styles.subCardTitleBlue} numberOfLines={1} allowFontScaling={false}>UPI DIGITAL</Text>
+                  <Text style={styles.subCardAmount} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.75} allowFontScaling={false}>
+                    {formatRupees(upiTotal)}
+                  </Text>
                 </View>
               </ScalePressable>
 
@@ -504,8 +526,10 @@ export default function PaymentsScreen() {
                   <Banknote size={18} color="#16A34A" strokeWidth={2.2} />
                 </View>
                 <View style={styles.subCardInfo}>
-                  <Text style={styles.subCardTitleGray}>CASH DESK</Text>
-                  <Text style={styles.subCardAmount}>{formatRupees(cashTotal)}</Text>
+                  <Text style={styles.subCardTitleGray} numberOfLines={1} allowFontScaling={false}>CASH DESK</Text>
+                  <Text style={styles.subCardAmount} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.75} allowFontScaling={false}>
+                    {formatRupees(cashTotal)}
+                  </Text>
                 </View>
               </ScalePressable>
             </View>
@@ -524,8 +548,14 @@ export default function PaymentsScreen() {
               }}
               activeOpacity={0.8}
             >
-              <Text style={[styles.filterTabText, activeFilter === 'ALL' && styles.filterTabTextWhite]}>
-                All <Text style={styles.tabCountSub}>{allCount}</Text>
+              <Text
+                style={[styles.filterTabText, activeFilter === 'ALL' && styles.filterTabTextWhite]}
+                numberOfLines={1}
+                adjustsFontSizeToFit={true}
+                minimumFontScale={0.85}
+                allowFontScaling={false}
+              >
+                All <Text style={styles.tabCountSub} allowFontScaling={false}>{allCount}</Text>
               </Text>
             </TouchableOpacity>
 
@@ -538,8 +568,14 @@ export default function PaymentsScreen() {
               }}
               activeOpacity={0.8}
             >
-              <Text style={[styles.filterTabText, activeFilter === 'UPI' && styles.filterTabTextWhite]}>
-                UPI <Text style={styles.tabCountSub}>{upiCount.toString().padStart(2, '0')}</Text>
+              <Text
+                style={[styles.filterTabText, activeFilter === 'UPI' && styles.filterTabTextWhite]}
+                numberOfLines={1}
+                adjustsFontSizeToFit={true}
+                minimumFontScale={0.85}
+                allowFontScaling={false}
+              >
+                UPI <Text style={styles.tabCountSub} allowFontScaling={false}>{upiCount.toString().padStart(2, '0')}</Text>
               </Text>
             </TouchableOpacity>
 
@@ -552,8 +588,14 @@ export default function PaymentsScreen() {
               }}
               activeOpacity={0.8}
             >
-              <Text style={[styles.filterTabText, activeFilter === 'CASH' && styles.filterTabTextWhite]}>
-                Cash <Text style={styles.tabCountSub}>{cashCount}</Text>
+              <Text
+                style={[styles.filterTabText, activeFilter === 'CASH' && styles.filterTabTextWhite]}
+                numberOfLines={1}
+                adjustsFontSizeToFit={true}
+                minimumFontScale={0.85}
+                allowFontScaling={false}
+              >
+                Cash <Text style={styles.tabCountSub} allowFontScaling={false}>{cashCount}</Text>
               </Text>
             </TouchableOpacity>
 
@@ -570,8 +612,18 @@ export default function PaymentsScreen() {
               }}
               activeOpacity={0.8}
             >
-              <Text style={[styles.filterTabText, styles.partialColorText]}>
-                Partial <Text style={styles.tabCountSub}>{partialCount}</Text>
+              <Text
+                style={[
+                  styles.filterTabText,
+                  styles.partialColorText,
+                  activeFilter === 'PARTIAL' && styles.filterTabTextWhite,
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit={true}
+                minimumFontScale={0.85}
+                allowFontScaling={false}
+              >
+                Partial <Text style={styles.tabCountSub} allowFontScaling={false}>{partialCount}</Text>
               </Text>
             </TouchableOpacity>
           </View>
@@ -637,7 +689,9 @@ export default function PaymentsScreen() {
                             </View>
 
                             <View style={styles.txnRightGroup}>
-                              <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
+                              <Text style={styles.txnAmountText} numberOfLines={1} allowFontScaling={false}>
+                                {formatRupees(txn.amount)}
+                              </Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
                             </View>
                           </ScalePressable>
@@ -697,7 +751,9 @@ export default function PaymentsScreen() {
                             </View>
 
                             <View style={styles.txnRightGroup}>
-                              <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
+                              <Text style={styles.txnAmountText} numberOfLines={1} allowFontScaling={false}>
+                                {formatRupees(txn.amount)}
+                              </Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
                             </View>
                           </ScalePressable>
@@ -757,7 +813,9 @@ export default function PaymentsScreen() {
                             </View>
 
                             <View style={styles.txnRightGroup}>
-                              <Text style={styles.txnAmountText}>{formatRupees(txn.amount)}</Text>
+                              <Text style={styles.txnAmountText} numberOfLines={1} allowFontScaling={false}>
+                                {formatRupees(txn.amount)}
+                              </Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
                             </View>
                           </ScalePressable>
@@ -828,7 +886,7 @@ export default function PaymentsScreen() {
                     'Monthly Plan',
                   periodLabel: selectedTxn.periodLabel,
                   gymName: settings.gymName,
-                  location: settings.gymAddress || settings.location || 'Main Road, Bokaro',
+                  location: settings.gymAddress || settings.location || 'Your Gym Address',
                   remainingDue: selectedTxn.remainingBalance || 0,
                 }
               : null)

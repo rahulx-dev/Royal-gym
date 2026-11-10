@@ -15,6 +15,9 @@ export const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 36,
     maxHeight: '92%',
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
   },
   sheetHandle: {
     width: 36,
