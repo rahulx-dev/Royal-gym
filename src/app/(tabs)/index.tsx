@@ -38,7 +38,7 @@ import { NumberTicker } from '../../components/animated/NumberTicker';
 import { AmbientParticles } from '../../components/animated/AmbientParticles';
 import { formatRupees, formatMonthYearPeriod } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
-import { Member } from '../../types';
+import { Member, CelebrationEventState } from '../../types';
 
 export default function OverviewScreen() {
   const {
@@ -64,14 +64,7 @@ export default function OverviewScreen() {
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [quickPayMember, setQuickPayMember] = useState<Member | null>(null);
 
-  const [celebration, setCelebration] = useState<{
-    visible: boolean;
-    amount?: number;
-    memberName: string;
-    receiptNumber?: string;
-    title?: string;
-    subtitle?: string;
-  }>({
+  const [celebration, setCelebration] = useState<CelebrationEventState>({
     visible: false,
     memberName: '',
   });

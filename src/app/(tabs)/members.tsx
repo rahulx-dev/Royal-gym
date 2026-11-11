@@ -29,7 +29,7 @@ import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
-import { Member, PaymentReceipt } from '../../types';
+import { Member, PaymentReceipt, CelebrationEventState } from '../../types';
 
 export default function MembersScreen() {
   const {
@@ -70,14 +70,7 @@ export default function MembersScreen() {
   const [isReminderOpen, setIsReminderOpen] = useState(false);
 
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
-  const [celebration, setCelebration] = useState<{
-    visible: boolean;
-    amount?: number;
-    memberName: string;
-    receiptNumber?: string;
-    title?: string;
-    subtitle?: string;
-  }>({
+  const [celebration, setCelebration] = useState<CelebrationEventState>({
     visible: false,
     memberName: '',
   });

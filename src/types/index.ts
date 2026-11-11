@@ -145,3 +145,13 @@ export interface DatabaseEnvelope {
   receiptSeq: number;
   memberSeq: number;
 }
+
+export interface CelebrationEventState {
+  visible: boolean;
+  amount?: number;
+  memberName: string;
+  receiptNumber?: string;
+  title?: string;
+  subtitle?: string;
+}
+
