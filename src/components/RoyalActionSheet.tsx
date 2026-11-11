@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Platform,
 } from 'react-native';
+import LottieView from 'lottie-react-native';
 import { playTaptic } from '../utils/haptics';
 
 export interface RoyalActionSheetOption {
@@ -156,11 +157,20 @@ export const RoyalAlertDialog: React.FC<RoyalAlertDialogProps> = ({
       <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
         <View style={styles.dragHandle} />
 
-        {Boolean(icon) && (
+        {destructive ? (
+          <View style={styles.deleteLottieContainer}>
+            <LottieView
+              source={require('../../assets/animations/delete.json')}
+              autoPlay
+              loop={false}
+              style={styles.deleteLottie}
+            />
+          </View>
+        ) : Boolean(icon) ? (
           <View style={[styles.iconCircle, { backgroundColor: iconBgColor, alignSelf: 'center', marginBottom: 14 }]}>
             {icon}
           </View>
-        )}
+        ) : null}
 
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.headerSubtitle}>{message}</Text>
@@ -341,5 +351,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: -0.2,
+  },
+  deleteLottieContainer: {
+    width: 68,
+    height: 68,
+    alignSelf: 'center',
+    marginBottom: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  deleteLottie: {
+    width: 68,
+    height: 68,
   },
 });

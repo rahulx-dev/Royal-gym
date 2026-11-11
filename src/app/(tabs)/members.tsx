@@ -26,6 +26,7 @@ import { AddMemberModal } from '../../components/AddMemberModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
+import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { Member, PaymentReceipt } from '../../types';
@@ -69,6 +70,17 @@ export default function MembersScreen() {
   const [isReminderOpen, setIsReminderOpen] = useState(false);
 
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
+  const [celebration, setCelebration] = useState<{
+    visible: boolean;
+    amount?: number;
+    memberName: string;
+    receiptNumber?: string;
+    title?: string;
+    subtitle?: string;
+  }>({
+    visible: false,
+    memberName: '',
+  });
 
   const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
   const allCount = activeMembers.length;
@@ -421,7 +433,15 @@ export default function MembersScreen() {
           visible={isAddOpen}
           onClose={() => setIsAddOpen(false)}
           onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-            const { receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+            setCelebration({
+              visible: true,
+              amount: receipt?.amount,
+              memberName: member.fullName,
+              receiptNumber: receipt?.receiptNumber,
+              title: initPaid > 0 ? 'Member Enrolled & Paid' : 'Member Enrolled!',
+              subtitle: initPaid > 0 ? undefined : 'Welcome to the Royal Family 🎉',
+            });
             if (receipt && initPaid > 0) {
               setActiveReceiptSlip(receipt);
             }
@@ -447,6 +467,19 @@ export default function MembersScreen() {
           receipt={activeReceiptSlip}
           visible={Boolean(activeReceiptSlip)}
           onClose={() => setActiveReceiptSlip(null)}
+        />
+      )}
+
+      {/* Celebratory Confetti & Badge */}
+      {celebration.visible && (
+        <SuccessCelebrationModal
+          visible={celebration.visible}
+          amount={celebration.amount}
+          memberName={celebration.memberName}
+          receiptNumber={celebration.receiptNumber}
+          title={celebration.title}
+          subtitle={celebration.subtitle}
+          onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
         />
       )}
     </SafeAreaView>

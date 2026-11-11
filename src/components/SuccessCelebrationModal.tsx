@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Modal, View, Text, StyleSheet, Pressable } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -7,15 +7,17 @@ import Animated, {
   withTiming,
   runOnJS,
 } from 'react-native-reanimated';
-import { Check } from 'lucide-react-native';
+import LottieView from 'lottie-react-native';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 
 interface SuccessCelebrationModalProps {
   visible: boolean;
-  amount: number;
+  amount?: number;
   memberName: string;
   receiptNumber?: string;
+  title?: string;
+  subtitle?: string;
   onClose: () => void;
 }
 
@@ -24,10 +26,14 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
   amount,
   memberName,
   receiptNumber,
+  title,
+  subtitle,
   onClose,
 }) => {
   const scale = useSharedValue(0.4);
   const opacity = useSharedValue(0);
+  const confettiRef = useRef<LottieView>(null);
+  const successRef = useRef<LottieView>(null);
 
   useEffect(() => {
     if (visible) {
@@ -39,15 +45,17 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
       });
       opacity.value = withTiming(1, { duration: 180 });
 
+      confettiRef.current?.play();
+      successRef.current?.play();
+
       const timer = setTimeout(() => {
         scale.value = withTiming(0.8, { duration: 150 });
-        // Fix Issue 5.3: Only invoke runOnJS(onClose) if animation finished without interruption
         opacity.value = withTiming(0, { duration: 150 }, (finished) => {
           if (finished) {
             runOnJS(onClose)();
           }
         });
-      }, 1600);
+      }, 2000);
 
       return () => clearTimeout(timer);
     } else {
@@ -68,15 +76,40 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <Pressable style={styles.overlay} onPress={onClose}>
+        {/* Full-screen celebratory Confetti */}
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <LottieView
+            ref={confettiRef}
+            source={require('../../assets/animations/confetti.json')}
+            autoPlay
+            loop={false}
+            style={styles.confetti}
+          />
+        </View>
+
         <Animated.View style={[styles.card, animatedCardStyle]}>
-          <View style={styles.iconCircle}>
-            <Check size={36} color="#FFFFFF" strokeWidth={3.5} />
+          <View style={styles.lottieContainer}>
+            <LottieView
+              ref={successRef}
+              source={require('../../assets/animations/success.json')}
+              autoPlay
+              loop={false}
+              style={styles.successLottie}
+            />
           </View>
-          <Text style={styles.title}>Payment Cleared</Text>
-          <Text style={styles.amount}>{formatRupees(amount)}</Text>
+
+          <Text style={styles.title}>{title || 'Payment Cleared'}</Text>
+
+          {typeof amount === 'number' && amount > 0 ? (
+            <Text style={styles.amount}>{formatRupees(amount)}</Text>
+          ) : subtitle ? (
+            <Text style={styles.subtitleText}>{subtitle}</Text>
+          ) : null}
+
           <Text style={styles.memberName} numberOfLines={1}>
             {memberName}
           </Text>
+
           {receiptNumber ? (
             <View style={styles.receiptTag}>
               <Text style={styles.receiptText}>{receiptNumber}</Text>
@@ -91,17 +124,21 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
+  },
+  confetti: {
+    width: '100%',
+    height: '100%',
   },
   card: {
     width: '100%',
     maxWidth: 320,
     backgroundColor: '#FFFFFF',
     borderRadius: 28,
-    paddingVertical: 28,
+    paddingVertical: 24,
     paddingHorizontal: 20,
     alignItems: 'center',
     shadowColor: '#000',
@@ -109,49 +146,53 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 24,
     elevation: 8,
+    zIndex: 2,
   },
-  iconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#10B981',
+  lottieContainer: {
+    width: 80,
+    height: 80,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 4,
+    marginBottom: 8,
+  },
+  successLottie: {
+    width: 80,
+    height: 80,
   },
   title: {
-    fontSize: 19,
-    fontWeight: '600',
+    fontSize: 20,
+    fontWeight: '700',
     letterSpacing: -0.3,
     color: '#0F172A',
     marginBottom: 4,
   },
   amount: {
     fontSize: 28,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: -0.5,
     color: '#10B981',
     marginBottom: 4,
   },
+  subtitleText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#007AFF',
+    marginBottom: 4,
+  },
   memberName: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#64748B',
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#475569',
     marginBottom: 12,
   },
   receiptTag: {
     backgroundColor: '#F1F5F9',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 12,
   },
   receiptText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: '#475569',
   },

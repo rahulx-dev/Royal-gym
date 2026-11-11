@@ -66,12 +66,13 @@ export default function OverviewScreen() {
 
   const [celebration, setCelebration] = useState<{
     visible: boolean;
-    amount: number;
+    amount?: number;
     memberName: string;
     receiptNumber?: string;
+    title?: string;
+    subtitle?: string;
   }>({
     visible: false,
-    amount: 0,
     memberName: '',
   });
 
@@ -509,15 +510,15 @@ export default function OverviewScreen() {
           visible={isAddOpen}
           onClose={() => setIsAddOpen(false)}
           onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-            const { receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
-            if (receipt && initPaid > 0) {
-              setCelebration({
-                visible: true,
-                amount: receipt.amount,
-                memberName: receipt.memberName,
-                receiptNumber: receipt.receiptNumber,
-              });
-            }
+            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+            setCelebration({
+              visible: true,
+              amount: receipt?.amount,
+              memberName: member.fullName,
+              receiptNumber: receipt?.receiptNumber,
+              title: initPaid > 0 ? 'Member Enrolled & Paid' : 'Member Enrolled!',
+              subtitle: initPaid > 0 ? undefined : 'Welcome to the Royal Family 🎉',
+            });
           }}
         />
       )}
@@ -561,6 +562,8 @@ export default function OverviewScreen() {
           amount={celebration.amount}
           memberName={celebration.memberName}
           receiptNumber={celebration.receiptNumber}
+          title={celebration.title}
+          subtitle={celebration.subtitle}
           onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
         />
       )}

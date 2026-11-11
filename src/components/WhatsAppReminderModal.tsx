@@ -8,7 +8,8 @@ import {
   Pressable,
   Linking,
 } from 'react-native';
-import { MessageSquare, X, Send } from 'lucide-react-native';
+import { MessageSquare, X } from 'lucide-react-native';
+import LottieView from 'lottie-react-native';
 import { Member } from '../types';
 import { formatRupees, getWhatsAppPhone, getWhatsAppReminderMessage } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
@@ -117,7 +118,12 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
             style={[styles.sendButton, !member.phone.trim() && { opacity: 0.45 }]}
             activeOpacity={0.85}
           >
-            <Send size={18} color="#FFFFFF" />
+            <LottieView
+              source={require('../../assets/animations/plane.json')}
+              autoPlay
+              loop
+              style={styles.planeLottie}
+            />
             <Text style={styles.sendButtonText}>Send via WhatsApp</Text>
           </TouchableOpacity>
         </Pressable>
@@ -238,5 +244,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '600',
+  },
+  planeLottie: {
+    width: 26,
+    height: 26,
   },
 });
