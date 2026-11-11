@@ -8,6 +8,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import LottieView from 'lottie-react-native';
+import { ANIMATION_ASSETS, ANIMATION_CONFIG } from '../constants/animations';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 
@@ -80,9 +81,9 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <LottieView
             ref={confettiRef}
-            source={require('../../assets/animations/confetti.json')}
-            autoPlay
-            loop={false}
+            source={ANIMATION_ASSETS.confetti}
+            autoPlay={ANIMATION_CONFIG.confetti.autoPlay}
+            loop={ANIMATION_CONFIG.confetti.loop}
             style={styles.confetti}
           />
         </View>
@@ -91,9 +92,9 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
           <View style={styles.lottieContainer}>
             <LottieView
               ref={successRef}
-              source={require('../../assets/animations/success.json')}
-              autoPlay
-              loop={false}
+              source={ANIMATION_ASSETS.success}
+              autoPlay={ANIMATION_CONFIG.success.autoPlay}
+              loop={ANIMATION_CONFIG.success.loop}
               style={styles.successLottie}
             />
           </View>
