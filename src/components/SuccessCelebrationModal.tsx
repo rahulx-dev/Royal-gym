@@ -38,7 +38,7 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
 
   useEffect(() => {
     if (visible) {
-      playTaptic('success');
+      playTaptic('celebration');
       scale.value = withSpring(1, {
         damping: 14,
         stiffness: 220,
