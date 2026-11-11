@@ -24,7 +24,8 @@ import {
   AlertCircle,
 } from 'lucide-react-native';
 import { Member, PaymentMode } from '../types';
-import { formatRupees } from '../utils/format';
+import { formatRupees, formatDate } from '../utils/format';
+import { parseFlexibleDate } from '../utils/migrations';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { RoyalAlertDialog } from './RoyalActionSheet';
@@ -468,8 +469,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     </View>
                   )}
 
-                  {/* 2. CURRENT DUE BALANCE BANNER & PAY FULL SHORTCUT */}
-                  {selectedMember && selectedMember.dueAmount > 0 && (
+                  {/* 2. CURRENT DUE BALANCE BANNER OR ADVANCE BANNER */}
+                  {selectedMember && selectedMember.dueAmount > 0 ? (
                     <View style={styles.dueBanner}>
                       <View>
                         <Text style={styles.dueBannerLabel}>PENDING DUE BALANCE</Text>
@@ -486,7 +487,30 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         <Text style={styles.fillFullBtnText}>Pay Full Amount</Text>
                       </ScalePressable>
                     </View>
-                  )}
+                  ) : selectedMember ? (
+                    <View style={styles.advanceBanner}>
+                      <View>
+                        <Text style={styles.advanceBannerLabel}>FEES UP TO DATE</Text>
+                        <Text style={styles.advanceBannerSub}>
+                          Next cycle due:{' '}
+                          {selectedMember.nextDueDate
+                            ? formatDate(parseFlexibleDate(selectedMember.nextDueDate))
+                            : 'Upcoming'}
+                        </Text>
+                      </View>
+                      <ScalePressable
+                        style={styles.fillAdvanceBtn}
+                        onPress={() => {
+                          playTaptic('light');
+                          const netFee = Math.max(0, (selectedMember.planFee || 500) - (selectedMember.discount || 0));
+                          setAmountStr(netFee.toString());
+                        }}
+                        haptic="light"
+                      >
+                        <Text style={styles.fillAdvanceBtnText}>Pay Advance</Text>
+                      </ScalePressable>
+                    </View>
+                  ) : null}
 
                   {/* 3. AMOUNT RECEIVED (₹) */}
                   <Text style={styles.label}>AMOUNT RECEIVED (₹)</Text>
@@ -524,7 +548,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         </TouchableOpacity>
                       ));
                     })()}
-                    {selectedMember && selectedMember.dueAmount > 0 && (
+                    {selectedMember && selectedMember.dueAmount > 0 ? (
                       <TouchableOpacity
                         style={[styles.amtChip, styles.amtChipHighlight]}
                         onPress={() => {
@@ -534,7 +558,20 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       >
                         <Text style={styles.amtChipHighlightText}>Clear Due (₹{selectedMember.dueAmount})</Text>
                       </TouchableOpacity>
-                    )}
+                    ) : selectedMember ? (
+                      <TouchableOpacity
+                        style={[styles.amtChip, styles.amtChipAdvance]}
+                        onPress={() => {
+                          playTaptic('light');
+                          const netFee = Math.max(0, (selectedMember.planFee || 500) - (selectedMember.discount || 0));
+                          setAmountStr(netFee.toString());
+                        }}
+                      >
+                        <Text style={styles.amtChipAdvanceText}>
+                          Pay Advance (₹{Math.max(0, (selectedMember.planFee || 500) - (selectedMember.discount || 0))})
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
 
                   {/* 4. PAYMENT METHOD */}

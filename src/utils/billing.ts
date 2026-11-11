@@ -146,7 +146,8 @@ export const computeMemberDueStatus = (
   }
 
   if (diffDays > 0) {
-    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
+    const netPlanFee = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+    const effectiveDue = Math.max(0, netPlanFee - (member.advanceCredit || 0));
     if (effectiveDue > 0) {
       return {
         dueStatusText: `Overdue by ${diffDays} day${diffDays > 1 ? 's' : ''}`,
@@ -165,7 +166,8 @@ export const computeMemberDueStatus = (
       };
     }
   } else if (diffDays === 0) {
-    const effectiveDue = Math.max(0, member.planFee - (member.advanceCredit || 0));
+    const netPlanFee = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+    const effectiveDue = Math.max(0, netPlanFee - (member.advanceCredit || 0));
     if (effectiveDue > 0) {
       return {
         dueStatusText: 'Due today',
@@ -268,10 +270,12 @@ export const processRecurringBilling = (
     }
 
     hasChanges = true;
-    const planFee =
+    const basePlanFee =
       typeof m.planFee === 'number' && m.planFee > 0
         ? m.planFee
         : currentSettings.monthlyFee || 500;
+    const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
+    const planFee = Math.max(0, basePlanFee - discount);
     const durationMonths = resolvePlanDurationMonths(
       m.plan,
       currentSettings,

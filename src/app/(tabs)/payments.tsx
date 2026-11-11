@@ -270,6 +270,12 @@ export default function PaymentsScreen() {
           .filter((p) => p.memberId === m.id)
           .reduce((sum, p) => sum + p.amount, 0);
 
+        // If the member's nextDueDate is strictly after this target month,
+        // they are NOT due in this month (already covered or paid in advance)
+        if (m.nextDueDate && m.nextDueDate.slice(0, 7) > targetMonthIso) {
+          return false;
+        }
+
         // For multi-month plans without an accrual record in this specific month,
         // only consider due if their nextDueDate fell in or before this target month
         const durationMonths = m.planDurationMonths || 1;
@@ -280,6 +286,9 @@ export default function PaymentsScreen() {
 
         const histPlanFee = m.history?.find((h) => h.totalFee && h.totalFee > 0)?.totalFee;
         const expectedFee = histPlanFee || m.planFee || 500;
+        if (m.advanceCredit && m.advanceCredit >= expectedFee) {
+          return false;
+        }
         return paidThisMonth < expectedFee;
       })
       .map((m) => {

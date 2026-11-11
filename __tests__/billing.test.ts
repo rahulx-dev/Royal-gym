@@ -456,6 +456,26 @@ describe('Money & Billing Logic — processRecurringBilling', () => {
     expect(result.newTransactions).toHaveLength(0);
   });
 
+  it('honors member discount when recurring billing accrues pending dues', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-15',
+      dueAmount: 0,
+      planFee: 1000,
+      discount: 200, // Net should be 800
+      advanceCredit: 0,
+      lastBilledPeriod: 'January 2026',
+    });
+
+    const reserveReceipt = () => 'RG-2026-1056';
+    const refDate = new Date(2026, 1, 16);
+    const result = processRecurringBilling([member], mockSettings, reserveReceipt, refDate);
+
+    const updated = result.updatedMembers[0];
+    expect(updated.dueAmount).toBe(800); // 1000 - 200 discount
+    expect(updated.status).toBe('PENDING');
+    expect(updated.dueStatusText).toBe('Due ₹800');
+  });
+
   it('skips absent members under absent month policy', () => {
     const member = createMockMember({
       nextDueDate: '2026-02-15',
@@ -469,6 +489,22 @@ describe('Money & Billing Logic — processRecurringBilling', () => {
 
     expect(result.updatedMembers[0]).toBe(member);
     expect(result.newTransactions).toHaveLength(0);
+  });
+  it('marks pay-later member with 0 initial paid as Due today on their joining date rather than Due in 30 days', () => {
+    const today = new Date(2026, 10, 11); // 11 Nov 2026
+    const payLaterMember = createMockMember({
+      joinedDate: '11 Nov 2026',
+      billingStartDate: '2026-11-11',
+      nextDueDate: '2026-11-11', // Joining date is due date because initial fee is unpaid
+      dueAmount: 800,
+      totalPaid: 0,
+      status: 'PENDING',
+    });
+
+    const statusResult = computeMemberDueStatus(payLaterMember, mockSettings, today);
+    expect(statusResult.dueStatusText).toBe('Due today');
+    expect(statusResult.dueAmount).toBe(800);
+    expect(statusResult.isOverdue).toBe(false);
   });
 });
 

@@ -267,7 +267,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       setAlertDialog({
         visible: true,
         title: 'Invalid Mobile Number',
-        message: 'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9 (e.g. 9876543210).',
+        message: 'Mobile number must be a valid 10-digit number starting with 6, 7, 8, or 9.',
         icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
         iconBgColor: '#FF9500',
       });

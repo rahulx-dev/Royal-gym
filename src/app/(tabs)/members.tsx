@@ -11,7 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { useLocalSearchParams, useFocusEffect, router } from 'expo-router';
 import {
   Search,
   Plus,
@@ -103,8 +103,7 @@ export default function MembersScreen() {
 
   const handleOpenDetail = useCallback((member: Member) => {
     playTaptic('light');
-    setSelectedMember(member);
-    setIsDetailOpen(true);
+    router.push({ pathname: '/member/[id]', params: { id: member.id } } as any);
   }, []);
 
   const getItemLayout = useCallback(
@@ -166,10 +165,32 @@ export default function MembersScreen() {
                   </Text>
                 </View>
               ) : (
-                <View style={styles.paidBadge}>
-                  <CircleDot size={12} color="#16A34A" strokeWidth={2.4} />
-                  <Text style={styles.paidBadgeText} numberOfLines={1} allowFontScaling={false}>
-                    Paid
+                <View
+                  style={
+                    member.advanceCredit && member.advanceCredit > 0
+                      ? styles.advanceBadge
+                      : styles.paidBadge
+                  }
+                >
+                  <CircleDot
+                    size={12}
+                    color={
+                      member.advanceCredit && member.advanceCredit > 0 ? '#007AFF' : '#16A34A'
+                    }
+                    strokeWidth={2.4}
+                  />
+                  <Text
+                    style={
+                      member.advanceCredit && member.advanceCredit > 0
+                        ? styles.advanceBadgeText
+                        : styles.paidBadgeText
+                    }
+                    numberOfLines={1}
+                    allowFontScaling={false}
+                  >
+                    {member.advanceCredit && member.advanceCredit > 0
+                      ? `Advance ₹${member.advanceCredit}`
+                      : 'Paid'}
                   </Text>
                 </View>
               )}
@@ -714,6 +735,23 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '600',
     color: '#16A34A',
+    includeFontPadding: false,
+  },
+  advanceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  advanceBadgeText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#007AFF',
     includeFontPadding: false,
   },
 

@@ -440,18 +440,18 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
             {/* Primary Action Buttons */}
             <View style={styles.ctasGroup}>
-              {hasDue && (
-                <ScalePressable
-                  style={styles.primaryRecordBtn}
-                  onPress={() => onOpenRecord(member.id)}
-                  haptic="light"
-                >
-                  <CreditCard size={18} color="#FFFFFF" strokeWidth={2.2} />
-                  <Text style={styles.primaryRecordText}>
-                    Record Payment ({formatRupees(member.dueAmount)})
-                  </Text>
-                </ScalePressable>
-              )}
+              <ScalePressable
+                style={styles.primaryRecordBtn}
+                onPress={() => onOpenRecord(member.id)}
+                haptic="light"
+              >
+                <CreditCard size={18} color="#FFFFFF" strokeWidth={2.2} />
+                <Text style={styles.primaryRecordText}>
+                  {hasDue
+                    ? `Clear Due (${formatRupees(member.dueAmount)})`
+                    : `Pay Advance (${formatRupees(Math.max(0, (member.planFee || 500) - (member.discount || 0)))})`}
+                </Text>
+              </ScalePressable>
 
               {member.phone.trim() && hasDue && (
                 <ScalePressable

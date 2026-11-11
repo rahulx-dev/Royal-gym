@@ -62,6 +62,10 @@ function RootLayout() {
                   name="add-member"
                   options={{ headerShown: false, presentation: 'card' }}
                 />
+                <Stack.Screen
+                  name="member/[id]"
+                  options={{ headerShown: false, presentation: 'card', animation: 'slide_from_right' }}
+                />
               </Stack>
             </AlertProvider>
           </SplashHydrationGate>

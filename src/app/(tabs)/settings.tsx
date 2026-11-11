@@ -775,7 +775,7 @@ export default function SettingsScreen() {
                         copy[index].name = text;
                         setEditablePlans(copy);
                       }}
-                      placeholder="Enter plan name (e.g. 1 Month Plan)"
+                      placeholder="Enter plan name"
                       placeholderTextColor="#94A3B8"
                     />
 
@@ -899,7 +899,7 @@ export default function SettingsScreen() {
                 style={[styles.textInput, { height: 100, textAlignVertical: 'top' }]}
                 value={whatsAppTemplateInput}
                 onChangeText={setWhatsAppTemplateInput}
-                placeholder="Enter message template (e.g. Dear {name}, your fee of ₹{amount} is due for {gym}.)"
+                placeholder="Enter message template: Dear {name}, your fee of {amount} is due for {gym}"
                 placeholderTextColor="#94A3B8"
                 multiline
               />

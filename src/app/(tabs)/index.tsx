@@ -108,8 +108,7 @@ export default function OverviewScreen() {
 
   const handleOpenMemberDetail = (member: Member) => {
     playTaptic('light');
-    setSelectedMember(member);
-    setIsDetailOpen(true);
+    router.push({ pathname: '/member/[id]', params: { id: member.id } } as any);
   };
 
   const currentMonthName = formatMonthYearPeriod(new Date()).split(' ')[0].toUpperCase();

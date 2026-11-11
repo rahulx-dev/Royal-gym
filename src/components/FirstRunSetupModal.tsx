@@ -188,7 +188,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   style={styles.input}
                   value={monthlyFee}
                   onChangeText={setMonthlyFee}
-                  placeholder="Enter monthly fee in ₹ (e.g. 500)"
+                  placeholder="Enter monthly fee in ₹"
                   keyboardType="number-pad"
                   placeholderTextColor={Colors.text.tertiary}
                 />
@@ -209,7 +209,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   style={styles.input}
                   value={admissionFee}
                   onChangeText={setAdmissionFee}
-                  placeholder="Enter admission fee in ₹ (e.g. 300)"
+                  placeholder="Enter admission fee in ₹"
                   keyboardType="number-pad"
                   placeholderTextColor={Colors.text.tertiary}
                 />

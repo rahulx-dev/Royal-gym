@@ -293,6 +293,50 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
+  /* Advance Banner */
+  advanceBanner: {
+    backgroundColor: '#F0FDF4',
+    borderRadius: 18,
+    padding: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+  },
+  advanceBannerLabel: {
+    fontSize: 11,
+    color: '#166534',
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  advanceBannerSub: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#15803D',
+    marginTop: 2,
+  },
+  fillAdvanceBtn: {
+    backgroundColor: '#16A34A',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  fillAdvanceBtnText: {
+    color: Colors.text.inverse,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  amtChipAdvance: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#86EFAC',
+  },
+  amtChipAdvanceText: {
+    color: '#15803D',
+    fontWeight: '700',
+  },
+
   /* Amount Input */
   amountInputRow: {
     flexDirection: 'row',

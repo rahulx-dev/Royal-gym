@@ -473,11 +473,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const existingAdvance = Math.max(0, Number(targetMember.advanceCredit || 0));
     const planFee = Number(targetMember.planFee || settings.monthlyFee || 500);
+    const discount = typeof targetMember.discount === 'number' && targetMember.discount > 0 ? targetMember.discount : 0;
+    const netPlanCharge = Math.max(0, planFee - discount);
     const storedDue = Math.max(0, Number(targetMember.dueAmount || 0));
 
     // If storedDue > 0, that is the gross balance owed before applying any remaining advanceCredit.
-    // If storedDue === 0, the member is paying for a newly due or early-renewal cycle of `planFee`.
-    const grossRequired = storedDue > 0 ? storedDue : planFee;
+    // If storedDue === 0, the member is paying for a newly due or early-renewal cycle of `netPlanCharge`.
+    const grossRequired = storedDue > 0 ? storedDue : netPlanCharge;
     const paymentAmount = Math.max(0, grossRequired - existingAdvance);
     const remainingAdvance = Math.max(0, existingAdvance - grossRequired);
 
@@ -631,29 +633,118 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const currentPeriod = formatMonthYearPeriod(now);
     const currentPeriodLabel = formatShortMonthYear(now);
 
-    const calc = calculateCustomPaymentDues(
-      computed.dueAmount,
-      amount,
-      unconsumedAdvance
+    const durationMonths = resolvePlanDurationMonths(
+      targetMember.plan,
+      settings,
+      targetMember.planDurationMonths
     );
+    const parsedBase = parseFlexibleDate(
+      targetMember.joinedDate || targetMember.billingStartDate
+    );
+    const preferredDay =
+      !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
+    const discount =
+      typeof targetMember.discount === 'number' && targetMember.discount > 0
+        ? targetMember.discount
+        : 0;
+    const netPlanCharge = Math.max(0, planFee - discount);
 
-    const status: 'Cleared' | 'Partial' = calc.remainingDue === 0 ? 'Cleared' : 'Partial';
+    let nextDueStr = targetMember.nextDueDate;
+    let finalRemainingDue = 0;
+    let finalAdvance = 0;
+    let finalStatus: PaymentStatus = 'PAID';
+    let finalDueStatusText = 'Fees Cleared';
+
+    if (computed.dueAmount > 0) {
+      if (amount >= computed.dueAmount) {
+        finalRemainingDue = 0;
+        finalStatus = 'PAID';
+        const wasAlreadyAdvancedForAccruedDue =
+          storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
+        let cursor = targetMember.nextDueDate || todayIso;
+        if (!wasAlreadyAdvancedForAccruedDue) {
+          do {
+            cursor = calculateNextDueDate(
+              cursor,
+              durationMonths,
+              settings.dueDatePolicy,
+              preferredDay
+            );
+          } while (cursor <= todayIso);
+        }
+
+        const excess = amount - computed.dueAmount;
+        if (netPlanCharge > 0 && excess >= netPlanCharge) {
+          const extraCycles = Math.floor(excess / netPlanCharge);
+          for (let i = 0; i < extraCycles; i++) {
+            cursor = calculateNextDueDate(
+              cursor,
+              durationMonths,
+              settings.dueDatePolicy,
+              preferredDay
+            );
+          }
+          finalAdvance = excess % netPlanCharge;
+        } else {
+          finalAdvance = excess;
+        }
+        nextDueStr = cursor;
+        finalDueStatusText = finalAdvance > 0 ? `Advance: ₹${finalAdvance}` : 'Fees Cleared';
+      } else {
+        finalRemainingDue = computed.dueAmount - amount;
+        finalAdvance = 0;
+        finalStatus = 'PARTIAL';
+        finalDueStatusText = `₹${finalRemainingDue} remaining`;
+        nextDueStr = targetMember.nextDueDate;
+      }
+    } else {
+      // Member has NO active dues (computed.dueAmount === 0).
+      // Payment is an ADVANCE payment for future cycle(s)!
+      finalRemainingDue = 0;
+      finalStatus = 'PAID';
+      const totalAvailable = amount + unconsumedAdvance;
+      let cursor = targetMember.nextDueDate || todayIso;
+
+      if (netPlanCharge > 0 && totalAvailable >= netPlanCharge) {
+        const cyclesCovered = Math.floor(totalAvailable / netPlanCharge);
+        for (let i = 0; i < cyclesCovered; i++) {
+          cursor = calculateNextDueDate(
+            cursor,
+            durationMonths,
+            settings.dueDatePolicy,
+            preferredDay
+          );
+        }
+        finalAdvance = totalAvailable % netPlanCharge;
+        nextDueStr = cursor;
+      } else {
+        finalAdvance = totalAvailable;
+      }
+      finalDueStatusText = finalAdvance > 0 ? `Advance: ₹${finalAdvance}` : 'Fees Cleared';
+    }
+
+    const status: 'Cleared' | 'Partial' = finalRemainingDue === 0 ? 'Cleared' : 'Partial';
     const effectiveTotalFee =
       storedDue > 0 ? storedDue : computed.dueAmount > 0 ? planFee : amount;
+
+    const defaultDetails =
+      computed.dueAmount === 0
+        ? `${targetMember.plan} advance payment recorded`
+        : status === 'Cleared'
+        ? `${targetMember.plan} fee settled`
+        : 'Partial payment recorded';
 
     const historyItem: MemberHistoryItem = {
       id: generateUniqueId('HIS'),
       monthYear: currentPeriod,
       date: fullDateStr,
       status,
-      details:
-        note ||
-        (status === 'Cleared' ? `${targetMember.plan} fee settled` : 'Partial payment recorded'),
+      details: note || defaultDetails,
       amount,
       receiptNumber: receiptNum,
       mode,
       totalFee: effectiveTotalFee,
-      remainingBalance: calc.remainingDue,
+      remainingBalance: finalRemainingDue,
       planName: targetMember.plan,
     };
 
@@ -673,70 +764,35 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dateStr: fullDateStr,
       time: timeStr,
       status: 'Completed',
-      remainingBalance: calc.remainingDue,
+      remainingBalance: finalRemainingDue,
       createdAt: now.toISOString(),
       dateConfidence: 'exact',
     };
-
-    // Only advance nextDueDate when clearing an active due (`computed.dueAmount > 0`)
-    // whose nextDueDate was NOT already advanced when `storedDue` was accrued.
-    // If `computed.dueAmount === 0`, the entire payment is already credited to `calc.newAdvance`
-    // and will be automatically consumed on `nextDueDate` by `processRecurringBilling`.
-    let nextDueStr = targetMember.nextDueDate;
-    const wasAlreadyAdvancedForAccruedDue =
-      storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
-
-    if (computed.dueAmount > 0 && calc.remainingDue === 0 && !wasAlreadyAdvancedForAccruedDue) {
-      const durationMonths = resolvePlanDurationMonths(
-        targetMember.plan,
-        settings,
-        targetMember.planDurationMonths
-      );
-      const parsedBase = parseFlexibleDate(
-        targetMember.joinedDate || targetMember.billingStartDate
-      );
-      const preferredDay =
-        !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
-      let cursor = targetMember.nextDueDate || todayIso;
-      do {
-        cursor = calculateNextDueDate(
-          cursor,
-          durationMonths,
-          settings.dueDatePolicy,
-          preferredDay
-        );
-      } while (cursor <= todayIso);
-      nextDueStr = cursor;
-    }
 
     setMembers((prev) =>
       prev.map((m) => {
         if (m.id !== memberId) return m;
         const newTotalPaid = Number(m.totalPaid || 0) + amount;
-        const netPlanCharge = Math.max(0, planFee - (targetMember.discount || 0));
         const isAdmissionPaid =
           m.admissionStatus === 'Waived'
             ? 'Waived'
             : m.admissionStatus === 'Paid' ||
               (m.admissionFee || 0) === 0 ||
-              calc.remainingDue === 0 ||
-              calc.remainingDue <= netPlanCharge
+              finalRemainingDue === 0 ||
+              finalRemainingDue <= netPlanCharge
             ? 'Paid'
             : 'Pending';
 
         return {
           ...m,
-          status: calc.newStatus,
-          dueAmount: calc.remainingDue,
-          dueStatusText: calc.dueStatusText,
-          advanceCredit: calc.newAdvance > 0 ? calc.newAdvance : undefined,
+          status: finalStatus,
+          dueAmount: finalRemainingDue,
+          dueStatusText: finalDueStatusText,
+          advanceCredit: finalAdvance > 0 ? finalAdvance : undefined,
           totalPaid: newTotalPaid,
           admissionStatus: isAdmissionPaid,
           nextDueDate: nextDueStr,
-          lastBilledPeriod:
-            computed.dueAmount > 0 && calc.remainingDue === 0
-              ? currentPeriod
-              : m.lastBilledPeriod,
+          lastBilledPeriod: currentPeriod,
           updatedAt: now.toISOString(),
           history: [historyItem, ...(m.history || [])],
         };
@@ -759,7 +815,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       periodLabel: currentPeriodLabel,
       gymName: settings.gymName,
       location: settings.gymAddress || settings.location,
-      remainingDue: calc.remainingDue,
+      remainingDue: finalRemainingDue,
     };
   };
 
@@ -896,7 +952,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       discount,
       advanceCredit: advanceCredit > 0 ? advanceCredit : undefined,
       billingStartDate: effectiveJoinIso,
-      nextDueDate: nextDue,
+      nextDueDate: remainingDue === 0 ? nextDue : effectiveJoinIso,
       planDurationMonths: durationMonths,
       lastBilledPeriod: formatMonthYearPeriod(parsedJoinDate),
       updatedAt: now.toISOString(),
@@ -954,7 +1010,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       admissionDiff = updates.admissionFee - (target.admissionFee || 0);
     }
     const feeDiff = planFeeDiff + admissionDiff;
-    const newDue = Math.max(0, target.dueAmount + feeDiff);
+    const newDue = target.dueAmount > 0 ? Math.max(0, target.dueAmount + feeDiff) : 0;
     const newStatus = (newDue > 0 ? (target.totalPaid > 0 ? 'PARTIAL' : 'PENDING') : 'PAID') as PaymentStatus;
     const newDueStatusText =
       newDue > 0
