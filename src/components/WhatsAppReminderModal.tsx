@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { MessageSquare, X } from 'lucide-react-native';
 import LottieView from 'lottie-react-native';
+import { ANIMATION_ASSETS } from '../constants/animations';
 import { Member } from '../types';
 import { formatRupees, getWhatsAppPhone, getWhatsAppReminderMessage } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
@@ -119,7 +120,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
             activeOpacity={0.85}
           >
             <LottieView
-              source={require('../../assets/animations/plane.json')}
+              source={ANIMATION_ASSETS.plane}
               autoPlay
               loop
               style={styles.planeLottie}

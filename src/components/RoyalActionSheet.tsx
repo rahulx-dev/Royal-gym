@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import LottieView from 'lottie-react-native';
+import { ANIMATION_ASSETS } from '../constants/animations';
 import { playTaptic } from '../utils/haptics';
 
 export interface RoyalActionSheetOption {
@@ -160,7 +161,7 @@ export const RoyalAlertDialog: React.FC<RoyalAlertDialogProps> = ({
         {destructive ? (
           <View style={styles.deleteLottieContainer}>
             <LottieView
-              source={require('../../assets/animations/delete.json')}
+              source={ANIMATION_ASSETS.delete}
               autoPlay
               loop={false}
               style={styles.deleteLottie}
