@@ -92,6 +92,7 @@ export interface PaymentReceipt {
   subMode?: string;
   plan: string;
   periodLabel?: string;
+  validityPeriod?: string;
   gymName: string;
   location: string;
   remainingDue: number;

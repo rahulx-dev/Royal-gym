@@ -15,6 +15,7 @@ import {
 } from '../types';
 import {
   formatDate,
+  formatFullDate,
   formatTime,
   formatMonthYearPeriod,
   formatShortMonthYear,
@@ -586,6 +587,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPayments((prev) => [newPayment, ...prev]);
     }
 
+    const cycleStart = parseFlexibleDate(targetMember.billingStartDate || targetMember.joinedDate);
+    const cycleEnd = parseFlexibleDate(nextDueStr);
+    const validityPeriod =
+      !isNaN(cycleStart.getTime()) && !isNaN(cycleEnd.getTime())
+        ? `${formatFullDate(cycleStart)} to ${formatFullDate(cycleEnd)}`
+        : undefined;
+
     return {
       receiptNumber: receiptNum,
       date: fullDateStr,
@@ -598,6 +606,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mode,
       plan: targetMember.plan,
       periodLabel: currentPeriodLabel,
+      validityPeriod,
       gymName: settings.gymName,
       location: settings.gymAddress || settings.location,
       remainingDue: 0,
@@ -802,6 +811,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setPayments((prev) => [newPayment, ...prev]);
 
+    const cycleStart = parseFlexibleDate(targetMember.billingStartDate || targetMember.joinedDate);
+    const cycleEnd = parseFlexibleDate(nextDueStr);
+    const validityPeriod =
+      !isNaN(cycleStart.getTime()) && !isNaN(cycleEnd.getTime())
+        ? `${formatFullDate(cycleStart)} to ${formatFullDate(cycleEnd)}`
+        : undefined;
+
     return {
       receiptNumber: receiptNum,
       date: fullDateStr,
@@ -814,6 +830,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mode,
       plan: targetMember.plan,
       periodLabel: currentPeriodLabel,
+      validityPeriod,
       gymName: settings.gymName,
       location: settings.gymAddress || settings.location,
       remainingDue: finalRemainingDue,
@@ -1024,6 +1041,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       setPayments((prev) => [paymentTxn, ...prev]);
 
+      const cycleEnd = parseFlexibleDate(nextDue);
+      const validityPeriod =
+        !isNaN(parsedJoinDate.getTime()) && !isNaN(cycleEnd.getTime())
+          ? `${formatFullDate(parsedJoinDate)} to ${formatFullDate(cycleEnd)}`
+          : undefined;
+
       receipt = {
         receiptNumber: receiptNum,
         date: fullNowDateStr,
@@ -1036,6 +1059,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         mode,
         plan,
         periodLabel: formatShortMonthYear(now),
+        validityPeriod,
         gymName: settings.gymName,
         location: settings.gymAddress || settings.location,
         remainingDue,

@@ -317,6 +317,15 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                       {formattedPlanLine}
                     </Text>
                   </View>
+
+                  {receipt.validityPeriod ? (
+                    <View style={styles.fieldRow}>
+                      <Text style={styles.fieldLabel}>Validity</Text>
+                      <Text style={[styles.fieldValueBold, { color: '#0066FF' }]} numberOfLines={1}>
+                        {receipt.validityPeriod}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 {/* Dashed Thermal Divider */}

@@ -43,8 +43,19 @@ import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
 import { ScalePressable } from '../../components/animated/ScalePressable';
-import { formatRupees, formatDate, formatMonthYearPeriod, isValidIndianPhone } from '../../utils/format';
-import { parseFlexibleDate } from '../../utils/migrations';
+import {
+  formatRupees,
+  formatDate,
+  formatFullDate,
+  formatMonthYearPeriod,
+  isValidIndianPhone,
+  toLocalISODate,
+} from '../../utils/format';
+import {
+  parseFlexibleDate,
+  calculateNextDueDate,
+  resolvePlanDurationMonths,
+} from '../../utils/migrations';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentReceipt } from '../../types';
 
@@ -90,6 +101,96 @@ export default function MemberDetailScreen() {
   const member = useMemo(() => {
     return members.find((m) => m.id === id);
   }, [members, id]);
+
+  // Jio-Style Recharge Pack & Expiry Countdown Calculation
+  const packInfo = useMemo(() => {
+    if (!member) return null;
+    const now = new Date();
+    const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    const startDateParsed = parseFlexibleDate(member.billingStartDate || member.joinedDate);
+    const startDate = !isNaN(startDateParsed.getTime()) ? startDateParsed : now;
+
+    let endDate: Date;
+    if (member.nextDueDate) {
+      const parsedEnd = parseFlexibleDate(member.nextDueDate);
+      endDate = !isNaN(parsedEnd.getTime()) ? parsedEnd : now;
+    } else {
+      endDate = now;
+    }
+
+    const targetZero = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+    const diffTime = targetZero.getTime() - todayZero.getTime();
+    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+
+    const startDateStr = formatFullDate(startDate);
+    const endDateStr = formatFullDate(endDate);
+
+    const isCleared = member.dueAmount === 0;
+    let countdownBadgeText = '';
+    let countdownBadgeType: 'active' | 'warning' | 'expired' = 'active';
+
+    if (isCleared) {
+      if (diffDays > 0) {
+        countdownBadgeText = `${diffDays} Day${diffDays > 1 ? 's' : ''} Left`;
+        countdownBadgeType = 'active';
+      } else if (diffDays === 0) {
+        countdownBadgeText = 'Expires Today';
+        countdownBadgeType = 'warning';
+      } else {
+        countdownBadgeText = 'Cycle Completed';
+        countdownBadgeType = 'expired';
+      }
+    } else {
+      if (diffDays < 0) {
+        countdownBadgeText = `Overdue by ${Math.abs(diffDays)} Day${Math.abs(diffDays) > 1 ? 's' : ''}`;
+        countdownBadgeType = 'expired';
+      } else if (diffDays === 0) {
+        countdownBadgeText = 'Due Today';
+        countdownBadgeType = 'warning';
+      } else {
+        countdownBadgeText = `Due in ${diffDays} Day${diffDays > 1 ? 's' : ''}`;
+        countdownBadgeType = 'warning';
+      }
+    }
+
+    // Queued Upcoming Plan (if advance credit exists)
+    let upcomingPlan: {
+      name: string;
+      validity: string;
+      advanceAmount: number;
+    } | null = null;
+
+    if (member.advanceCredit && member.advanceCredit > 0) {
+      const durationMonths = resolvePlanDurationMonths(
+        member.plan,
+        settings,
+        member.planDurationMonths
+      );
+      const upcomingEndDateStr = calculateNextDueDate(
+        toLocalISODate(endDate),
+        durationMonths,
+        settings.dueDatePolicy,
+        startDate.getDate()
+      );
+      const upcomingEndParsed = parseFlexibleDate(upcomingEndDateStr);
+
+      upcomingPlan = {
+        name: member.plan || 'Standard Plan',
+        validity: `${endDateStr} to ${formatFullDate(upcomingEndParsed)}`,
+        advanceAmount: member.advanceCredit,
+      };
+    }
+
+    return {
+      startDateStr,
+      endDateStr,
+      diffDays,
+      countdownBadgeText,
+      countdownBadgeType,
+      upcomingPlan,
+    };
+  }, [member, settings]);
 
   if (!isHydrated) {
     return null;
@@ -313,6 +414,14 @@ export default function MemberDetailScreen() {
 
   const handleViewReceipt = (item: any) => {
     playTaptic('light');
+    const startCandidate = member.billingStartDate || member.joinedDate;
+    const startParsed = parseFlexibleDate(startCandidate);
+    const endParsed = member.nextDueDate ? parseFlexibleDate(member.nextDueDate) : undefined;
+    const fallbackValidity =
+      !isNaN(startParsed.getTime()) && endParsed && !isNaN(endParsed.getTime())
+        ? `${formatFullDate(startParsed)} to ${formatFullDate(endParsed)}`
+        : undefined;
+
     const receipt: PaymentReceipt = {
       receiptNumber: item.receiptNumber || 'RG-2026-REC',
       date: item.date || formatDate(new Date()),
@@ -325,6 +434,7 @@ export default function MemberDetailScreen() {
       mode: item.mode || 'UPI',
       plan: item.planName || member.plan,
       periodLabel: item.monthYear || formatMonthYearPeriod(new Date()),
+      validityPeriod: item.validityPeriod || fallbackValidity,
       gymName: settings.gymName,
       location: settings.gymAddress || settings.location,
       remainingDue: item.remainingBalance ?? 0,
@@ -522,6 +632,129 @@ export default function MemberDetailScreen() {
               : `Member is up to date • Tap to pay advance for next cycle`}
           </Text>
         </View>
+
+        {/* ========================================================
+            4A. JIO-STYLE ACTIVE PLAN & COUNTDOWN CARD
+            ======================================================== */}
+        {packInfo && (
+          <View style={styles.jioPackCard}>
+            {/* Header: Pack Status & Active Dot */}
+            <View style={styles.jioPackHeaderRow}>
+              <View style={styles.jioTagRow}>
+                <View
+                  style={[
+                    styles.jioDot,
+                    packInfo.countdownBadgeType === 'active'
+                      ? styles.jioDotGreen
+                      : packInfo.countdownBadgeType === 'warning'
+                      ? styles.jioDotAmber
+                      : styles.jioDotRed,
+                  ]}
+                />
+                <Text style={styles.jioPackTagText}>
+                  {packInfo.countdownBadgeType === 'expired' ? 'EXPIRED PLAN' : 'ACTIVE MEMBERSHIP PACK'}
+                </Text>
+              </View>
+
+              {/* Countdown Pill (e.g. "18 Days Left") */}
+              <View
+                style={[
+                  styles.jioCountdownPill,
+                  packInfo.countdownBadgeType === 'active'
+                    ? styles.jioPillGreen
+                    : packInfo.countdownBadgeType === 'warning'
+                    ? styles.jioPillAmber
+                    : styles.jioPillRed,
+                ]}
+              >
+                <Clock
+                  size={12}
+                  color={
+                    packInfo.countdownBadgeType === 'active'
+                      ? '#15803D'
+                      : packInfo.countdownBadgeType === 'warning'
+                      ? '#B45309'
+                      : '#DC2626'
+                  }
+                  strokeWidth={2.4}
+                />
+                <Text
+                  style={[
+                    styles.jioCountdownPillText,
+                    packInfo.countdownBadgeType === 'active'
+                      ? styles.jioPillTextGreen
+                      : packInfo.countdownBadgeType === 'warning'
+                      ? styles.jioPillTextAmber
+                      : styles.jioPillTextRed,
+                  ]}
+                >
+                  {packInfo.countdownBadgeText}
+                </Text>
+              </View>
+            </View>
+
+            {/* Plan Title & Monthly Price */}
+            <View style={styles.jioPlanMainRow}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.jioPlanTitle}>{member.plan || 'Standard Plan'}</Text>
+                <Text style={styles.jioValidityDates}>
+                  Validity: {packInfo.startDateStr} → {packInfo.endDateStr}
+                </Text>
+              </View>
+              <Text style={styles.jioPlanPrice}>{formatRupees(netPlanFee)}</Text>
+            </View>
+
+            {/* Expiry Subtitle banner */}
+            <View
+              style={[
+                styles.jioExpiryBanner,
+                packInfo.countdownBadgeType === 'expired' && styles.jioExpiryBannerExpired,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.jioExpiryText,
+                  packInfo.countdownBadgeType === 'expired' && styles.jioExpiryTextExpired,
+                ]}
+              >
+                {hasDue
+                  ? `Payment pending • Due Date: ${packInfo.endDateStr}`
+                  : `Plan expires on ${packInfo.endDateStr} • Auto-renewal active`}
+              </Text>
+            </View>
+
+            {/* UPCOMING QUEUED PACK (When Advance is Paid!) */}
+            {packInfo.upcomingPlan && (
+              <View style={styles.jioQueuedSection}>
+                <View style={styles.jioQueuedDivider} />
+                <View style={styles.jioQueuedHeaderRow}>
+                  <View style={styles.jioQueuedTagRow}>
+                    <Sparkles size={13} color="#007AFF" strokeWidth={2.4} />
+                    <Text style={styles.jioQueuedTagText}>UPCOMING QUEUED PLAN</Text>
+                  </View>
+                  <View style={styles.jioQueuedPill}>
+                    <Text style={styles.jioQueuedPillText}>⚡ Advance Queued</Text>
+                  </View>
+                </View>
+
+                <View style={styles.jioQueuedBodyRow}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.jioQueuedTitle}>{packInfo.upcomingPlan.name}</Text>
+                    <Text style={styles.jioQueuedValidity}>
+                      Validity: {packInfo.upcomingPlan.validity}
+                    </Text>
+                  </View>
+                  <Text style={styles.jioQueuedAdvancePrice}>
+                    ₹{packInfo.upcomingPlan.advanceAmount}
+                  </Text>
+                </View>
+                <Text style={styles.jioQueuedSubtext}>
+                  Will activate automatically when current plan ends on {packInfo.endDateStr}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* ========================================================
             4. MEMBERSHIP PLAN & DUE DETAILS CARD
@@ -1170,6 +1403,189 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#8E8E93',
     textAlign: 'center',
+  },
+
+  /* Jio-Style Active Pack Card */
+  jioPackCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 18,
+    elevation: 2,
+    borderWidth: 1.5,
+    borderColor: 'rgba(0, 102, 255, 0.12)',
+  },
+  jioPackHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  jioTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  jioDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  jioDotGreen: {
+    backgroundColor: '#16A34A',
+  },
+  jioDotAmber: {
+    backgroundColor: '#D97706',
+  },
+  jioDotRed: {
+    backgroundColor: '#DC2626',
+  },
+  jioPackTagText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    color: '#64748B',
+  },
+  jioCountdownPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  jioPillGreen: {
+    backgroundColor: '#DCFCE7',
+  },
+  jioPillAmber: {
+    backgroundColor: '#FEF3C7',
+  },
+  jioPillRed: {
+    backgroundColor: '#FEE2E2',
+  },
+  jioCountdownPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  jioPillTextGreen: {
+    color: '#15803D',
+  },
+  jioPillTextAmber: {
+    color: '#B45309',
+  },
+  jioPillTextRed: {
+    color: '#DC2626',
+  },
+  jioPlanMainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  jioPlanTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#111827',
+    letterSpacing: -0.3,
+  },
+  jioValidityDates: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0066FF',
+    marginTop: 3,
+  },
+  jioPlanPrice: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#111827',
+  },
+  jioExpiryBanner: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  jioExpiryBannerExpired: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECDD3',
+  },
+  jioExpiryText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  jioExpiryTextExpired: {
+    color: '#BE123C',
+  },
+  jioQueuedSection: {
+    marginTop: 16,
+  },
+  jioQueuedDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginBottom: 14,
+  },
+  jioQueuedHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  jioQueuedTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  jioQueuedTagText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    color: '#0066FF',
+  },
+  jioQueuedPill: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  jioQueuedPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0066FF',
+  },
+  jioQueuedBodyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  jioQueuedTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  jioQueuedValidity: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+    marginTop: 2,
+  },
+  jioQueuedAdvancePrice: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0066FF',
+  },
+  jioQueuedSubtext: {
+    fontSize: 11,
+    color: '#94A3B8',
+    marginTop: 6,
   },
 
   /* Details Card */

@@ -16,6 +16,16 @@ export function formatRupees(amount: number): string {
 }
 
 /**
+ * Deterministic Hermes-safe full date formatter ("01 Nov 2026").
+ */
+export function formatFullDate(d: Date = new Date()): string {
+  if (isNaN(d.getTime())) return '01 Jan 1970';
+  const day = d.getDate().toString().padStart(2, '0');
+  const month = SHORT_MONTHS[d.getMonth()] || 'Jan';
+  return `${day} ${month} ${d.getFullYear()}`;
+}
+
+/**
  * Deterministic Hermes-safe date formatter ("01 Nov").
  * Avoids Date.prototype.toLocaleString options bugs on stripped Android ICU builds.
  */
@@ -147,6 +157,7 @@ export function getWhatsAppReceiptUrl(receipt: PaymentReceipt): string {
   const phone = getWhatsAppPhone(receipt.phone);
   const isRefunded = receipt.status === 'Refunded';
   const header = isRefunded ? '*[REFUNDED / REVERSED RECEIPT]*\n' : '';
+  const validityLine = receipt.validityPeriod ? `Validity: ${receipt.validityPeriod}\n` : '';
   const msg = `${header}*RECEIPT: ${receipt.gymName}*
 -----------------------------
 Receipt No: ${receipt.receiptNumber}
@@ -156,7 +167,7 @@ Member: ${receipt.memberName} (ID: ${receipt.memberId})
 Amount ${isRefunded ? 'Refunded' : 'Paid'}: ${formatRupees(receipt.amount)}
 Mode: ${receipt.mode}
 Plan: ${receipt.plan}
-Remaining Due: ${formatRupees(receipt.remainingDue)}
+${validityLine}Remaining Due: ${formatRupees(receipt.remainingDue)}
 Location: ${receipt.location}
 -----------------------------
 ${isRefunded ? 'This transaction was cancelled and refunded.' : `Thank you for training with ${receipt.gymName || 'our Gym'}!`}`;

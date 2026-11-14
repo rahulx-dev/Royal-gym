@@ -906,6 +906,7 @@ export async function generateThermalReceiptPdfUri(receipt: PaymentReceipt): Pro
         <div class="row"><span class="label">Member:</span><span class="val">${escapeHtml(receipt.memberName)}</span></div>
         <div class="row"><span class="label">Phone:</span><span class="val">${escapeHtml(receipt.phone || '—')}</span></div>
         <div class="row"><span class="label">Plan:</span><span class="val">${escapeHtml(receipt.plan)}${receipt.periodLabel ? ` — ${escapeHtml(receipt.periodLabel)}` : ''}</span></div>
+        ${receipt.validityPeriod ? `<div class="row"><span class="label">Validity:</span><span class="val" style="color: #0066FF;">${escapeHtml(receipt.validityPeriod)}</span></div>` : ''}
         <div class="dashed"></div>
         <div class="row"><span class="label">Total Fee:</span><span class="val">${escapeHtml(formatRupees(receipt.totalFee ?? (receipt.amount + receipt.remainingDue)))}</span></div>
         <div class="row"><span class="label">Received:</span><span class="val" style="color: #C5A059;">${escapeHtml(formatRupees(receipt.amount))} via ${escapeHtml(receipt.mode)}</span></div>
