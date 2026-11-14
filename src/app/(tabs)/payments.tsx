@@ -27,7 +27,7 @@ import { generateAndShareMonthlyStatementPdf } from '../../services/pdfService';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
-import { formatRupees, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
+import { formatRupees, formatFullDate, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
 import { parseFlexibleDate } from '../../utils/migrations';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentTransaction, PaymentReceipt } from '../../types';
@@ -920,30 +920,42 @@ export default function PaymentsScreen() {
           receipt={
             activeReceiptSlip ||
             (selectedTxn
-              ? {
-                  receiptNumber: selectedTxn.receiptNumber,
-                  date: selectedTxn.dateStr,
-                  time: selectedTxn.time,
-                  memberName: selectedTxn.memberName,
-                  phone: selectedTxn.memberPhone,
-                  memberId: selectedTxn.memberId,
-                  amount: selectedTxn.amount,
-                  totalFee:
-                    selectedTxn.totalFee ||
-                    selectedTxn.amount + (selectedTxn.remainingBalance || 0),
-                  mode: selectedTxn.mode,
-                  plan:
-                    selectedTxn.planName ||
-                    members.find((m) => m.id === selectedTxn.memberId)?.plan ||
-                    'Monthly Plan',
-                  periodLabel: selectedTxn.periodLabel,
-                  gymName: settings.gymName,
-                  location: settings.gymAddress || settings.location || 'Your Gym Address',
-                  remainingDue: selectedTxn.remainingBalance || 0,
-                  status: selectedTxn.status,
-                  refundedAt: selectedTxn.refundedAt,
-                  refundReason: selectedTxn.refundReason,
-                }
+              ? (() => {
+                  const m = members.find((x) => x.id === selectedTxn.memberId);
+                  const startCandidate = m?.billingStartDate || m?.joinedDate;
+                  const startParsed = startCandidate ? parseFlexibleDate(startCandidate) : undefined;
+                  const endParsed = m?.nextDueDate ? parseFlexibleDate(m.nextDueDate) : undefined;
+                  const validityPeriod =
+                    startParsed && !isNaN(startParsed.getTime()) && endParsed && !isNaN(endParsed.getTime())
+                      ? `${formatFullDate(startParsed)} to ${formatFullDate(endParsed)}`
+                      : undefined;
+
+                  return {
+                    receiptNumber: selectedTxn.receiptNumber,
+                    date: selectedTxn.dateStr,
+                    time: selectedTxn.time,
+                    memberName: selectedTxn.memberName,
+                    phone: selectedTxn.memberPhone,
+                    memberId: selectedTxn.memberId,
+                    amount: selectedTxn.amount,
+                    totalFee:
+                      selectedTxn.totalFee ||
+                      selectedTxn.amount + (selectedTxn.remainingBalance || 0),
+                    mode: selectedTxn.mode,
+                    plan:
+                      selectedTxn.planName ||
+                      m?.plan ||
+                      'Monthly Plan',
+                    periodLabel: selectedTxn.periodLabel,
+                    validityPeriod,
+                    gymName: settings.gymName,
+                    location: settings.gymAddress || settings.location || 'Your Gym Address',
+                    remainingDue: selectedTxn.remainingBalance || 0,
+                    status: selectedTxn.status,
+                    refundedAt: selectedTxn.refundedAt,
+                    refundReason: selectedTxn.refundReason,
+                  };
+                })()
               : null)
           }
           visible={Boolean(activeReceiptSlip || selectedTxn)}

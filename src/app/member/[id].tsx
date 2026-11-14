@@ -123,7 +123,18 @@ export default function MemberDetailScreen() {
     const diffTime = targetZero.getTime() - todayZero.getTime();
     const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
-    const startDateStr = formatFullDate(startDate);
+    let effectiveStart = startDate;
+    if (effectiveStart.getTime() > endDate.getTime()) {
+      const durationMonths = resolvePlanDurationMonths(
+        member.plan,
+        settings,
+        member.planDurationMonths
+      );
+      effectiveStart = new Date(endDate);
+      effectiveStart.setMonth(effectiveStart.getMonth() - Math.max(1, durationMonths));
+    }
+
+    const startDateStr = formatFullDate(effectiveStart);
     const endDateStr = formatFullDate(endDate);
 
     const isCleared = member.dueAmount === 0;
