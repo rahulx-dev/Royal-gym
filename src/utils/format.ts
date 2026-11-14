@@ -145,18 +145,21 @@ export function getWhatsAppReminderMessage(
 
 export function getWhatsAppReceiptUrl(receipt: PaymentReceipt): string {
   const phone = getWhatsAppPhone(receipt.phone);
-  const msg = `*RECEIPT: ${receipt.gymName}*
+  const isRefunded = receipt.status === 'Refunded';
+  const header = isRefunded ? '*[REFUNDED / REVERSED RECEIPT]*\n' : '';
+  const msg = `${header}*RECEIPT: ${receipt.gymName}*
 -----------------------------
 Receipt No: ${receipt.receiptNumber}
+Status: ${isRefunded ? 'REFUNDED / CANCELLED' : 'COMPLETED'}
 Date: ${receipt.date} • ${receipt.time}
 Member: ${receipt.memberName} (ID: ${receipt.memberId})
-Amount Paid: ${formatRupees(receipt.amount)}
+Amount ${isRefunded ? 'Refunded' : 'Paid'}: ${formatRupees(receipt.amount)}
 Mode: ${receipt.mode}
 Plan: ${receipt.plan}
 Remaining Due: ${formatRupees(receipt.remainingDue)}
 Location: ${receipt.location}
 -----------------------------
-Thank you for training with ${receipt.gymName || 'our Gym'}!`;
+${isRefunded ? 'This transaction was cancelled and refunded.' : `Thank you for training with ${receipt.gymName || 'our Gym'}!`}`;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
 }

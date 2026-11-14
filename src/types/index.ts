@@ -75,6 +75,8 @@ export interface PaymentTransaction {
   remainingBalance?: number;
   createdAt?: string;
   dateConfidence?: 'exact' | 'legacy' | 'unknown';
+  refundedAt?: string;
+  refundReason?: string;
 }
 
 export interface PaymentReceipt {
@@ -93,6 +95,9 @@ export interface PaymentReceipt {
   gymName: string;
   location: string;
   remainingDue: number;
+  status?: 'Completed' | 'Pending' | 'Refunded';
+  refundedAt?: string;
+  refundReason?: string;
 }
 
 export interface GymSettings {
@@ -115,6 +120,7 @@ export interface GymSettings {
 export interface FinancialStats {
   totalCollected: number;
   thisMonthCollected: number;
+  thisWeekCollected: number;
   totalPending: number;
   settlementRatio: number; // 0 to 100
   activeCount: number;

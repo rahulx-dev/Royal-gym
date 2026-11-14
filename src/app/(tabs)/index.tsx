@@ -198,7 +198,7 @@ export default function OverviewScreen() {
                       <TrendingUp size={10} color="#16A34A" strokeWidth={2.4} />
                     </View>
                     <Text style={styles.trendText} numberOfLines={1} ellipsizeMode="tail">
-                      {stats.collectionGrowthPct >= 0 ? `+${stats.collectionGrowthPct}%` : `${stats.collectionGrowthPct}%`} vs last month
+                      {stats.collectionGrowthPct >= 0 ? `+${stats.collectionGrowthPct}%` : `${stats.collectionGrowthPct}%`} mo • Week ₹{stats.thisWeekCollected}
                     </Text>
                   </View>
                 </LinearGradient>

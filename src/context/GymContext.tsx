@@ -129,6 +129,7 @@ interface GymContextType {
     mode: PaymentMode,
     note?: string
   ) => PaymentReceipt | null;
+  refundPayment: (paymentIdOrReceiptNumber: string, reason?: string) => boolean;
   addMember: (
     name: string,
     phone: string,
@@ -819,6 +820,113 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
+  // Refund / Cancel a Payment Transaction
+  const refundPayment = (paymentIdOrReceiptNumber: string, reason = 'Payment refunded by admin'): boolean => {
+    const targetTxn = payments.find(
+      (p) => p.id === paymentIdOrReceiptNumber || p.receiptNumber === paymentIdOrReceiptNumber
+    );
+    if (!targetTxn || targetTxn.status === 'Refunded') {
+      return false;
+    }
+
+    const now = new Date();
+    const refundTimeStr = now.toISOString();
+    const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
+    const refundAmount = targetTxn.amount;
+
+    // 1. Mark transaction as Refunded
+    const updatedPayments = payments.map((p) => {
+      if (p.id !== targetTxn.id) return p;
+      return {
+        ...p,
+        status: 'Refunded' as const,
+        refundedAt: refundTimeStr,
+        refundReason: reason,
+      };
+    });
+
+    // 2. Adjust target member's financial state
+    const updatedMembers = members.map((m) => {
+      if (m.id !== targetTxn.memberId) return m;
+
+      const newTotalPaid = Math.max(0, Number(m.totalPaid || 0) - refundAmount);
+      const existingAdvance = Number(m.advanceCredit || 0);
+
+      let newAdvance = 0;
+      let newDue = m.dueAmount;
+
+      if (existingAdvance >= refundAmount) {
+        newAdvance = existingAdvance - refundAmount;
+      } else {
+        const remainingRefund = refundAmount - existingAdvance;
+        newAdvance = 0;
+        newDue = m.dueAmount + remainingRefund;
+      }
+
+      const newStatus: PaymentStatus = newDue > 0 ? (newTotalPaid > 0 ? 'PARTIAL' : 'PENDING') : 'PAID';
+      const newDueStatusText =
+        newDue > 0
+          ? `Due ₹${newDue}`
+          : newAdvance > 0
+          ? `Advance: ₹${newAdvance}`
+          : 'Fees Cleared';
+
+      const refundHistoryItem: MemberHistoryItem = {
+        id: generateUniqueId('HIS-REF'),
+        monthYear: formatMonthYearPeriod(now),
+        date: fullDateStr,
+        status: 'Pending',
+        details: `Payment Refunded: ₹${refundAmount} (${targetTxn.receiptNumber}) - ${reason}`,
+        amount: 0,
+        totalFee: newDue,
+        remainingBalance: newDue,
+        planName: targetTxn.planName || m.plan,
+        receiptNumber: targetTxn.receiptNumber,
+      };
+
+      // Also mark existing history item if present
+      const updatedHistory = (m.history || []).map((h) => {
+        if (h.receiptNumber === targetTxn.receiptNumber) {
+          return {
+            ...h,
+            status: 'Waived' as const,
+            details: `${h.details} (REFUNDED)`,
+          };
+        }
+        return h;
+      });
+
+      return {
+        ...m,
+        totalPaid: newTotalPaid,
+        dueAmount: newDue,
+        advanceCredit: newAdvance > 0 ? newAdvance : undefined,
+        status: newStatus,
+        dueStatusText: newDueStatusText,
+        updatedAt: refundTimeStr,
+        history: [refundHistoryItem, ...updatedHistory],
+      };
+    });
+
+    setPayments(updatedPayments);
+    setMembers(updatedMembers);
+
+    const envelope: DatabaseEnvelope = {
+      version: 3,
+      timestamp: refundTimeStr,
+      settings,
+      members: updatedMembers,
+      payments: updatedPayments,
+      receiptSeq: Math.max(receiptSeq, receiptSeqRef.current),
+      memberSeq: Math.max(memberSeq, memberSeqRef.current),
+    };
+    enqueueEnvelopeWrite(envelope).catch((err) => {
+      console.warn('Envelope write failed on refund:', err);
+    });
+
+    return true;
+  };
+
   // Add Member (Fixes human-readable joiningDate slicing & canonical ISO billingStartDate)
   const addMember = (
     name: string,
@@ -1414,6 +1522,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSessionUnlocked,
         markMemberPaid,
         recordCustomPayment,
+        refundPayment,
         addMember,
         updateMemberPhoto,
         updateMember,
@@ -1435,6 +1544,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 const FALLBACK_STATS: FinancialStats = {
   totalCollected: 0,
   thisMonthCollected: 0,
+  thisWeekCollected: 0,
   totalPending: 0,
   settlementRatio: 100,
   activeCount: 0,
@@ -1455,6 +1565,7 @@ const FALLBACK_GYM_CONTEXT: GymContextType = {
   setSessionUnlocked: () => {},
   markMemberPaid: () => null,
   recordCustomPayment: () => null,
+  refundPayment: () => false,
   addMember: () => ({ member: {} as Member, receipt: null }),
   updateMemberPhoto: () => {},
   updateMember: () => false,

@@ -146,4 +146,107 @@ describe('Financial & Member Stats — stats.ts', () => {
     expect(stats.activeCount).toBe(0);
     expect(stats.totalPending).toBe(0);
   });
+
+  it('excludes Refunded transactions from total and monthly collections', () => {
+    const mockMembers: Member[] = [
+      {
+        id: 'M-101',
+        fullName: 'Active Member',
+        phone: '111',
+        initials: 'AM',
+        status: 'PAID',
+        dueAmount: 0,
+        dueStatusText: 'Fees Cleared',
+        plan: '1 Month Plan',
+        planFee: 500,
+        totalPaid: 500,
+        joinedDate: '01 Feb 2026',
+        admissionFee: 0,
+        admissionStatus: 'Paid',
+        history: [],
+      },
+    ];
+
+    const mockPayments: PaymentTransaction[] = [
+      {
+        id: 'TXN-1',
+        receiptNumber: 'RG-2026-1001',
+        memberId: 'M-101',
+        memberName: 'Active Member',
+        memberPhone: '111',
+        memberInitials: 'AM',
+        amount: 500,
+        mode: 'UPI',
+        dateGroup: 'TODAY',
+        dateStr: '01 Feb 2026',
+        time: '10:00 AM',
+        status: 'Completed',
+        createdAt: '2026-02-01T10:00:00.000Z',
+      },
+      {
+        id: 'TXN-2',
+        receiptNumber: 'RG-2026-1002',
+        memberId: 'M-101',
+        memberName: 'Active Member',
+        memberPhone: '111',
+        memberInitials: 'AM',
+        amount: 500,
+        mode: 'CASH',
+        dateGroup: 'TODAY',
+        dateStr: '02 Feb 2026',
+        time: '11:00 AM',
+        status: 'Refunded', // Cancelled transaction
+        createdAt: '2026-02-02T11:00:00.000Z',
+      },
+    ];
+
+    const refDate = new Date('2026-02-15T12:00:00.000Z');
+    const stats = calculateFinancialStats(mockMembers, mockPayments, refDate);
+
+    // Only TXN-1 (Completed, 500) must count; TXN-2 (Refunded, 500) must be excluded!
+    expect(stats.totalCollected).toBe(500);
+    expect(stats.thisMonthCollected).toBe(500);
+  });
+
+  it('calculates thisWeekCollected within the current calendar week', () => {
+    // 2026-02-15 is Sunday. The week started Monday 2026-02-09.
+    const refDate = new Date('2026-02-15T12:00:00.000Z');
+
+    const mockPayments: PaymentTransaction[] = [
+      {
+        id: 'TXN-EARLIER-WEEK',
+        receiptNumber: 'RG-2026-1001',
+        memberId: 'M-101',
+        memberName: 'Member A',
+        memberPhone: '111',
+        memberInitials: 'MA',
+        amount: 300,
+        mode: 'UPI',
+        dateGroup: 'EARLIER',
+        dateStr: '02 Feb 2026', // Prior week
+        time: '10:00 AM',
+        status: 'Completed',
+        createdAt: '2026-02-02T10:00:00.000Z',
+      },
+      {
+        id: 'TXN-THIS-WEEK',
+        receiptNumber: 'RG-2026-1002',
+        memberId: 'M-102',
+        memberName: 'Member B',
+        memberPhone: '222',
+        memberInitials: 'MB',
+        amount: 700,
+        mode: 'CASH',
+        dateGroup: 'TODAY',
+        dateStr: '11 Feb 2026', // Inside this week (Wednesday)
+        time: '11:00 AM',
+        status: 'Completed',
+        createdAt: '2026-02-11T11:00:00.000Z',
+      },
+    ];
+
+    const stats = calculateFinancialStats([], mockPayments, refDate);
+    expect(stats.thisMonthCollected).toBe(1000);
+    expect(stats.thisWeekCollected).toBe(700);
+  });
 });

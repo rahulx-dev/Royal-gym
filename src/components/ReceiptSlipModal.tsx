@@ -21,6 +21,7 @@ import {
   X,
   MessageCircle,
   Download,
+  RotateCcw,
 } from 'lucide-react-native';
 import { PaymentReceipt } from '../types';
 import { formatRupees, getWhatsAppReceiptUrl } from '../utils/format';
@@ -28,6 +29,7 @@ import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { generateThermalReceiptPdfUri } from '../services/pdfService';
 import { RoyalAlertDialog } from './RoyalActionSheet';
+import { useGym } from '../context/GymContext';
 
 interface ReceiptSlipModalProps {
   receipt: PaymentReceipt | null;
@@ -47,9 +49,11 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   const { width: windowWidth } = useWindowDimensions();
   const slipWidth = Math.min(336, Math.floor(windowWidth - 36));
 
+  const { refundPayment, payments } = useGym();
   const slipViewRef = useRef<any>(null);
   const [isSharingWa, setIsSharingWa] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
   const [alertDialog, setAlertDialog] = useState<{
     visible: boolean;
     title: string;
@@ -59,6 +63,12 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
     title: '',
     message: '',
   });
+
+  const matchedTxn = useMemo(
+    () => payments.find((p) => p.receiptNumber === receipt?.receiptNumber),
+    [payments, receipt?.receiptNumber]
+  );
+  const isRefunded = receipt?.status === 'Refunded' || matchedTxn?.status === 'Refunded';
 
   // Deterministic barcode pattern derived from receiptNumber
   const barcodeBars = useMemo(() => {
@@ -96,7 +106,14 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   const isFullyPaid = remainingDue === 0 && receipt.amount > 0;
   const isUnpaidDue = receipt.amount <= 0 && remainingDue > 0;
 
-  const stampConfig = isFullyPaid
+  const stampConfig = isRefunded
+    ? {
+        label: 'REFUNDED',
+        borderColor: '#DC2626',
+        textColor: '#DC2626',
+        bgColor: 'rgba(220, 38, 38, 0.08)',
+      }
+    : isFullyPaid
     ? {
         label: 'PAID',
         borderColor: '#10B981',
@@ -440,9 +457,52 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                   </>
                 )}
               </ScalePressable>
+
+              {/* Refund / Cancel Action */}
+              {isRefunded ? (
+                <View style={styles.refundedNoticePill}>
+                  <RotateCcw size={15} color="#DC2626" />
+                  <Text style={styles.refundedNoticeText}>
+                    This payment was cancelled & refunded.
+                  </Text>
+                </View>
+              ) : receipt.amount > 0 ? (
+                <ScalePressable
+                  style={styles.refundSlipBtn}
+                  onPress={() => setConfirmRefundOpen(true)}
+                  haptic="warning"
+                >
+                  <RotateCcw size={16} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={styles.refundSlipBtnText}>
+                    Cancel & Refund Payment
+                  </Text>
+                </ScalePressable>
+              ) : null}
             </View>
           </ScrollView>
         </Pressable>
+
+        <RoyalAlertDialog
+          inline
+          visible={confirmRefundOpen}
+          title="Refund & Cancel Payment?"
+          message={`Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled and their due balance will be increased by ₹${receipt.amount}.`}
+          confirmText="Yes, Refund Payment"
+          cancelText="No, Keep"
+          onConfirm={() => {
+            setConfirmRefundOpen(false);
+            const success = refundPayment(receipt.receiptNumber);
+            if (success) {
+              playTaptic('warning');
+              setAlertDialog({
+                visible: true,
+                title: 'Payment Refunded',
+                message: `Receipt #${receipt.receiptNumber} has been refunded and cancelled. Member due balance has been restored.`,
+              });
+            }
+          }}
+          onCancel={() => setConfirmRefundOpen(false)}
+        />
 
         <RoyalAlertDialog
           inline
@@ -733,5 +793,40 @@ const styles = StyleSheet.create({
     color: '#111827',
     fontSize: 14.5,
     fontWeight: '700',
+  },
+  refundSlipBtn: {
+    backgroundColor: '#FFF1F2',
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  refundSlipBtnText: {
+    color: '#DC2626',
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  refundedNoticePill: {
+    backgroundColor: '#FEF2F2',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FEE2E2',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  refundedNoticeText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#DC2626',
   },
 });

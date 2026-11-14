@@ -46,6 +46,20 @@ export const calculateFinancialStats = (
     })
     .reduce((acc, c) => acc + c.amount, 0);
 
+  // Week calculation (Monday as start of week)
+  const dayOfWeek = now.getDay();
+  const diffToMonday = (dayOfWeek + 6) % 7;
+  const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday);
+  startOfWeek.setHours(0, 0, 0, 0);
+
+  const thisWeekTotal = completedPayments
+    .filter((p) => {
+      const parsed = parsePaymentDate(p);
+      if (parsed.confidence === 'unknown') return false;
+      return parsed.date.getTime() >= startOfWeek.getTime() && parsed.date.getTime() <= now.getTime();
+    })
+    .reduce((acc, c) => acc + c.amount, 0);
+
   const prevMonthTotal = completedPayments
     .filter((p) => {
       const parsed = parsePaymentDate(p);
@@ -85,6 +99,7 @@ export const calculateFinancialStats = (
   return {
     totalCollected,
     thisMonthCollected: thisMonthTotal,
+    thisWeekCollected: thisWeekTotal,
     totalPending,
     settlementRatio,
     activeCount,

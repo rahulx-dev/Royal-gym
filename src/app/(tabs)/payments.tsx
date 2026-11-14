@@ -105,26 +105,30 @@ export default function PaymentsScreen() {
 
   const isCurrentMonth = selectedMonthOffset === 0;
 
-  // Filter payments for target month using canonical dates
-  const monthPayments = useMemo(() => {
+  // Filter all transactions for target month (including Refunded for ledger visibility)
+  const allMonthTxns = useMemo(() => {
     const targetMonth = targetDate.getMonth();
     const targetYear = targetDate.getFullYear();
 
     return payments.filter((p) => {
-      if (p.status && p.status !== 'Completed') return false;
       const parsed = parsePaymentDate(p);
       if (parsed.confidence === 'unknown') return false;
       return parsed.date.getMonth() === targetMonth && parsed.date.getFullYear() === targetYear;
     });
   }, [payments, targetDate]);
 
+  // Completed payments used for revenue calculations and sums
+  const monthPayments = useMemo(() => {
+    return allMonthTxns.filter((p) => !p.status || p.status === 'Completed');
+  }, [allMonthTxns]);
+
   // Counts for filter tabs for selected month
-  const allCount = monthPayments.length;
-  const upiCount = useMemo(() => monthPayments.filter((p) => p.mode === 'UPI').length, [monthPayments]);
-  const cashCount = useMemo(() => monthPayments.filter((p) => p.mode === 'CASH').length, [monthPayments]);
+  const allCount = allMonthTxns.length;
+  const upiCount = useMemo(() => allMonthTxns.filter((p) => p.mode === 'UPI').length, [allMonthTxns]);
+  const cashCount = useMemo(() => allMonthTxns.filter((p) => p.mode === 'CASH').length, [allMonthTxns]);
   const partialCount = useMemo(
-    () => monthPayments.filter((p) => (p.remainingBalance ?? 0) > 0).length,
-    [monthPayments]
+    () => allMonthTxns.filter((p) => (p.remainingBalance ?? 0) > 0).length,
+    [allMonthTxns]
   );
 
   // Amounts for dual cards
@@ -157,13 +161,13 @@ export default function PaymentsScreen() {
 
   // Filtered payments by active tab
   const filteredPayments = useMemo(() => {
-    return monthPayments.filter((p) => {
+    return allMonthTxns.filter((p) => {
       if (activeFilter === 'UPI') return p.mode === 'UPI';
       if (activeFilter === 'CASH') return p.mode === 'CASH';
       if (activeFilter === 'PARTIAL') return (p.remainingBalance ?? 0) > 0;
       return true;
     });
-  }, [monthPayments, activeFilter]);
+  }, [allMonthTxns, activeFilter]);
 
   // Dynamic Today / Yesterday / Earlier grouping
   const { todayTxns, yesterdayTxns, earlierTxns } = useMemo(() => {
@@ -197,12 +201,18 @@ export default function PaymentsScreen() {
     };
   }, [filteredPayments, isCurrentMonth]);
 
-  const todaySum = useMemo(() => todayTxns.reduce((s, t) => s + t.amount, 0), [todayTxns]);
+  const todaySum = useMemo(
+    () => todayTxns.filter((t) => t.status !== 'Refunded').reduce((s, t) => s + t.amount, 0),
+    [todayTxns]
+  );
   const yesterdaySum = useMemo(
-    () => yesterdayTxns.reduce((s, t) => s + t.amount, 0),
+    () => yesterdayTxns.filter((t) => t.status !== 'Refunded').reduce((s, t) => s + t.amount, 0),
     [yesterdayTxns]
   );
-  const earlierSum = useMemo(() => earlierTxns.reduce((s, t) => s + t.amount, 0), [earlierTxns]);
+  const earlierSum = useMemo(
+    () => earlierTxns.filter((t) => t.status !== 'Refunded').reduce((s, t) => s + t.amount, 0),
+    [earlierTxns]
+  );
 
   // Format subtitle cleanly from transaction fields
   const formatTxnSubtitle = (txn: PaymentTransaction) => {
@@ -682,7 +692,11 @@ export default function PaymentsScreen() {
                                 <Text style={styles.memberNameText} numberOfLines={1}>
                                   {txn.memberName}
                                 </Text>
-                                {isPartial ? (
+                                {txn.status === 'Refunded' ? (
+                                  <View style={[styles.partialBadge, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}>
+                                    <Text style={[styles.partialBadgeText, { color: '#DC2626' }]}>Refunded</Text>
+                                  </View>
+                                ) : isPartial ? (
                                   <View style={styles.partialBadge}>
                                     <Text style={styles.partialBadgeText}>Partial</Text>
                                   </View>
@@ -698,7 +712,14 @@ export default function PaymentsScreen() {
                             </View>
 
                             <View style={styles.txnRightGroup}>
-                              <Text style={styles.txnAmountText} numberOfLines={1} allowFontScaling={false}>
+                              <Text
+                                style={[
+                                  styles.txnAmountText,
+                                  txn.status === 'Refunded' && { color: '#94A3B8', textDecorationLine: 'line-through' },
+                                ]}
+                                numberOfLines={1}
+                                allowFontScaling={false}
+                              >
                                 {formatRupees(txn.amount)}
                               </Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
@@ -744,7 +765,11 @@ export default function PaymentsScreen() {
                                 <Text style={styles.memberNameText} numberOfLines={1}>
                                   {txn.memberName}
                                 </Text>
-                                {isPartial ? (
+                                {txn.status === 'Refunded' ? (
+                                  <View style={[styles.partialBadge, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}>
+                                    <Text style={[styles.partialBadgeText, { color: '#DC2626' }]}>Refunded</Text>
+                                  </View>
+                                ) : isPartial ? (
                                   <View style={styles.partialBadge}>
                                     <Text style={styles.partialBadgeText}>Partial</Text>
                                   </View>
@@ -760,7 +785,14 @@ export default function PaymentsScreen() {
                             </View>
 
                             <View style={styles.txnRightGroup}>
-                              <Text style={styles.txnAmountText} numberOfLines={1} allowFontScaling={false}>
+                              <Text
+                                style={[
+                                  styles.txnAmountText,
+                                  txn.status === 'Refunded' && { color: '#94A3B8', textDecorationLine: 'line-through' },
+                                ]}
+                                numberOfLines={1}
+                                allowFontScaling={false}
+                              >
                                 {formatRupees(txn.amount)}
                               </Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
@@ -806,7 +838,11 @@ export default function PaymentsScreen() {
                                 <Text style={styles.memberNameText} numberOfLines={1}>
                                   {txn.memberName}
                                 </Text>
-                                {isPartial ? (
+                                {txn.status === 'Refunded' ? (
+                                  <View style={[styles.partialBadge, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}>
+                                    <Text style={[styles.partialBadgeText, { color: '#DC2626' }]}>Refunded</Text>
+                                  </View>
+                                ) : isPartial ? (
                                   <View style={styles.partialBadge}>
                                     <Text style={styles.partialBadgeText}>Partial</Text>
                                   </View>
@@ -822,7 +858,14 @@ export default function PaymentsScreen() {
                             </View>
 
                             <View style={styles.txnRightGroup}>
-                              <Text style={styles.txnAmountText} numberOfLines={1} allowFontScaling={false}>
+                              <Text
+                                style={[
+                                  styles.txnAmountText,
+                                  txn.status === 'Refunded' && { color: '#94A3B8', textDecorationLine: 'line-through' },
+                                ]}
+                                numberOfLines={1}
+                                allowFontScaling={false}
+                              >
                                 {formatRupees(txn.amount)}
                               </Text>
                               <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
@@ -897,6 +940,9 @@ export default function PaymentsScreen() {
                   gymName: settings.gymName,
                   location: settings.gymAddress || settings.location || 'Your Gym Address',
                   remainingDue: selectedTxn.remainingBalance || 0,
+                  status: selectedTxn.status,
+                  refundedAt: selectedTxn.refundedAt,
+                  refundReason: selectedTxn.refundReason,
                 }
               : null)
           }

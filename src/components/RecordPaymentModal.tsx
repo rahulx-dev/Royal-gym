@@ -50,6 +50,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [amountStr, setAmountStr] = useState<string>('');
   const [mode, setMode] = useState<PaymentMode>('UPI');
   const [note, setNote] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [alertDialog, setAlertDialog] = useState<{
     visible: boolean;
     title: string;
@@ -134,15 +135,21 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   };
 
   const proceedRecord = (amount: number) => {
-    if (!selectedMember) return;
+    if (!selectedMember || isSubmitting) return;
+    setIsSubmitting(true);
     playTaptic('success');
-    onRecord(selectedMember.id, amount, mode, note.trim() || undefined);
-    onClose();
-    setAmountStr('');
-    setNote('');
+    try {
+      onRecord(selectedMember.id, amount, mode, note.trim() || undefined);
+    } finally {
+      onClose();
+      setAmountStr('');
+      setNote('');
+      setTimeout(() => setIsSubmitting(false), 600);
+    }
   };
 
   const handleSubmit = () => {
+    if (isSubmitting) return;
     const amount = Number(amountStr);
     if (!selectedMember) {
       setAlertDialog({
@@ -615,7 +622,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   />
 
                   {/* 6. CONFIRM BUTTON */}
-                  <ScalePressable style={styles.submitBtn} onPress={handleSubmit} haptic="success">
+                  <ScalePressable
+                    style={[styles.submitBtn, isSubmitting && { opacity: 0.6 }]}
+                    onPress={handleSubmit}
+                    disabled={isSubmitting}
+                    haptic="success"
+                  >
                     <Check size={20} color="#FFFFFF" strokeWidth={3} />
                     <Text style={styles.submitBtnText}>
                       Confirm &amp; Issue Receipt {amountStr ? `(${formatRupees(Number(amountStr) || 0)})` : ''}
