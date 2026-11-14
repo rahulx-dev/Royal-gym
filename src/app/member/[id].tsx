@@ -7,9 +7,15 @@ import {
   TouchableOpacity,
   Image,
   Linking,
+  Modal,
+  TextInput,
+  KeyboardAvoidingView,
+  Pressable,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ChevronLeft,
   Phone,
@@ -25,15 +31,19 @@ import {
   ShieldCheck,
   Clock,
   Sparkles,
+  Pencil,
+  Camera,
+  ImageIcon,
+  X,
 } from 'lucide-react-native';
-import { useGym } from '../../context/GymContext';
+import { useGym, DEFAULT_PLANS } from '../../context/GymContext';
 import { useRoyalAlert } from '../../context/AlertContext';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
 import { ScalePressable } from '../../components/animated/ScalePressable';
-import { formatRupees, formatDate, formatMonthYearPeriod } from '../../utils/format';
+import { formatRupees, formatDate, formatMonthYearPeriod, isValidIndianPhone } from '../../utils/format';
 import { parseFlexibleDate } from '../../utils/migrations';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentReceipt } from '../../types';
@@ -45,6 +55,8 @@ export default function MemberDetailScreen() {
     settings,
     recordCustomPayment,
     deleteMember,
+    updateMember,
+    updateMemberPhoto,
     isHydrated,
   } = useGym();
   const { showAlert } = useRoyalAlert();
@@ -55,6 +67,25 @@ export default function MemberDetailScreen() {
 
   // Delete Confirm State
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
+
+  // Edit Member State
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editPlanId, setEditPlanId] = useState('plan_1');
+  const [editPlanFee, setEditPlanFee] = useState('');
+  const [editAdmissionFee, setEditAdmissionFee] = useState('');
+  const [editDiscount, setEditDiscount] = useState('');
+  const [isPhotoSheetOpen, setIsPhotoSheetOpen] = useState(false);
+  const [editDialog, setEditDialog] = useState<{ visible: boolean; title: string; message: string }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
+
+  const plans = useMemo(() => {
+    return settings.plans && settings.plans.length > 0 ? settings.plans : DEFAULT_PLANS;
+  }, [settings.plans]);
 
   const member = useMemo(() => {
     return members.find((m) => m.id === id);
@@ -130,6 +161,144 @@ export default function MemberDetailScreen() {
     setIsDeleteAlertOpen(true);
   };
 
+  const handleOpenEdit = () => {
+    if (!member) return;
+    playTaptic('selection');
+    setEditName(member.fullName);
+    setEditPhone(member.phone || '');
+    const matchedPlan = plans.find((p) => p.name === member.plan);
+    setEditPlanId(matchedPlan?.id || plans[0]?.id || 'plan_1');
+    setEditPlanFee(String(member.planFee || 500));
+    setEditAdmissionFee(
+      member.admissionFee !== undefined ? String(member.admissionFee) : String(settings.admissionFee ?? 0)
+    );
+    setEditDiscount(member.discount ? String(member.discount) : '');
+    setIsEditModalOpen(true);
+  };
+
+  const handleSaveEdit = () => {
+    if (!member) return;
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      setEditDialog({
+        visible: true,
+        title: 'Name Required',
+        message: 'Member full name cannot be empty.',
+      });
+      return;
+    }
+
+    if (editPhone.trim() && !isValidIndianPhone(editPhone.trim())) {
+      setEditDialog({
+        visible: true,
+        title: 'Invalid Mobile Number',
+        message: 'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9.',
+      });
+      return;
+    }
+
+    const selectedPlan = plans.find((p) => p.id === editPlanId) || plans[0];
+    const feeNum = Math.max(0, parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10) || selectedPlan.fee || 500);
+    const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
+    const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
+
+    const success = updateMember(member.id, {
+      fullName: trimmed,
+      phone: editPhone.trim(),
+      plan: selectedPlan.name,
+      planFee: feeNum,
+      planDurationMonths: selectedPlan.durationMonths || 1,
+      admissionFee: admFeeNum,
+      discount: discountNum,
+    });
+
+    if (success) {
+      playTaptic('success');
+      setIsEditModalOpen(false);
+      showAlert({
+        title: 'Member Updated',
+        message: `${trimmed}'s profile details have been successfully updated.`,
+        type: 'success',
+      });
+    }
+  };
+
+  const handleGalleryPhoto = async () => {
+    if (!member) return;
+    setIsPhotoSheetOpen(false);
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      if (!res.canceled && res.assets && res.assets[0]?.uri) {
+        updateMemberPhoto(member.id, res.assets[0].uri);
+        playTaptic('success');
+        showAlert({
+          title: 'Photo Updated',
+          message: 'Member profile photo has been updated.',
+          type: 'success',
+        });
+      }
+    } catch {
+      showAlert({
+        title: 'Gallery Error',
+        message: 'Could not access photo gallery.',
+        type: 'warning',
+      });
+    }
+  };
+
+  const handleCameraPhoto = async () => {
+    if (!member) return;
+    setIsPhotoSheetOpen(false);
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        showAlert({
+          title: 'Camera Permission',
+          message: 'Camera permission is required to take a photo.',
+          type: 'warning',
+        });
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      if (!res.canceled && res.assets && res.assets[0]?.uri) {
+        updateMemberPhoto(member.id, res.assets[0].uri);
+        playTaptic('success');
+        showAlert({
+          title: 'Photo Updated',
+          message: 'Member profile photo has been updated.',
+          type: 'success',
+        });
+      }
+    } catch {
+      showAlert({
+        title: 'Camera Error',
+        message: 'Could not launch camera.',
+        type: 'warning',
+      });
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    if (!member) return;
+    setIsPhotoSheetOpen(false);
+    playTaptic('light');
+    updateMemberPhoto(member.id, undefined);
+    showAlert({
+      title: 'Photo Removed',
+      message: 'Member photo has been removed.',
+      type: 'info',
+    });
+  };
+
   const confirmDelete = () => {
     setIsDeleteAlertOpen(false);
     playTaptic('success');
@@ -182,16 +351,26 @@ export default function MemberDetailScreen() {
           {member.fullName}
         </Text>
 
-        <TouchableOpacity
-          style={styles.navActionBtn}
-          onPress={() => {
-            playTaptic('light');
-            setIsRecordOpen(true);
-          }}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <CreditCard size={20} color="#007AFF" />
-        </TouchableOpacity>
+        <View style={styles.topNavActions}>
+          <TouchableOpacity
+            style={styles.navActionBtn}
+            onPress={handleOpenEdit}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Pencil size={18} color="#007AFF" strokeWidth={2.2} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.navActionBtn}
+            onPress={() => {
+              playTaptic('light');
+              setIsRecordOpen(true);
+            }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <CreditCard size={19} color="#10B981" strokeWidth={2.2} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -204,18 +383,38 @@ export default function MemberDetailScreen() {
             ======================================================== */}
         <View style={styles.profileCard}>
           <View style={styles.avatarRow}>
-            <View style={styles.avatar}>
+            <TouchableOpacity
+              style={styles.avatar}
+              onPress={() => {
+                playTaptic('selection');
+                setIsPhotoSheetOpen(true);
+              }}
+              activeOpacity={0.8}
+            >
               {member.photoUri ? (
                 <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
               ) : (
                 <Text style={styles.avatarText}>{member.initials}</Text>
               )}
-            </View>
+              <View style={styles.cameraIconBadge}>
+                <Camera size={11} color="#FFFFFF" strokeWidth={2.4} />
+              </View>
+            </TouchableOpacity>
 
             <View style={styles.profileInfo}>
-              <Text style={styles.fullName} numberOfLines={1}>
-                {member.fullName}
-              </Text>
+              <View style={styles.nameEditRow}>
+                <Text style={styles.fullName} numberOfLines={1}>
+                  {member.fullName}
+                </Text>
+                <TouchableOpacity
+                  style={styles.editSmallPill}
+                  onPress={handleOpenEdit}
+                  activeOpacity={0.7}
+                >
+                  <Pencil size={12} color="#007AFF" strokeWidth={2.2} />
+                  <Text style={styles.editSmallPillText}>Edit</Text>
+                </TouchableOpacity>
+              </View>
               <Text style={styles.phoneText}>
                 {member.phone ? `+91 ${member.phone}` : 'No mobile registered'}
               </Text>
@@ -253,16 +452,23 @@ export default function MemberDetailScreen() {
           <View style={styles.actionCirclesRow}>
             <ScalePressable style={styles.actionCircleBtn} onPress={handleCall} haptic="light">
               <View style={styles.actionCircleIcon}>
-                <Phone size={20} color="#1C1C1E" strokeWidth={2} />
+                <Phone size={19} color="#1C1C1E" strokeWidth={2} />
               </View>
               <Text style={styles.actionCircleLabel}>Call</Text>
             </ScalePressable>
 
             <ScalePressable style={styles.actionCircleBtn} onPress={handleOpenWhatsApp} haptic="light">
               <View style={[styles.actionCircleIcon, { backgroundColor: '#DEF7EC', borderColor: '#BBF7D0' }]}>
-                <MessageSquare size={20} color="#16A34A" strokeWidth={2} />
+                <MessageSquare size={19} color="#16A34A" strokeWidth={2} />
               </View>
               <Text style={[styles.actionCircleLabel, { color: '#16A34A' }]}>WhatsApp</Text>
+            </ScalePressable>
+
+            <ScalePressable style={styles.actionCircleBtn} onPress={handleOpenEdit} haptic="selection">
+              <View style={[styles.actionCircleIcon, { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' }]}>
+                <Pencil size={18} color="#0284C7" strokeWidth={2.2} />
+              </View>
+              <Text style={[styles.actionCircleLabel, { color: '#0284C7' }]}>Edit</Text>
             </ScalePressable>
 
             <ScalePressable
@@ -274,7 +480,7 @@ export default function MemberDetailScreen() {
               haptic="light"
             >
               <View style={[styles.actionCircleIcon, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
-                <IndianRupee size={20} color="#007AFF" strokeWidth={2.5} />
+                <IndianRupee size={19} color="#007AFF" strokeWidth={2.5} />
               </View>
               <Text style={[styles.actionCircleLabel, { color: '#007AFF' }]}>Pay Fee</Text>
             </ScalePressable>
@@ -482,6 +688,188 @@ export default function MemberDetailScreen() {
         onConfirm={confirmDelete}
         onCancel={() => setIsDeleteAlertOpen(false)}
       />
+
+      {/* Edit Validation Alert */}
+      <RoyalAlertDialog
+        visible={editDialog.visible}
+        title={editDialog.title}
+        message={editDialog.message}
+        onConfirm={() => setEditDialog((prev) => ({ ...prev, visible: false }))}
+      />
+
+      {/* Photo Picker Bottom Action Sheet */}
+      <Modal
+        visible={isPhotoSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsPhotoSheetOpen(false)}
+      >
+        <Pressable style={styles.photoOverlay} onPress={() => setIsPhotoSheetOpen(false)}>
+          <Pressable style={styles.photoActionSheet} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.photoSheetHeader}>UPDATE MEMBER AVATAR</Text>
+
+            <TouchableOpacity style={styles.photoSheetOption} onPress={handleCameraPhoto} activeOpacity={0.7}>
+              <Camera size={20} color="#007AFF" strokeWidth={2.2} />
+              <Text style={styles.photoSheetOptionText}>Take Photo (Camera)</Text>
+            </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            <TouchableOpacity style={styles.photoSheetOption} onPress={handleGalleryPhoto} activeOpacity={0.7}>
+              <ImageIcon size={20} color="#111827" strokeWidth={2.2} />
+              <Text style={styles.photoSheetOptionText}>Choose from Gallery</Text>
+            </TouchableOpacity>
+
+            {member.photoUri ? (
+              <>
+                <View style={styles.divider} />
+                <TouchableOpacity style={styles.photoSheetOption} onPress={handleRemovePhoto} activeOpacity={0.7}>
+                  <Trash2 size={20} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={[styles.photoSheetOptionText, { color: '#DC2626' }]}>Remove Photo</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+
+            <TouchableOpacity
+              style={styles.photoSheetCancelBtn}
+              onPress={() => setIsPhotoSheetOpen(false)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.photoSheetCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Edit Member Profile Modal Sheet */}
+      <Modal
+        visible={isEditModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsEditModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable style={styles.editSheetOverlay} onPress={() => setIsEditModalOpen(false)}>
+            <Pressable style={styles.editSheet} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.handleBar} />
+
+              <View style={styles.editSheetHeader}>
+                <Text style={styles.editSheetTitle}>Edit Member Profile</Text>
+                <TouchableOpacity
+                  onPress={() => setIsEditModalOpen(false)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <X size={20} color="#64748B" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                {/* Full Name */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Full Name</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editName}
+                    onChangeText={setEditName}
+                    placeholder="Enter member's full name"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+
+                {/* Phone Number */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Phone Number</Text>
+                  <View style={styles.editPhoneRow}>
+                    <Text style={styles.editPhonePrefix}>+91</Text>
+                    <TextInput
+                      style={styles.editPhoneInput}
+                      value={editPhone}
+                      onChangeText={setEditPhone}
+                      placeholder="Enter 10-digit mobile number"
+                      placeholderTextColor="#94A3B8"
+                      keyboardType="phone-pad"
+                      maxLength={10}
+                    />
+                  </View>
+                </View>
+
+                {/* Plan Selection */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Membership Plan</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.editPlansScroll}>
+                    {plans.map((p) => {
+                      const isSelected = p.id === editPlanId;
+                      return (
+                        <TouchableOpacity
+                          key={p.id}
+                          style={[styles.editPlanChip, isSelected && styles.editPlanChipActive]}
+                          onPress={() => {
+                            playTaptic('selection');
+                            setEditPlanId(p.id);
+                            setEditPlanFee(String(p.fee));
+                          }}
+                        >
+                          <Text style={[styles.editPlanChipText, isSelected && styles.editPlanChipTextActive]}>
+                            {p.name} (₹{p.fee})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+
+                {/* Plan Fee */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Plan Fee (₹)</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editPlanFee}
+                    onChangeText={setEditPlanFee}
+                    placeholder="Enter plan fee in ₹"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                {/* Admission Fee */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Admission Fee (₹)</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editAdmissionFee}
+                    onChangeText={setEditAdmissionFee}
+                    placeholder="Enter admission fee in ₹"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                {/* Special Discount */}
+                <View style={styles.editFieldGroup}>
+                  <Text style={styles.editFieldLabel}>Special Discount (₹)</Text>
+                  <TextInput
+                    style={styles.editTextInput}
+                    value={editDiscount}
+                    onChangeText={setEditDiscount}
+                    placeholder="Enter discount in ₹ (optional)"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                {/* Save Button */}
+                <ScalePressable style={styles.editSaveBtn} onPress={handleSaveEdit} haptic="success">
+                  <Check size={18} color="#FFFFFF" strokeWidth={2.8} />
+                  <Text style={styles.editSaveBtnText}>Save Member Changes</Text>
+                </ScalePressable>
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -561,6 +949,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  topNavActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
 
   scrollContent: {
     padding: 16,
@@ -594,11 +987,24 @@ const styles = StyleSheet.create({
     borderColor: '#BFDBFE',
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
   },
   avatarImage: {
     width: '100%',
     height: '100%',
+    borderRadius: 34,
+  },
+  cameraIconBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    backgroundColor: '#007AFF',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
   avatarText: {
     fontSize: 24,
@@ -608,11 +1014,32 @@ const styles = StyleSheet.create({
   profileInfo: {
     flex: 1,
   },
+  nameEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  editSmallPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  editSmallPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#007AFF',
+  },
   fullName: {
     fontSize: 21,
     fontWeight: '800',
     color: '#111827',
     letterSpacing: -0.3,
+    flex: 1,
   },
   phoneText: {
     fontSize: 14,
@@ -879,5 +1306,186 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#9CA3AF',
     textAlign: 'center',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#E5E5EA',
+  },
+
+  /* Photo Sheet */
+  photoOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+    padding: 16,
+  },
+  photoActionSheet: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 16,
+    marginBottom: 16,
+  },
+  photoSheetHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: '#64748B',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  photoSheetOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  photoSheetOptionText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  photoSheetCancelBtn: {
+    marginTop: 10,
+    backgroundColor: '#F2F2F7',
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  photoSheetCancelText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
+  },
+
+  /* Edit Member Profile Sheet */
+  editSheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  editSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: '90%',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 34,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+  },
+  handleBar: {
+    width: 36,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#E2E8F0',
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  editSheetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E5EA',
+    marginBottom: 16,
+  },
+  editSheetTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  editFieldGroup: {
+    marginBottom: 14,
+  },
+  editFieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.8,
+    marginBottom: 6,
+    textTransform: 'uppercase',
+  },
+  editTextInput: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: '#0F172A',
+    fontWeight: '600',
+  },
+  editPhoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+  },
+  editPhonePrefix: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#64748B',
+    marginRight: 6,
+  },
+  editPhoneInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: '#0F172A',
+    fontWeight: '600',
+  },
+  editPlansScroll: {
+    gap: 8,
+    paddingVertical: 4,
+  },
+  editPlanChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  editPlanChipActive: {
+    backgroundColor: '#007AFF',
+    borderColor: '#007AFF',
+  },
+  editPlanChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  editPlanChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  editSaveBtn: {
+    backgroundColor: '#007AFF',
+    borderRadius: 16,
+    paddingVertical: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 10,
+    shadowColor: '#007AFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  editSaveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
   },
 });

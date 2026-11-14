@@ -41,6 +41,8 @@ import { useRoyalAlert } from '../../context/AlertContext';
 import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import { toLocalISODate } from '../../utils/format';
 
 export default function SettingsScreen() {
   const {
@@ -278,10 +280,30 @@ export default function SettingsScreen() {
           type: 'success',
         });
       } else {
-        await Share.share({
-          message: jsonContent,
-          title: 'Royal Gym Full Backup',
+        const fileName = `Royal_Gym_Backup_${toLocalISODate(new Date())}.json`;
+        const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+        await FileSystem.writeAsStringAsync(fileUri, jsonContent, {
+          encoding: FileSystem.EncodingType.UTF8,
         });
+
+        const canShare = await Sharing.isAvailableAsync().catch(() => false);
+        if (canShare) {
+          await Sharing.shareAsync(fileUri, {
+            mimeType: 'application/json',
+            dialogTitle: 'Save Royal Gym Full Backup File',
+            UTI: 'public.json',
+          });
+          showAlert({
+            title: 'Backup Ready',
+            message: 'Full gym database backup exported as JSON file.',
+            type: 'success',
+          });
+        } else {
+          await Share.share({
+            message: jsonContent,
+            title: 'Royal Gym Full Backup',
+          });
+        }
       }
     } catch {
       showAlert({
@@ -389,15 +411,30 @@ export default function SettingsScreen() {
         document.body.removeChild(link);
         showAlert({ title: 'Export Complete', message: 'Ledger report downloaded as CSV.', type: 'success' });
       } else {
-        showAlert({
-          title: 'CSV Statement',
-          message: 'This is a CSV file. Share it through WhatsApp/Gmail or open it in Google Sheets.',
-          type: 'info',
+        const fileName = `Royal_Gym_Ledger_${toLocalISODate(new Date())}.csv`;
+        const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+        await FileSystem.writeAsStringAsync(fileUri, csvContent, {
+          encoding: FileSystem.EncodingType.UTF8,
         });
-        await Share.share({
-          message: csvContent,
-          title: 'Royal Gym Ledger Export',
-        });
+
+        const canShare = await Sharing.isAvailableAsync().catch(() => false);
+        if (canShare) {
+          await Sharing.shareAsync(fileUri, {
+            mimeType: 'text/csv',
+            dialogTitle: 'Share Royal Gym Ledger CSV',
+            UTI: 'public.comma-separated-values-text',
+          });
+          showAlert({
+            title: 'Ledger Exported',
+            message: 'Ledger CSV file generated and ready to share or view in Excel/Sheets.',
+            type: 'success',
+          });
+        } else {
+          await Share.share({
+            message: csvContent,
+            title: 'Royal Gym Ledger Export',
+          });
+        }
       }
     } catch {
       showAlert({ title: 'Export', message: 'Ledger ready for export.', type: 'info' });

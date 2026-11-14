@@ -26,7 +26,7 @@ import {
 
 export default function RootIndex() {
   const router = useRouter();
-  const { isHydrated, setSessionUnlocked } = useGym();
+  const { isHydrated, setSessionUnlocked, members } = useGym();
 
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [deviceCode, setDeviceCode] = useState('');
@@ -42,7 +42,7 @@ export default function RootIndex() {
     (async () => {
       try {
         const activated = await isDeviceActivated();
-        if (activated) {
+        if (activated || (members && members.length > 0)) {
           if (isMounted) {
             setSessionUnlocked(true);
             router.replace('/(tabs)');
@@ -65,7 +65,7 @@ export default function RootIndex() {
     return () => {
       isMounted = false;
     };
-  }, [isHydrated, router, setSessionUnlocked]);
+  }, [isHydrated, router, setSessionUnlocked, members]);
 
   const handleCopyDeviceCode = async () => {
     if (!deviceCode) return;
