@@ -409,6 +409,69 @@ export const processRecurringBilling = (
   };
 };
 
+/**
+ * Rewinds an ISO due date by a number of months without month-overflow.
+ * `new Date(2026, 2, 31).setMonth(1)` would roll into 3 March; this clamps to
+ * 28 Feb instead, matching the clamping used by `calculateNextDueDate`.
+ */
+export const rewindDueDate = (isoDate: string, months: number): string | undefined => {
+  const parsed = parseFlexibleDate(isoDate);
+  if (isNaN(parsed.getTime())) return undefined;
+
+  const steps = Math.max(1, months || 1);
+  const targetMonthStart = new Date(parsed.getFullYear(), parsed.getMonth() - steps, 1);
+  const daysInTargetMonth = new Date(
+    targetMonthStart.getFullYear(),
+    targetMonthStart.getMonth() + 1,
+    0
+  ).getDate();
+  const clamped = new Date(
+    targetMonthStart.getFullYear(),
+    targetMonthStart.getMonth(),
+    Math.min(parsed.getDate(), daysInTargetMonth)
+  );
+  return toLocalISODate(clamped);
+};
+
+export interface PaidCycleAdvance {
+  nextDueDate: string;
+  billedPeriod: string;
+}
+
+/**
+ * Anchor update for a payment that settles exactly one billing cycle.
+ *
+ * Advances by ONE cycle rather than looping forward to the first future date: a
+ * payment settles the cycle that was outstanding, and any older arrears keep
+ * `nextDueDate` in the past so `processRecurringBilling` still bills them on the
+ * next launch. Jumping ahead silently gifted every elapsed cycle it stepped over.
+ *
+ * `billedPeriod` is the period the payment actually covers (the period the previous
+ * anchor fell in). It must be stored as `lastBilledPeriod`: stamping the current
+ * calendar month there suppresses the accrual of a cycle that has already started.
+ */
+export const advancePaidCycle = (options: {
+  nextDueDate?: string;
+  todayIso: string;
+  durationMonths: number;
+  dueDatePolicy?: string;
+  preferredDay?: number;
+  currentPeriod: string;
+}): PaidCycleAdvance => {
+  const { nextDueDate, todayIso, durationMonths, dueDatePolicy, preferredDay, currentPeriod } =
+    options;
+
+  const base = nextDueDate && nextDueDate.trim() ? nextDueDate : todayIso;
+  const advanced = calculateNextDueDate(base, durationMonths, dueDatePolicy, preferredDay);
+
+  const parsedBase = parseFlexibleDate(base);
+  const billedPeriod = isNaN(parsedBase.getTime())
+    ? currentPeriod
+    : formatMonthYearPeriod(parsedBase);
+
+  return { nextDueDate: advanced, billedPeriod };
+};
+
 export interface CustomPaymentDuesResult {
   remainingDue: number;
   newAdvance: number;

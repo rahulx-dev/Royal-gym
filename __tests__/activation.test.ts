@@ -15,6 +15,7 @@ import {
   sha256Bytes,
   computeActivationCode,
   verifyActivationCode,
+  isDeviceActivated,
 } from '../src/utils/activation';
 
 const MASTER_ACTIVATION_KEY = 'ROYAL-VIP-MASTER-2026';
@@ -60,5 +61,10 @@ describe('Offline Device Activation System', () => {
     expect(verifyActivationCode(MASTER_ACTIVATION_KEY, deviceCode1)).toBe(true);
     expect(verifyActivationCode(MASTER_ACTIVATION_KEY, deviceCode2)).toBe(true);
     expect(verifyActivationCode(MASTER_ACTIVATION_KEY.toLowerCase(), deviceCode3)).toBe(true);
+  });
+
+  it('isDeviceActivated returns false when no valid key is stored in SecureStore or AsyncStorage', async () => {
+    const activated = await isDeviceActivated();
+    expect(activated).toBe(false);
   });
 });

@@ -277,46 +277,6 @@ export async function isDeviceActivated(): Promise<boolean> {
       return true;
     }
 
-    // 3. Auto-activate existing installations upgrading to this version
-    // If device already has gym database or members from an earlier release,
-    // seamlessly activate so existing gym owners are never locked out!
-    const [storedDb, storedMem, storedDone] = await Promise.all([
-      AsyncStorage.getItem('@royal_gym_database_v3').catch(() => null),
-      AsyncStorage.getItem('@royal_gym_members_v2').catch(() => null),
-      AsyncStorage.getItem('@royal_gym_setup_onboarding_done').catch(() => null),
-    ]);
-
-    let hasExistingGymData = false;
-    if (storedDb) {
-      try {
-        const parsed = JSON.parse(storedDb);
-        if (Array.isArray(parsed?.members) && parsed.members.length > 0) {
-          hasExistingGymData = true;
-        }
-      } catch {
-        // Ignore parse error
-      }
-    }
-    if (!hasExistingGymData && storedMem) {
-      try {
-        const parsed = JSON.parse(storedMem);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          hasExistingGymData = true;
-        }
-      } catch {
-        // Ignore parse error
-      }
-    }
-    if (!hasExistingGymData && storedDone === 'true') {
-      hasExistingGymData = true;
-    }
-
-    if (hasExistingGymData) {
-      const autoKey = computeActivationCode(currentDeviceCode);
-      await markDeviceActivated(autoKey);
-      return true;
-    }
-
     return false;
   } catch {
     return false;

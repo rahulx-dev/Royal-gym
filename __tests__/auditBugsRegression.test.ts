@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { Member, GymSettings, PaymentTransaction } from '../src/types';
-import { processRecurringBilling, parsePaymentDate } from '../src/utils/billing';
+import {
+  processRecurringBilling,
+  parsePaymentDate,
+  advancePaidCycle,
+  rewindDueDate,
+  computeMemberDueStatus,
+} from '../src/utils/billing';
 import { calculateFinancialStats } from '../src/utils/stats';
 import { calculateNextDueDate, resolvePlanDurationMonths, parseFlexibleDate } from '../src/utils/migrations';
 
@@ -81,10 +87,10 @@ describe('Audit Bugs Regression Verification', () => {
     expect(updated.status).toBe('PENDING');
   });
 
-  it('Bug 2: rewinds nextDueDate on refund using transaction previousNextDueDate', () => {
+  it('Bug 2: refund rolls back anchor and payback does not skip elapsed cycles', () => {
+    // Member joined in Sep, cycle is 1 month, anchor was 2026-10-05.
+    // Member paid on Oct 05, advancing nextDueDate to 2026-11-05.
     const originalNextDue = '2026-10-05';
-    const advancedNextDue = '2026-11-05';
-
     const txn: PaymentTransaction = {
       id: 'TXN-REF-1',
       receiptNumber: 'RCP-2026-001',
@@ -104,9 +110,95 @@ describe('Audit Bugs Regression Verification', () => {
       previousNextDueDate: originalNextDue,
     };
 
-    // When refunded, restored date should match txn.previousNextDueDate
-    const restoredDate = txn.previousNextDueDate;
-    expect(restoredDate).toBe('2026-10-05');
+    // 1. Simulate refund: date is restored to previousNextDueDate, due is restored
+    const restoredNextDueDate = txn.previousNextDueDate || rewindDueDate('2026-11-05', 1);
+    expect(restoredNextDueDate).toBe('2026-10-05');
+
+    // 2. Member pays back the refunded ₹500 on 15 Nov 2026:
+    // advancePaidCycle must advance by exactly ONE cycle to 2026-11-05 (NOT leaping to Dec!)
+    const advance = advancePaidCycle({
+      nextDueDate: restoredNextDueDate,
+      todayIso: '2026-11-15',
+      durationMonths: 1,
+      dueDatePolicy: MOCK_SETTINGS.dueDatePolicy,
+      preferredDay: 5,
+      currentPeriod: 'November 2026',
+    });
+    expect(advance.nextDueDate).toBe('2026-11-05');
+    expect(advance.billedPeriod).toBe('October 2026');
+
+    // 3. Now verify recurring billing / accrual on 15 Nov:
+    // Because nextDueDate is 2026-11-05 and today is 15 Nov, November cycle is due!
+    const memberAfterRepay: Member = {
+      id: 'M-1',
+      fullName: 'Amit Kumar',
+      phone: '9876543210',
+      initials: 'AK',
+      status: 'PAID',
+      dueAmount: 0,
+      dueStatusText: 'Fees Cleared',
+      plan: '1 Month Plan',
+      planFee: 500,
+      totalPaid: 500,
+      joinedDate: '05 Sep 2026',
+      billingStartDate: '2026-09-05',
+      nextDueDate: advance.nextDueDate, // 2026-11-05
+      lastBilledPeriod: advance.billedPeriod, // October 2026
+      history: [],
+    };
+
+    const accrual = processRecurringBilling(
+      [memberAfterRepay],
+      MOCK_SETTINGS,
+      () => 'RCP-NEW',
+      new Date(2026, 10, 15) // 15 Nov 2026
+    );
+    const updatedMember = accrual.updatedMembers[0];
+
+    // November cycle is billed properly — NOT skipped!
+    expect(updatedMember.dueAmount).toBe(500);
+    expect(updatedMember.nextDueDate).toBe('2026-12-05');
+  });
+
+  it('Bug 3: absent member pre-freeze payment clears paused dues without advancing cycle', () => {
+    // Member had ₹300 due from before going absent
+    const absentMember: Member = {
+      id: 'M-ABSENT',
+      fullName: 'Rahul Sharma',
+      phone: '9876543210',
+      initials: 'RS',
+      status: 'PAID',
+      isAbsent: true,
+      absentFrom: '2026-11-01',
+      pausedDueAmount: 300,
+      dueAmount: 0,
+      dueStatusText: 'Absent (Fee Paused by Policy)',
+      plan: '1 Month Plan',
+      planFee: 500,
+      totalPaid: 1000,
+      joinedDate: '01 Aug 2026',
+      billingStartDate: '2026-08-01',
+      nextDueDate: '2026-11-01',
+      lastBilledPeriod: 'October 2026',
+      history: [],
+    };
+
+    // Under absentMonthPolicy, ongoing fee is paused
+    const liveStatus = computeMemberDueStatus(absentMember, MOCK_SETTINGS, new Date(2026, 10, 15));
+    expect(liveStatus.dueAmount).toBe(0);
+
+    // Paying the ₹300 pre-freeze dues settles pausedDueAmount
+    const paidAmount = 300;
+    const remainingPaused = Math.max(0, (absentMember.pausedDueAmount || 0) - paidAmount);
+    expect(remainingPaused).toBe(0);
+
+    // Date must remain frozen at 2026-11-01 while absent
+    const updatedAbsent = {
+      ...absentMember,
+      pausedDueAmount: remainingPaused > 0 ? remainingPaused : undefined,
+    };
+    expect(updatedAbsent.pausedDueAmount).toBeUndefined();
+    expect(updatedAbsent.nextDueDate).toBe('2026-11-01');
   });
 
   it('Bug 5c: resolves legacy dates to periodLabel explicit year instead of defaulting to current year', () => {

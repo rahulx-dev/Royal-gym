@@ -36,6 +36,8 @@ import {
   parsePaymentDate,
   processRecurringBilling,
   calculateCustomPaymentDues,
+  advancePaidCycle,
+  rewindDueDate,
   BillingAccrualResult,
 } from '../utils/billing';
 import {
@@ -478,10 +480,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const netPlanCharge = Math.max(0, planFee - discount);
     const storedDue = Math.max(0, Number(targetMember.dueAmount || 0));
 
-    const grossRequired = storedDue > 0 ? storedDue : netPlanCharge;
+    const isFrozen = Boolean(settings.absentMonthPolicy && targetMember.isAbsent);
+    const preFreezeDue = isFrozen
+      ? (typeof targetMember.pausedDueAmount === 'number' ? targetMember.pausedDueAmount : storedDue)
+      : storedDue;
+
+    const grossRequired = isFrozen ? preFreezeDue : (storedDue > 0 ? storedDue : netPlanCharge);
     const paymentAmount = Math.max(0, grossRequired - existingAdvance);
     const remainingAdvance = Math.max(0, existingAdvance - grossRequired);
     const receiptNum = paymentAmount > 0 ? reserveReceiptNumber() : undefined;
+    // Advance-credit settlements collect nothing, so they must not burn a receipt
+    // number — but each still needs its own reference, not one shared placeholder.
+    const settlementRef =
+      receiptNum || `ADV-${targetMember.id}-${Date.now().toString(36).toUpperCase()}`;
 
     const durationMonths = resolvePlanDurationMonths(
       targetMember.plan,
@@ -494,22 +505,27 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const preferredDay =
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
 
-    // Only advance nextDueDate if it was NOT already advanced when accruing `storedDue`
+    // Only advance nextDueDate if it was NOT already advanced when accruing `storedDue`,
+    // and only by the single cycle this payment settles: jumping to the first future
+    // date gifted every elapsed cycle it stepped over (e.g. after a refund rewound the
+    // anchor into the past). Stale arrears stay billable by processRecurringBilling.
+    // Also do NOT advance cycle for absent members whose billing is frozen.
     let nextDueStr = targetMember.nextDueDate;
+    let billedPeriod = currentPeriod;
     const wasAlreadyAdvancedForAccruedDue =
       storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
 
-    if (!wasAlreadyAdvancedForAccruedDue) {
-      let cursor = targetMember.nextDueDate || todayIso;
-      do {
-        cursor = calculateNextDueDate(
-          cursor,
-          durationMonths,
-          settings.dueDatePolicy,
-          preferredDay
-        );
-      } while (cursor <= todayIso);
-      nextDueStr = cursor;
+    if (!wasAlreadyAdvancedForAccruedDue && !isFrozen) {
+      const advancedCycle = advancePaidCycle({
+        nextDueDate: targetMember.nextDueDate,
+        todayIso,
+        durationMonths,
+        dueDatePolicy: settings.dueDatePolicy,
+        preferredDay,
+        currentPeriod,
+      });
+      nextDueStr = advancedCycle.nextDueDate;
+      billedPeriod = advancedCycle.billedPeriod;
     }
 
     const historyItem: MemberHistoryItem = {
@@ -517,9 +533,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       monthYear: currentPeriod,
       date: fullDateStr,
       status: 'Cleared',
-      details: `${targetMember.plan} fee cleared`,
+      details: isFrozen
+        ? (preFreezeDue > 0 ? 'Pre-freeze dues cleared' : 'Membership fees paused (Absent)')
+        : `${targetMember.plan} fee cleared`,
       amount: paymentAmount,
-      receiptNumber: receiptNum,
+      receiptNumber: settlementRef,
       mode,
       totalFee: grossRequired,
       remainingBalance: 0,
@@ -528,7 +546,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const newPayment: PaymentTransaction = {
       id: generateUniqueId('TXN'),
-      receiptNumber: receiptNum || 'ADV-SETTLED',
+      receiptNumber: settlementRef,
       memberId: targetMember.id,
       memberName: targetMember.fullName,
       memberPhone: targetMember.phone,
@@ -566,13 +584,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...m,
           status: 'PAID',
           dueAmount: 0,
-          dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
+          dueStatusText: isFrozen
+            ? 'Absent (Fee Paused by Policy)'
+            : remainingAdvance > 0
+            ? `Advance: ₹${remainingAdvance}`
+            : 'Fees Cleared',
           totalPaid: newTotalPaid,
           admissionStatus: isAdmissionPaid,
           nextDueDate: nextDueStr,
-          lastBilledPeriod: currentPeriod,
+          lastBilledPeriod: billedPeriod,
           advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
-          pausedDueAmount: m.pausedDueAmount,
+          pausedDueAmount: isFrozen ? undefined : m.pausedDueAmount,
           isAbsent: m.isAbsent,
           absentFrom: m.absentFrom,
           absentUntil: m.absentUntil,
@@ -594,7 +616,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : undefined;
 
     return {
-      receiptNumber: receiptNum || 'ADV-SETTLED',
+      receiptNumber: settlementRef,
       date: fullDateStr,
       time: timeStr,
       memberName: targetMember.fullName,
@@ -663,8 +685,36 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let finalAdvance = 0;
     let finalStatus: PaymentStatus = 'PAID';
     let finalDueStatusText = 'Fees Cleared';
+    let finalBilledPeriod = currentPeriod;
 
-    if (computed.dueAmount > 0) {
+    const isFrozen = Boolean(settings.absentMonthPolicy && targetMember.isAbsent);
+    const preFreezeDue = isFrozen
+      ? (typeof targetMember.pausedDueAmount === 'number' ? targetMember.pausedDueAmount : storedDue)
+      : 0;
+
+    if (isFrozen) {
+      if (preFreezeDue > 0) {
+        if (amount >= preFreezeDue) {
+          finalRemainingDue = 0;
+          finalStatus = 'PAID';
+          finalAdvance = amount - preFreezeDue;
+          finalDueStatusText = finalAdvance > 0 ? `Advance: ₹${finalAdvance}` : 'Absent (Fee Paused by Policy)';
+          nextDueStr = targetMember.nextDueDate;
+        } else {
+          finalRemainingDue = preFreezeDue - amount;
+          finalAdvance = 0;
+          finalStatus = 'PARTIAL';
+          finalDueStatusText = `₹${finalRemainingDue} remaining`;
+          nextDueStr = targetMember.nextDueDate;
+        }
+      } else {
+        finalRemainingDue = 0;
+        finalStatus = 'PAID';
+        finalAdvance = amount + unconsumedAdvance;
+        finalDueStatusText = finalAdvance > 0 ? `Advance: ₹${finalAdvance}` : 'Absent (Fee Paused by Policy)';
+        nextDueStr = targetMember.nextDueDate;
+      }
+    } else if (computed.dueAmount > 0) {
       if (amount >= computed.dueAmount) {
         finalRemainingDue = 0;
         finalStatus = 'PAID';
@@ -672,14 +722,18 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
         let cursor = targetMember.nextDueDate || todayIso;
         if (!wasAlreadyAdvancedForAccruedDue) {
-          do {
-            cursor = calculateNextDueDate(
-              cursor,
-              durationMonths,
-              settings.dueDatePolicy,
-              preferredDay
-            );
-          } while (cursor <= todayIso);
+          // Settle exactly ONE cycle instead of leaping to the first future date, so
+          // periods that elapsed while the anchor sat in the past stay billable.
+          const advancedCycle = advancePaidCycle({
+            nextDueDate: targetMember.nextDueDate,
+            todayIso,
+            durationMonths,
+            dueDatePolicy: settings.dueDatePolicy,
+            preferredDay,
+            currentPeriod,
+          });
+          cursor = advancedCycle.nextDueDate;
+          finalBilledPeriod = advancedCycle.billedPeriod;
         }
 
         const excess = amount - computed.dueAmount;
@@ -793,16 +847,24 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'Paid'
             : 'Pending';
 
+        const remainingPausedDue =
+          m.isAbsent && typeof m.pausedDueAmount === 'number'
+            ? (finalRemainingDue > 0 ? finalRemainingDue : undefined)
+            : m.pausedDueAmount;
+
         return {
           ...m,
-          status: finalStatus,
+          status: m.isAbsent ? (finalRemainingDue > 0 ? 'PARTIAL' : 'PAID') : finalStatus,
           dueAmount: finalRemainingDue,
-          dueStatusText: finalDueStatusText,
+          dueStatusText: m.isAbsent
+            ? (finalRemainingDue > 0 ? `₹${finalRemainingDue} remaining` : (finalAdvance > 0 ? `Advance: ₹${finalAdvance}` : 'Absent (Fee Paused by Policy)'))
+            : finalDueStatusText,
           advanceCredit: finalAdvance > 0 ? finalAdvance : undefined,
+          pausedDueAmount: remainingPausedDue,
           totalPaid: newTotalPaid,
           admissionStatus: isAdmissionPaid,
           nextDueDate: nextDueStr,
-          lastBilledPeriod: currentPeriod,
+          lastBilledPeriod: finalBilledPeriod,
           updatedAt: now.toISOString(),
           history: [historyItem, ...(m.history || [])],
         };
@@ -819,7 +881,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : undefined;
 
     return {
-      receiptNumber: receiptNum || 'ADV-SETTLED',
+      receiptNumber: receiptNum,
       date: fullDateStr,
       time: timeStr,
       memberName: targetMember.fullName,
@@ -888,11 +950,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           settings,
           m.planDurationMonths
         );
-        const parsedCurrentEnd = parseFlexibleDate(m.nextDueDate);
-        if (!isNaN(parsedCurrentEnd.getTime())) {
-          const rewound = new Date(parsedCurrentEnd);
-          rewound.setMonth(rewound.getMonth() - durationMonths);
-          restoredNextDueDate = toLocalISODate(rewound);
+        // Clamped rewind: setMonth() on e.g. 31 Mar would overflow into 3 Mar.
+        restoredNextDueDate = rewindDueDate(m.nextDueDate, durationMonths);
+      }
+
+      let restoredLastBilledPeriod = m.lastBilledPeriod;
+      if (restoredNextDueDate) {
+        const parsedRestored = parseFlexibleDate(restoredNextDueDate);
+        if (!isNaN(parsedRestored.getTime())) {
+          const prevPeriodDate = new Date(
+            parsedRestored.getFullYear(),
+            parsedRestored.getMonth() - 1,
+            1
+          );
+          restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
         }
       }
 
@@ -941,7 +1012,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         totalPaid: newTotalPaid,
         dueAmount: newDue,
         nextDueDate: restoredNextDueDate || m.nextDueDate,
+        lastBilledPeriod: restoredLastBilledPeriod,
         advanceCredit: newAdvance > 0 ? newAdvance : undefined,
+        pausedDueAmount: m.isAbsent ? newDue : m.pausedDueAmount,
         status: newStatus,
         dueStatusText: newDueStatusText,
         updatedAt: refundTimeStr,
