@@ -215,8 +215,16 @@ export const parsePaymentDate = (
   }
 
   if (p.dateStr && p.dateStr !== 'Recent' && /\d/.test(p.dateStr)) {
-    const parsed = parseFlexibleDate(p.dateStr);
+    let fallbackYear: number | undefined;
+    if (p.periodLabel) {
+      const ym = p.periodLabel.match(/\b(20\d{2})\b/);
+      if (ym) fallbackYear = parseInt(ym[1], 10);
+    }
+    const parsed = parseFlexibleDate(p.dateStr, undefined, fallbackYear);
     if (!isNaN(parsed.getTime())) {
+      if (fallbackYear && !/\b20\d{2}\b/.test(p.dateStr)) {
+        parsed.setFullYear(fallbackYear);
+      }
       return { date: parsed, confidence: 'legacy' };
     }
   }

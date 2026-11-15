@@ -119,7 +119,7 @@ export const syncDueNotifications = async (
       (!absentMonthPolicy || !m.isAbsent) &&
       m.status !== 'PAID' &&
       m.dueAmount > 0 &&
-      Boolean(m.nextDueDate && m.nextDueDate <= todayIso)
+      (m.status === 'PARTIAL' || Boolean(m.nextDueDate && m.nextDueDate <= todayIso))
   );
 
   if (dueOrOverdue.length === 0) return;

@@ -94,7 +94,9 @@ export const calculateFinancialStats = (
       : 0;
 
   const outstandingRatePct =
-    monthlyTarget > 0 ? Number(((totalPending / monthlyTarget) * 100).toFixed(1)) : 0;
+    monthlyTarget > 0
+      ? Math.min(100, Math.max(0, Number(((totalPending / monthlyTarget) * 100).toFixed(1))))
+      : 0;
 
   return {
     totalCollected,

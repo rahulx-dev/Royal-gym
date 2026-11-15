@@ -75,6 +75,7 @@ export interface PaymentTransaction {
   remainingBalance?: number;
   createdAt?: string;
   dateConfidence?: 'exact' | 'legacy' | 'unknown';
+  previousNextDueDate?: string;
   refundedAt?: string;
   refundReason?: string;
 }

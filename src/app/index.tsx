@@ -42,7 +42,7 @@ export default function RootIndex() {
     (async () => {
       try {
         const activated = await isDeviceActivated();
-        if (activated || (members && members.length > 0)) {
+        if (activated) {
           if (isMounted) {
             setSessionUnlocked(true);
             router.replace('/(tabs)');

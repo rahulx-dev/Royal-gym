@@ -39,7 +39,7 @@ const createClampedDate = (year: number, monthIndex: number, day: number): Date 
  * full dates ("15 Aug 2024"), or short display dates ("30 Oct")
  * across Hermes (iOS/Android) and V8 without month-overflow bugs.
  */
-export const parseFlexibleDate = (dateStr?: string, fallback?: Date): Date => {
+export const parseFlexibleDate = (dateStr?: string, fallback?: Date, fallbackYear?: number): Date => {
   const invalidFallback = fallback || new Date(NaN);
   if (!dateStr || typeof dateStr !== 'string') return invalidFallback;
   const trimmed = dateStr.trim();
@@ -68,7 +68,7 @@ export const parseFlexibleDate = (dateStr?: string, fallback?: Date): Date => {
   if (dmyMatch) {
     const day = parseInt(dmyMatch[1], 10);
     const monthKey = dmyMatch[2].slice(0, 3).toLowerCase();
-    const year = dmyMatch[3] ? parseInt(dmyMatch[3], 10) : new Date().getFullYear();
+    const year = dmyMatch[3] ? parseInt(dmyMatch[3], 10) : (fallbackYear || new Date().getFullYear());
     if (MONTH_INDEX_MAP[monthKey] !== undefined) {
       return createClampedDate(year, MONTH_INDEX_MAP[monthKey], day);
     }

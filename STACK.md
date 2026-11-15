@@ -17,17 +17,17 @@
 | Package | Version | Purpose |
 |---------|---------|---------|
 | `expo-router` | ~58.0.30 | File-based URL navigation |
-| `@react-native-async-storage/async-storage` | 2.1.2 | Local persistent key-value & envelope storage |
-| `expo-secure-store` | ~15.0.8 | Hardware-backed encrypted keychain storage |
-| `expo-document-picker` | ~14.0.7 | Native file selection dialog for JSON backups |
+| `@react-native-async-storage/async-storage` | 2.2.0 | Local persistent key-value & envelope storage |
+| `expo-secure-store` | ~58.0.2 | Hardware-backed encrypted keychain storage |
+| `expo-document-picker` | ~58.0.4 | Native file selection dialog for JSON backups |
 | `expo-sharing` | ~58.0.22 | Native system share sheet for exports |
-| `expo-haptics` | ~15.0.7 | Native tactile haptic feedback |
-| `expo-linear-gradient` | ~15.0.7 | iOS glassmorphic and gold gradient accents |
-| `expo-image-manipulator` | ~14.0.7 | Client-side 400x400 JPEG avatar compression |
-| `expo-image-picker` | ~17.0.8 | Camera & gallery photo capture |
-| `expo-print` | ~15.0.7 | Native thermal slip & monthly statement PDF rendering |
+| `expo-haptics` | ~58.0.7 | Native tactile haptic feedback |
+| `expo-linear-gradient` | ~58.0.3 | iOS glassmorphic and gold gradient accents |
+| `expo-image-manipulator` | ~58.0.16 | Client-side 400x400 JPEG avatar compression |
+| `expo-image-picker` | ~58.0.10 | Camera & gallery photo capture |
+| `expo-print` | ~58.0.8 | Native thermal slip & monthly statement PDF rendering |
 | `expo-notifications` | ~58.1.8 | Local scheduled notification reminders |
-| `react-native-reanimated` | ~4.7.1 | 60/120 FPS UI thread animations |
+| `react-native-reanimated` | 4.7.1 | 60/120 FPS UI thread animations |
 | `react-native-gesture-handler` | ~2.24.0 | Fluid iOS physical gestures |
 | `react-native-safe-area-context` | ~5.11.1 | Safe area insets management for all notches/islands |
 | `lucide-react-native` | ^1.16.0 | Apple SF Symbols-inspired vector icons |
