@@ -516,8 +516,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
 
     if (!wasAlreadyAdvancedForAccruedDue && !isFrozen) {
+      let baseAnchor = targetMember.nextDueDate || todayIso;
+      if (storedDue > 0 && netPlanCharge > 0) {
+        const cyclesAlreadyInDue = Math.floor(storedDue / netPlanCharge);
+        if (cyclesAlreadyInDue > 1) {
+          let synced = baseAnchor;
+          for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
+            synced = calculateNextDueDate(
+              synced,
+              durationMonths,
+              settings.dueDatePolicy,
+              preferredDay
+            );
+          }
+          baseAnchor = synced;
+        }
+      }
+
       const advancedCycle = advancePaidCycle({
-        nextDueDate: targetMember.nextDueDate,
+        nextDueDate: baseAnchor,
         todayIso,
         durationMonths,
         dueDatePolicy: settings.dueDatePolicy,
@@ -722,10 +739,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
         let cursor = targetMember.nextDueDate || todayIso;
         if (!wasAlreadyAdvancedForAccruedDue) {
-          // Settle exactly ONE cycle instead of leaping to the first future date, so
-          // periods that elapsed while the anchor sat in the past stay billable.
+          let baseAnchor = targetMember.nextDueDate || todayIso;
+          if (storedDue > 0 && netPlanCharge > 0) {
+            const cyclesAlreadyInDue = Math.floor(storedDue / netPlanCharge);
+            if (cyclesAlreadyInDue > 1) {
+              let synced = baseAnchor;
+              for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
+                synced = calculateNextDueDate(
+                  synced,
+                  durationMonths,
+                  settings.dueDatePolicy,
+                  preferredDay
+                );
+              }
+              baseAnchor = synced;
+            }
+          }
+
           const advancedCycle = advancePaidCycle({
-            nextDueDate: targetMember.nextDueDate,
+            nextDueDate: baseAnchor,
             todayIso,
             durationMonths,
             dueDatePolicy: settings.dueDatePolicy,
@@ -772,7 +804,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const cyclesAlreadyInDue = Math.floor(storedDue / netPlanCharge);
             if (cyclesAlreadyInDue > 1) {
               let synced = baseAnchor;
-              for (let i = 0; i < cyclesAlreadyInDue; i++) {
+              for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
                 synced = calculateNextDueDate(
                   synced,
                   durationMonths,
@@ -1015,14 +1047,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // When rewinding advance cycles, rewind ONLY by the cycles covered in this transaction
       // so other unrelated prepaid advance cycles are not dropped!
       let restoredNextDueDate = m.nextDueDate;
-      if (wasAdvancePayment && m.nextDueDate) {
-        const monthsToRewind = Math.max(1, cyclesInTxn * durationMonths);
+      if (wasAdvancePayment && m.nextDueDate && cyclesInTxn > 0) {
+        const monthsToRewind = cyclesInTxn * durationMonths;
         restoredNextDueDate =
           rewindDueDate(m.nextDueDate, monthsToRewind) || targetTxn.previousNextDueDate || m.nextDueDate;
       }
 
       let restoredLastBilledPeriod = m.lastBilledPeriod;
-      if (wasAdvancePayment && restoredNextDueDate) {
+      if (wasAdvancePayment && cyclesInTxn > 0 && restoredNextDueDate) {
         const parsedRestored = parseFlexibleDate(restoredNextDueDate);
         if (!isNaN(parsedRestored.getTime())) {
           const prevPeriodDate = new Date(

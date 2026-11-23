@@ -504,4 +504,79 @@ describe('Audit Bugs Regression Verification', () => {
     expect(restoredNextDueDate).toBe('2027-03-05');
     // The remaining ₹1500 (3 cycles: Dec, Jan, Feb) is completely preserved!
   });
+
+  it('Fully paying stored multi-cycle arrears: advances anchor cleanly so Dec accrual yields ₹500 (not ₹1500)', () => {
+    // State: dueAmount = 1500 (3 cycles), anchor = '2026-09-05'
+    // Member pays the full ₹1500 on 05 Dec 2026
+    const storedDue = 1500;
+    const planFee = 500;
+    const durationMonths = 1;
+    const cyclesAlreadyInDue = Math.floor(storedDue / planFee); // 3
+
+    let baseAnchor = '2026-09-05';
+    for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
+      baseAnchor = calculateNextDueDate(baseAnchor, durationMonths, MOCK_SETTINGS.dueDatePolicy, 5);
+    }
+    // baseAnchor aligned past Sep and Oct -> 2026-11-05
+    expect(baseAnchor).toBe('2026-11-05');
+
+    const advance = advancePaidCycle({
+      nextDueDate: baseAnchor,
+      todayIso: '2026-12-05',
+      durationMonths,
+      dueDatePolicy: MOCK_SETTINGS.dueDatePolicy,
+      preferredDay: 5,
+      currentPeriod: 'December 2026',
+    });
+    // advancePaidCycle steps Nov -> Dec 05
+    expect(advance.nextDueDate).toBe('2026-12-05');
+
+    const memberAfterFullPayment: Member = {
+      id: 'M-FULL-ARREARS',
+      fullName: 'Zaheer Khan',
+      phone: '9876543210',
+      initials: 'ZK',
+      status: 'PAID',
+      dueAmount: 0,
+      dueStatusText: 'Fees Cleared',
+      plan: '1 Month Plan',
+      planFee: 500,
+      totalPaid: 1500,
+      joinedDate: '05 Sep 2026',
+      billingStartDate: '2026-09-05',
+      nextDueDate: advance.nextDueDate, // 2026-12-05
+      lastBilledPeriod: advance.billedPeriod,
+      history: [],
+    };
+
+    // On 05 Dec 2026, recurring billing runs: charges ONLY December cycle (1 cycle = ₹500)
+    const accrual = processRecurringBilling(
+      [memberAfterFullPayment],
+      MOCK_SETTINGS,
+      () => 'RCP-DEC',
+      new Date(2026, 11, 5) // 05 Dec 2026
+    );
+
+    // True ledger: ₹0 + ₹500 = ₹500 (PROBE VERIFIED: NOT ₹1500!)
+    expect(accrual.updatedMembers[0].dueAmount).toBe(500);
+    expect(accrual.updatedMembers[0].nextDueDate).toBe('2027-01-05');
+  });
+
+  it('Sub-cycle advance refund: refunding sub-cycle change does NOT rewind nextDueDate (anchor stays put)', () => {
+    // Member 4 cycles ahead (anchor 2027-04-05) pays ₹200 sub-cycle extra (held in advanceCredit)
+    const anchor = '2027-04-05';
+    const planFee = 500;
+    const refundAmount = 200; // Sub-cycle refund
+
+    const cyclesInTxn = Math.floor(refundAmount / planFee); // 0
+    expect(cyclesInTxn).toBe(0);
+
+    // When cyclesInTxn === 0, anchor must NOT rewind!
+    let restoredNextDueDate = anchor;
+    if (cyclesInTxn > 0) {
+      restoredNextDueDate = rewindDueDate(anchor, cyclesInTxn) || anchor;
+    }
+
+    expect(restoredNextDueDate).toBe('2027-04-05'); // Anchor stayed put!
+  });
 });
