@@ -546,3 +546,177 @@ export const calculateCustomPaymentDues = (
     dueStatusText,
   };
 };
+
+/**
+ * Applies a payment refund to a member's financial state.
+ * Handles both regular cash/UPI payments and synthetic Advance Credit auto-renewals.
+ */
+export const applyRefundToMember = (
+  m: Member,
+  targetTxn: PaymentTransaction,
+  reason = 'Payment refunded by admin',
+  settings: GymSettings,
+  referenceDate?: Date
+): Member => {
+  const now = referenceDate || new Date();
+  const refundTimeStr = now.toISOString();
+  const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
+  const refundAmount = targetTxn.amount;
+
+  const isAdvanceCreditAutoRenewal = targetTxn.subMode === 'Advance Credit';
+  const existingAdvance = Number(m.advanceCredit || 0);
+
+  // If this transaction was a synthetic Advance Credit auto-renewal, no cash was received
+  // in this transaction (and totalPaid was not incremented when it was booked), so do not subtract from totalPaid.
+  const newTotalPaid = isAdvanceCreditAutoRenewal
+    ? Math.max(0, Number(m.totalPaid || 0))
+    : Math.max(0, Number(m.totalPaid || 0) - refundAmount);
+
+  const planFee = Number(m.planFee || settings.monthlyFee || 500);
+  const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
+  const netCharge = Math.max(0, planFee - discount);
+  const durationMonths = resolvePlanDurationMonths(
+    targetTxn.planName || m.plan,
+    settings,
+    m.planDurationMonths
+  );
+  const cyclesInTxn = netCharge > 0 ? Math.floor(refundAmount / netCharge) : 1;
+
+  let newAdvance = 0;
+  let newDue = m.dueAmount;
+  let restoredNextDueDate = m.nextDueDate;
+  let restoredLastBilledPeriod = m.lastBilledPeriod;
+
+  if (isAdvanceCreditAutoRenewal) {
+    // Cancelling an auto-renewal via advance credit:
+    // Restore the consumed prepaid credit back to advanceCredit!
+    // Do NOT invent debt in dueAmount.
+    newAdvance = existingAdvance + refundAmount;
+    newDue = m.dueAmount;
+
+    // Rewind nextDueDate back to the anchor before this auto-renewal
+    restoredNextDueDate =
+      targetTxn.previousNextDueDate ||
+      (m.nextDueDate ? rewindDueDate(m.nextDueDate, durationMonths) : m.nextDueDate) ||
+      m.nextDueDate;
+
+    if (targetTxn.previousLastBilledPeriod) {
+      restoredLastBilledPeriod = targetTxn.previousLastBilledPeriod;
+    } else if (restoredNextDueDate) {
+      const parsedRestored = parseFlexibleDate(restoredNextDueDate);
+      if (!isNaN(parsedRestored.getTime())) {
+        const prevPeriodDate = new Date(
+          parsedRestored.getFullYear(),
+          parsedRestored.getMonth() - 1,
+          1
+        );
+        restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
+      }
+    }
+  } else {
+    // Normal cash / UPI transaction refund
+    // Check whether this transaction was an advance payment for a FUTURE cycle,
+    // or settling an already due / elapsed cycle:
+    const wasAdvancePayment = Boolean(
+      targetTxn.previousNextDueDate &&
+      targetTxn.previousNextDueDate > (targetTxn.createdAt?.slice(0, 10) || refundTimeStr.slice(0, 10))
+    );
+
+    if (wasAdvancePayment) {
+      if (existingAdvance >= refundAmount) {
+        newAdvance = existingAdvance - refundAmount;
+      } else {
+        newAdvance = 0;
+      }
+    } else {
+      if (existingAdvance >= refundAmount) {
+        newAdvance = existingAdvance - refundAmount;
+      } else {
+        const remainingRefund = refundAmount - existingAdvance;
+        newAdvance = 0;
+        newDue = m.dueAmount + remainingRefund;
+      }
+    }
+
+    if (wasAdvancePayment && m.nextDueDate && cyclesInTxn > 0) {
+      const monthsToRewind = cyclesInTxn * durationMonths;
+      restoredNextDueDate =
+        rewindDueDate(m.nextDueDate, monthsToRewind) || targetTxn.previousNextDueDate || m.nextDueDate;
+    }
+
+    if (wasAdvancePayment && cyclesInTxn > 0 && restoredNextDueDate) {
+      const parsedRestored = parseFlexibleDate(restoredNextDueDate);
+      if (!isNaN(parsedRestored.getTime())) {
+        const prevPeriodDate = new Date(
+          parsedRestored.getFullYear(),
+          parsedRestored.getMonth() - 1,
+          1
+        );
+        restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
+      }
+    }
+  }
+
+  // Revert admission status if this refund leaves admission unpaid (Defect 3 fix)
+  const restoredAdmissionStatus: 'Waived' | 'Pending' | 'Paid' =
+    m.admissionStatus === 'Waived'
+      ? 'Waived'
+      : (m.admissionFee || 0) === 0
+      ? 'Paid'
+      : newTotalPaid >= (m.admissionFee || 0) && (newDue === 0 || newDue <= netCharge)
+      ? 'Paid'
+      : 'Pending';
+
+  const newStatus: PaymentStatus =
+    newDue > 0
+      ? (newTotalPaid > 0 && newDue < netCharge ? 'PARTIAL' : 'PENDING')
+      : 'PAID';
+
+  const newDueStatusText =
+    newDue > 0
+      ? `Due ₹${newDue}`
+      : newAdvance > 0
+      ? `Advance: ₹${newAdvance}`
+      : 'Fees Cleared';
+
+  const refundHistoryItem: MemberHistoryItem = {
+    id: generateUniqueId('HIS-REF'),
+    monthYear: formatMonthYearPeriod(now),
+    date: fullDateStr,
+    status: newDue > 0 ? 'Pending' : 'Cleared',
+    details: isAdvanceCreditAutoRenewal
+      ? `Auto-Renewal Cancelled: ₹${refundAmount} (${targetTxn.receiptNumber}) - Advance Credit Restored`
+      : `Payment Refunded: ₹${refundAmount} (${targetTxn.receiptNumber}) - ${reason}`,
+    amount: 0,
+    totalFee: newDue,
+    remainingBalance: newDue,
+    planName: targetTxn.planName || m.plan,
+    receiptNumber: targetTxn.receiptNumber,
+  };
+
+  const updatedHistory = (m.history || []).map((h) => {
+    if (h.receiptNumber === targetTxn.receiptNumber) {
+      return {
+        ...h,
+        status: isAdvanceCreditAutoRenewal ? ('Cleared' as const) : ('Pending' as const),
+        details: isAdvanceCreditAutoRenewal ? `${h.details} (CANCELLED)` : `${h.details} (REFUNDED)`,
+      };
+    }
+    return h;
+  });
+
+  return {
+    ...m,
+    totalPaid: newTotalPaid,
+    dueAmount: newDue,
+    nextDueDate: restoredNextDueDate || m.nextDueDate,
+    lastBilledPeriod: restoredLastBilledPeriod,
+    advanceCredit: newAdvance > 0 ? newAdvance : undefined,
+    admissionStatus: restoredAdmissionStatus,
+    pausedDueAmount: m.isAbsent ? newDue : m.pausedDueAmount,
+    status: newStatus,
+    dueStatusText: newDueStatusText,
+    updatedAt: refundTimeStr,
+    history: [refundHistoryItem, ...updatedHistory],
+  };
+};

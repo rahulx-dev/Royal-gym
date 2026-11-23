@@ -96,7 +96,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   }, [payments, member]);
 
   const memberPaymentsTotal = useMemo(() => {
-    return memberPayments.reduce((sum: number, p: { amount: number }) => sum + p.amount, 0);
+    return memberPayments
+      .filter((p) => (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit')
+      .reduce((sum: number, p: { amount: number }) => sum + p.amount, 0);
   }, [memberPayments]);
 
   if (!member) return null;

@@ -6,6 +6,7 @@ import {
   advancePaidCycle,
   rewindDueDate,
   computeMemberDueStatus,
+  applyRefundToMember,
 } from '../src/utils/billing';
 import { calculateFinancialStats } from '../src/utils/stats';
 import { calculateNextDueDate, resolvePlanDurationMonths, parseFlexibleDate } from '../src/utils/migrations';
@@ -649,8 +650,6 @@ describe('Audit Bugs Regression Verification', () => {
   });
 
   it('Defect 2: Refunding an advance-credit renewal restores credit and invents zero debt', () => {
-    const planFee = 500;
-    const durationMonths = 1;
     const memberAfterRenewal: Member = {
       id: 'M-REF-ADV',
       fullName: 'Aman Verma',
@@ -665,7 +664,17 @@ describe('Audit Bugs Regression Verification', () => {
       nextDueDate: '2026-12-05',
       lastBilledPeriod: 'November 2026',
       admissionStatus: 'Paid',
-      history: [],
+      history: [
+        {
+          id: 'H-AUTO',
+          monthYear: 'November 2026',
+          date: '05 Nov 2026',
+          status: 'Cleared',
+          details: 'Auto-Renewal via Advance Credit (₹500)',
+          amount: 500,
+          receiptNumber: 'RG-2026-1003',
+        },
+      ],
     };
 
     const autoTxn: PaymentTransaction = {
@@ -683,44 +692,31 @@ describe('Audit Bugs Regression Verification', () => {
       previousLastBilledPeriod: 'October 2026',
     };
 
-    // Simulate refundPayment logic for Advance Credit transaction:
-    const isAdvanceCreditAutoRenewal = autoTxn.subMode === 'Advance Credit';
-    expect(isAdvanceCreditAutoRenewal).toBe(true);
+    // Directly call the production applyRefundToMember function!
+    const refunded = applyRefundToMember(
+      memberAfterRenewal,
+      autoTxn,
+      'Admin Cancel',
+      MOCK_SETTINGS,
+      new Date('2026-11-06T10:00:00.000Z')
+    );
 
-    const refundAmount = autoTxn.amount;
-    const existingAdvance = Number(memberAfterRenewal.advanceCredit || 0);
-
-    const newTotalPaid = isAdvanceCreditAutoRenewal
-      ? Math.max(0, Number(memberAfterRenewal.totalPaid || 0))
-      : Math.max(0, Number(memberAfterRenewal.totalPaid || 0) - refundAmount);
-
-    let newAdvance = 0;
-    let newDue = memberAfterRenewal.dueAmount;
-    let restoredNextDueDate = memberAfterRenewal.nextDueDate;
-    let restoredLastBilledPeriod = memberAfterRenewal.lastBilledPeriod;
-
-    if (isAdvanceCreditAutoRenewal) {
-      newAdvance = existingAdvance + refundAmount;
-      newDue = memberAfterRenewal.dueAmount;
-      restoredNextDueDate = autoTxn.previousNextDueDate || memberAfterRenewal.nextDueDate;
-      restoredLastBilledPeriod = autoTxn.previousLastBilledPeriod || memberAfterRenewal.lastBilledPeriod;
-    }
-
-    // Assert state after refund:
-    expect(newTotalPaid).toBe(2000); // Unchanged!
-    expect(newDue).toBe(0); // ZERO debt invented! (Was 500 before fix)
-    expect(newAdvance).toBe(500); // 500 advance credit restored!
-    expect(restoredNextDueDate).toBe('2026-11-05'); // Rewound to anchor before auto-renewal
-    expect(restoredLastBilledPeriod).toBe('October 2026');
+    // Assert real state produced by production engine:
+    expect(refunded.totalPaid).toBe(2000); // Unchanged!
+    expect(refunded.dueAmount).toBe(0); // ZERO debt invented! (Was 500 before fix)
+    expect(refunded.advanceCredit).toBe(500); // 500 advance credit restored!
+    expect(refunded.nextDueDate).toBe('2026-11-05'); // Rewound to anchor before auto-renewal
+    expect(refunded.lastBilledPeriod).toBe('October 2026');
+    expect(refunded.status).toBe('PAID');
+    // History row for the cancelled auto-renewal should not show fake Pending
+    expect(refunded.history[0].status).toBe('Cleared');
+    expect(refunded.history[0].details).toContain('Auto-Renewal Cancelled');
+    expect(refunded.history[1].details).toContain('(CANCELLED)');
   });
 
   it('Defect 3: Refunding initial joining payment reverts admissionStatus to Pending, and paying it sets it back to Paid', () => {
-    const admissionFee = 300;
-    const planFee = 500;
-    const netCharge = planFee;
-
-    // Member joins and pays full initial fee (800)
-    let member: Member = {
+    // Member joins and pays full initial fee (800 = 500 plan + 300 admission)
+    const member: Member = {
       id: 'M-ADM-1',
       fullName: 'Deepak Patel',
       status: 'PAID',
@@ -736,33 +732,45 @@ describe('Audit Bugs Regression Verification', () => {
       history: [],
     };
 
-    // Admin refunds the full ₹800 payment:
-    const refundAmount = 800;
-    const newTotalPaid = Math.max(0, Number(member.totalPaid || 0) - refundAmount); // 0
-    const newDue = member.dueAmount + refundAmount; // 800
+    const joinTxn: PaymentTransaction = {
+      id: 'TXN-JOIN',
+      receiptNumber: 'RG-JOIN',
+      memberId: 'M-ADM-1',
+      memberName: 'Deepak Patel',
+      amount: 800,
+      mode: 'UPI',
+      dateGroup: 'TODAY',
+      dateStr: '01 Nov 2026',
+      time: '10:00 AM',
+      status: 'Completed',
+      createdAt: '2026-11-01T10:00:00.000Z',
+      dateConfidence: 'exact',
+    };
 
-    // Compute restored admission status:
-    const restoredAdmissionStatus =
-      member.admissionStatus === 'Waived'
-        ? 'Waived'
-        : (member.admissionFee || 0) === 0
-        ? 'Paid'
-        : newTotalPaid >= (member.admissionFee || 0) && (newDue === 0 || newDue <= netCharge)
-        ? 'Paid'
-        : 'Pending';
+    // Admin refunds the full ₹800 joining payment using production applyRefundToMember:
+    const refunded = applyRefundToMember(
+      member,
+      joinTxn,
+      'Joining payment refund',
+      MOCK_SETTINGS,
+      new Date('2026-11-02T10:00:00.000Z')
+    );
 
-    expect(restoredAdmissionStatus).toBe('Pending'); // Reverted to Pending! (Was Paid before fix)
+    expect(refunded.totalPaid).toBe(0);
+    expect(refunded.dueAmount).toBe(800);
+    expect(refunded.admissionStatus).toBe('Pending'); // Reverted to Pending! (Was Paid before fix)
 
     // Member pays ₹300 for admission fee:
+    const netCharge = 500;
     const paymentAmount = 300;
-    const updatedTotalPaid = newTotalPaid + paymentAmount; // 300
-    const finalRemainingDue = newDue - paymentAmount; // 500 (covers admission, only plan fee due)
+    const updatedTotalPaid = refunded.totalPaid + paymentAmount; // 300
+    const finalRemainingDue = refunded.dueAmount - paymentAmount; // 500 (covers admission, only plan fee due)
 
     const isAdmissionPaid =
-      member.admissionStatus === 'Waived'
+      refunded.admissionStatus === 'Waived'
         ? 'Waived'
-        : (member.admissionFee || 0) === 0 ||
-          (updatedTotalPaid >= (member.admissionFee || 0) &&
+        : (refunded.admissionFee || 0) === 0 ||
+          (updatedTotalPaid >= (refunded.admissionFee || 0) &&
             (finalRemainingDue === 0 || finalRemainingDue <= netCharge))
         ? 'Paid'
         : 'Pending';
