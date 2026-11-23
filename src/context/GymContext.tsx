@@ -37,6 +37,7 @@ import {
   processRecurringBilling,
   calculateCustomPaymentDues,
   advancePaidCycle,
+  rewindDueDate,
   BillingAccrualResult,
 } from '../utils/billing';
 import {
@@ -759,14 +760,32 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         finalDueStatusText = `₹${finalRemainingDue} remaining`;
 
         // If the anchor has NOT already been stepped into the future by accrual,
-        // advance it by ONE cycle so recurring billing does not re-bill this cycle.
-        // The unpaid portion stays in dueAmount.
+        // advance it so recurring billing does not re-bill the covered cycle(s).
+        // If storedDue already accounted for multiple cycles behind the anchor, align
+        // past those stored cycles so accrual doesn't double-charge past arrears.
         const wasAlreadyAdvancedForAccruedDue =
           storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
 
         if (!wasAlreadyAdvancedForAccruedDue) {
+          let baseAnchor = targetMember.nextDueDate || todayIso;
+          if (storedDue > 0 && netPlanCharge > 0) {
+            const cyclesAlreadyInDue = Math.floor(storedDue / netPlanCharge);
+            if (cyclesAlreadyInDue > 1) {
+              let synced = baseAnchor;
+              for (let i = 0; i < cyclesAlreadyInDue; i++) {
+                synced = calculateNextDueDate(
+                  synced,
+                  durationMonths,
+                  settings.dueDatePolicy,
+                  preferredDay
+                );
+              }
+              baseAnchor = synced;
+            }
+          }
+
           const advancedCycle = advancePaidCycle({
-            nextDueDate: targetMember.nextDueDate,
+            nextDueDate: baseAnchor,
             todayIso,
             durationMonths,
             dueDatePolicy: settings.dueDatePolicy,
@@ -979,12 +998,27 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
+      // Calculate how many cycles this refunded transaction paid for:
+      const planFee = Number(m.planFee || settings.monthlyFee || 500);
+      const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
+      const netCharge = Math.max(0, planFee - discount);
+      const durationMonths = resolvePlanDurationMonths(
+        targetTxn.planName || m.plan,
+        settings,
+        m.planDurationMonths
+      );
+      const cyclesInTxn = netCharge > 0 ? Math.floor(refundAmount / netCharge) : 1;
+
       // Roll back nextDueDate ONLY if it was an advance payment (cancelling the future cycle).
       // If it settled an active/past cycle, the debt is now stored in `newDue`, so
       // nextDueDate remains at the start of the next cycle to prevent double-booking by accrual.
+      // When rewinding advance cycles, rewind ONLY by the cycles covered in this transaction
+      // so other unrelated prepaid advance cycles are not dropped!
       let restoredNextDueDate = m.nextDueDate;
-      if (wasAdvancePayment) {
-        restoredNextDueDate = targetTxn.previousNextDueDate || m.nextDueDate;
+      if (wasAdvancePayment && m.nextDueDate) {
+        const monthsToRewind = Math.max(1, cyclesInTxn * durationMonths);
+        restoredNextDueDate =
+          rewindDueDate(m.nextDueDate, monthsToRewind) || targetTxn.previousNextDueDate || m.nextDueDate;
       }
 
       let restoredLastBilledPeriod = m.lastBilledPeriod;
@@ -1000,9 +1034,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      const planFee = Number(m.planFee || settings.monthlyFee || 500);
-      const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
-      const netCharge = Math.max(0, planFee - discount);
       const newStatus: PaymentStatus =
         newDue > 0
           ? (newTotalPaid > 0 && newDue < netCharge ? 'PARTIAL' : 'PENDING')

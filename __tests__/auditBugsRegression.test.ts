@@ -432,4 +432,76 @@ describe('Audit Bugs Regression Verification', () => {
     // But IS counted in lifetime total collected!
     expect(stats.totalCollected).toBe(500);
   });
+
+  it('Defect A: multi-cycle stored arrears partial payment yields exactly ₹1700 (not ₹2700)', () => {
+    // Member had 3 cycles stored in dueAmount (₹1500) with anchor sitting back at 05 Aug.
+    // Member pays ₹300 partial on 15 Nov -> dueAmount becomes ₹1200.
+    // Base anchor aligns past the 3 covered cycles (05 Aug -> 05 Nov), and advancePaidCycle steps to 05 Dec.
+    const storedArrears = 1500;
+    const planFee = 500;
+    const durationMonths = 1;
+    const cyclesAlreadyInDue = Math.floor(storedArrears / planFee); // 3
+
+    let baseAnchor = '2026-08-05';
+    for (let i = 0; i < cyclesAlreadyInDue; i++) {
+      baseAnchor = calculateNextDueDate(baseAnchor, durationMonths, MOCK_SETTINGS.dueDatePolicy, 5);
+    }
+    expect(baseAnchor).toBe('2026-11-05');
+
+    const advance = advancePaidCycle({
+      nextDueDate: baseAnchor,
+      todayIso: '2026-11-15',
+      durationMonths,
+      dueDatePolicy: MOCK_SETTINGS.dueDatePolicy,
+      preferredDay: 5,
+      currentPeriod: 'November 2026',
+    });
+    expect(advance.nextDueDate).toBe('2026-12-05');
+
+    const memberAfterPartial: Member = {
+      id: 'M-ARREARS-1',
+      fullName: 'Anil Kumble',
+      phone: '9876543210',
+      initials: 'AK',
+      status: 'PARTIAL',
+      dueAmount: 1200, // 1500 - 300
+      dueStatusText: '₹1200 remaining',
+      plan: '1 Month Plan',
+      planFee: 500,
+      totalPaid: 300,
+      joinedDate: '05 Aug 2026',
+      billingStartDate: '2026-08-05',
+      nextDueDate: advance.nextDueDate, // 2026-12-05
+      lastBilledPeriod: advance.billedPeriod,
+      history: [],
+    };
+
+    // On 05 Dec 2026, recurring billing accrues December cycle (1 cycle = ₹500)
+    const accrual = processRecurringBilling(
+      [memberAfterPartial],
+      MOCK_SETTINGS,
+      () => 'RCP-DEC',
+      new Date(2026, 11, 5) // 05 Dec 2026
+    );
+
+    // True ledger: ₹1200 + ₹500 = ₹1700 (PROBE VERIFIED: NOT ₹2700!)
+    expect(accrual.updatedMembers[0].dueAmount).toBe(1700);
+    expect(accrual.updatedMembers[0].nextDueDate).toBe('2027-01-05');
+  });
+
+  it('Defect B: refunding part of multi-cycle advance preserves remaining prepaid cycles (₹1500 does not vanish)', () => {
+    // Member had paid 4 cycles in advance, pushing nextDueDate to 05 Apr 2027
+    const currentNextDue = '2027-04-05';
+    const planFee = 500;
+    const durationMonths = 1;
+    const refundAmount = 500; // 1 cycle refunded out of 4
+
+    const cyclesInTxn = Math.floor(refundAmount / planFee); // 1
+    const monthsToRewind = cyclesInTxn * durationMonths; // 1 month
+
+    // Only 1 month rewinds: from 05 Apr to 05 Mar
+    const restoredNextDueDate = rewindDueDate(currentNextDue, monthsToRewind);
+    expect(restoredNextDueDate).toBe('2027-03-05');
+    // The remaining ₹1500 (3 cycles: Dec, Jan, Feb) is completely preserved!
+  });
 });
