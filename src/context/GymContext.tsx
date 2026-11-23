@@ -587,15 +587,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((m) => {
         if (m.id !== memberId) return m;
         const newTotalPaid = Number(m.totalPaid || 0) + paymentAmount;
-        const isAdmissionPaid =
+        const isAdmissionPaid: 'Waived' | 'Pending' | 'Paid' =
           m.admissionStatus === 'Waived'
             ? 'Waived'
-            : m.admissionStatus === 'Paid' ||
-              (m.admissionFee || 0) === 0 ||
-              storedDue >= (m.admissionFee || 0) ||
-              paymentAmount >= (m.admissionFee || 0)
+            : (m.admissionFee || 0) === 0 || newTotalPaid >= (m.admissionFee || 0)
             ? 'Paid'
-            : m.admissionStatus;
+            : 'Pending';
 
         return {
           ...m,
@@ -907,13 +904,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((m) => {
         if (m.id !== memberId) return m;
         const newTotalPaid = Number(m.totalPaid || 0) + amount;
-        const isAdmissionPaid =
+        const isAdmissionPaid: 'Waived' | 'Pending' | 'Paid' =
           m.admissionStatus === 'Waived'
             ? 'Waived'
-            : m.admissionStatus === 'Paid' ||
-              (m.admissionFee || 0) === 0 ||
-              finalRemainingDue === 0 ||
-              finalRemainingDue <= netPlanCharge
+            : (m.admissionFee || 0) === 0 ||
+              (newTotalPaid >= (m.admissionFee || 0) &&
+                (finalRemainingDue === 0 || finalRemainingDue <= netPlanCharge))
             ? 'Paid'
             : 'Pending';
 
@@ -998,39 +994,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const updatedMembers = members.map((m) => {
       if (m.id !== targetTxn.memberId) return m;
 
-      const newTotalPaid = Math.max(0, Number(m.totalPaid || 0) - refundAmount);
+      const isAdvanceCreditAutoRenewal = targetTxn.subMode === 'Advance Credit';
       const existingAdvance = Number(m.advanceCredit || 0);
 
-      // Check whether this transaction was an advance payment for a FUTURE cycle,
-      // or settling an already due / elapsed cycle:
-      const wasAdvancePayment = Boolean(
-        targetTxn.previousNextDueDate &&
-        targetTxn.previousNextDueDate > (targetTxn.createdAt?.slice(0, 10) || refundTimeStr.slice(0, 10))
-      );
+      // If this transaction was a synthetic Advance Credit auto-renewal, no cash was received
+      // in this transaction (and totalPaid was not incremented when it was booked), so do not subtract from totalPaid.
+      const newTotalPaid = isAdvanceCreditAutoRenewal
+        ? Math.max(0, Number(m.totalPaid || 0))
+        : Math.max(0, Number(m.totalPaid || 0) - refundAmount);
 
-      let newAdvance = 0;
-      let newDue = m.dueAmount;
-
-      if (wasAdvancePayment) {
-        // Advance payment refund cancels the future cycle:
-        // do not increase dueAmount because that future period hasn't arrived yet.
-        if (existingAdvance >= refundAmount) {
-          newAdvance = existingAdvance - refundAmount;
-        } else {
-          newAdvance = 0;
-        }
-      } else {
-        // Settling an active/past cycle: restore the unpaid debt into dueAmount.
-        if (existingAdvance >= refundAmount) {
-          newAdvance = existingAdvance - refundAmount;
-        } else {
-          const remainingRefund = refundAmount - existingAdvance;
-          newAdvance = 0;
-          newDue = m.dueAmount + remainingRefund;
-        }
-      }
-
-      // Calculate how many cycles this refunded transaction paid for:
       const planFee = Number(m.planFee || settings.monthlyFee || 500);
       const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
       const netCharge = Math.max(0, planFee - discount);
@@ -1041,30 +1013,98 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       const cyclesInTxn = netCharge > 0 ? Math.floor(refundAmount / netCharge) : 1;
 
-      // Roll back nextDueDate ONLY if it was an advance payment (cancelling the future cycle).
-      // If it settled an active/past cycle, the debt is now stored in `newDue`, so
-      // nextDueDate remains at the start of the next cycle to prevent double-booking by accrual.
-      // When rewinding advance cycles, rewind ONLY by the cycles covered in this transaction
-      // so other unrelated prepaid advance cycles are not dropped!
+      let newAdvance = 0;
+      let newDue = m.dueAmount;
       let restoredNextDueDate = m.nextDueDate;
-      if (wasAdvancePayment && m.nextDueDate && cyclesInTxn > 0) {
-        const monthsToRewind = cyclesInTxn * durationMonths;
-        restoredNextDueDate =
-          rewindDueDate(m.nextDueDate, monthsToRewind) || targetTxn.previousNextDueDate || m.nextDueDate;
-      }
-
       let restoredLastBilledPeriod = m.lastBilledPeriod;
-      if (wasAdvancePayment && cyclesInTxn > 0 && restoredNextDueDate) {
-        const parsedRestored = parseFlexibleDate(restoredNextDueDate);
-        if (!isNaN(parsedRestored.getTime())) {
-          const prevPeriodDate = new Date(
-            parsedRestored.getFullYear(),
-            parsedRestored.getMonth() - 1,
-            1
-          );
-          restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
+
+      if (isAdvanceCreditAutoRenewal) {
+        // Cancelling an auto-renewal via advance credit:
+        // Restore the consumed prepaid credit back to advanceCredit!
+        // Do NOT invent debt in dueAmount.
+        newAdvance = existingAdvance + refundAmount;
+        newDue = m.dueAmount;
+
+        // Rewind nextDueDate back to the anchor before this auto-renewal
+        restoredNextDueDate =
+          targetTxn.previousNextDueDate ||
+          (m.nextDueDate ? rewindDueDate(m.nextDueDate, durationMonths) : m.nextDueDate) ||
+          m.nextDueDate;
+
+        if (targetTxn.previousLastBilledPeriod) {
+          restoredLastBilledPeriod = targetTxn.previousLastBilledPeriod;
+        } else if (restoredNextDueDate) {
+          const parsedRestored = parseFlexibleDate(restoredNextDueDate);
+          if (!isNaN(parsedRestored.getTime())) {
+            const prevPeriodDate = new Date(
+              parsedRestored.getFullYear(),
+              parsedRestored.getMonth() - 1,
+              1
+            );
+            restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
+          }
+        }
+      } else {
+        // Normal cash / UPI transaction refund
+        // Check whether this transaction was an advance payment for a FUTURE cycle,
+        // or settling an already due / elapsed cycle:
+        const wasAdvancePayment = Boolean(
+          targetTxn.previousNextDueDate &&
+          targetTxn.previousNextDueDate > (targetTxn.createdAt?.slice(0, 10) || refundTimeStr.slice(0, 10))
+        );
+
+        if (wasAdvancePayment) {
+          // Advance payment refund cancels the future cycle:
+          // do not increase dueAmount because that future period hasn't arrived yet.
+          if (existingAdvance >= refundAmount) {
+            newAdvance = existingAdvance - refundAmount;
+          } else {
+            newAdvance = 0;
+          }
+        } else {
+          // Settling an active/past cycle: restore the unpaid debt into dueAmount.
+          if (existingAdvance >= refundAmount) {
+            newAdvance = existingAdvance - refundAmount;
+          } else {
+            const remainingRefund = refundAmount - existingAdvance;
+            newAdvance = 0;
+            newDue = m.dueAmount + remainingRefund;
+          }
+        }
+
+        // Roll back nextDueDate ONLY if it was an advance payment (cancelling the future cycle).
+        // If it settled an active/past cycle, the debt is now stored in `newDue`, so
+        // nextDueDate remains at the start of the next cycle to prevent double-booking by accrual.
+        // When rewinding advance cycles, rewind ONLY by the cycles covered in this transaction
+        // so other unrelated prepaid advance cycles are not dropped!
+        if (wasAdvancePayment && m.nextDueDate && cyclesInTxn > 0) {
+          const monthsToRewind = cyclesInTxn * durationMonths;
+          restoredNextDueDate =
+            rewindDueDate(m.nextDueDate, monthsToRewind) || targetTxn.previousNextDueDate || m.nextDueDate;
+        }
+
+        if (wasAdvancePayment && cyclesInTxn > 0 && restoredNextDueDate) {
+          const parsedRestored = parseFlexibleDate(restoredNextDueDate);
+          if (!isNaN(parsedRestored.getTime())) {
+            const prevPeriodDate = new Date(
+              parsedRestored.getFullYear(),
+              parsedRestored.getMonth() - 1,
+              1
+            );
+            restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
+          }
         }
       }
+
+      // Revert admission status if this refund leaves admission unpaid (Defect 3 fix)
+      const restoredAdmissionStatus: 'Waived' | 'Pending' | 'Paid' =
+        m.admissionStatus === 'Waived'
+          ? 'Waived'
+          : (m.admissionFee || 0) === 0
+          ? 'Paid'
+          : newTotalPaid >= (m.admissionFee || 0) && (newDue === 0 || newDue <= netCharge)
+          ? 'Paid'
+          : 'Pending';
 
       const newStatus: PaymentStatus =
         newDue > 0
@@ -1083,7 +1123,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         monthYear: formatMonthYearPeriod(now),
         date: fullDateStr,
         status: 'Pending',
-        details: `Payment Refunded: ₹${refundAmount} (${targetTxn.receiptNumber}) - ${reason}`,
+        details: isAdvanceCreditAutoRenewal
+          ? `Auto-Renewal Cancelled: ₹${refundAmount} (${targetTxn.receiptNumber}) - Advance Credit Restored`
+          : `Payment Refunded: ₹${refundAmount} (${targetTxn.receiptNumber}) - ${reason}`,
         amount: 0,
         totalFee: newDue,
         remainingBalance: newDue,
@@ -1110,6 +1152,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nextDueDate: restoredNextDueDate || m.nextDueDate,
         lastBilledPeriod: restoredLastBilledPeriod,
         advanceCredit: newAdvance > 0 ? newAdvance : undefined,
+        admissionStatus: restoredAdmissionStatus,
         pausedDueAmount: m.isAbsent ? newDue : m.pausedDueAmount,
         status: newStatus,
         dueStatusText: newDueStatusText,

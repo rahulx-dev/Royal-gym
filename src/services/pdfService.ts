@@ -152,7 +152,7 @@ export async function generateAndShareMonthlyStatementPdf(
           <td style="color: #374151;">${escapeHtml(t.planName || t.periodLabel || 'Plan Fee')}</td>
           <td style="text-align: center;">
             <span style="display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 800; background: ${modeBg}; color: ${modeColor}; border: 1px solid ${modeBorder};">
-              ${escapeHtml(t.mode)}
+              ${escapeHtml(t.subMode && t.subMode !== t.mode ? `${t.mode} (${t.subMode})` : t.mode)}
             </span>
           </td>
           <td style="text-align: right; font-weight: 800; color: #111827;">

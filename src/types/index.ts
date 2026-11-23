@@ -76,6 +76,7 @@ export interface PaymentTransaction {
   createdAt?: string;
   dateConfidence?: 'exact' | 'legacy' | 'unknown';
   previousNextDueDate?: string;
+  previousLastBilledPeriod?: string;
   refundedAt?: string;
   refundReason?: string;
 }

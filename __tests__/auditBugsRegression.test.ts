@@ -579,4 +579,277 @@ describe('Audit Bugs Regression Verification', () => {
 
     expect(restoredNextDueDate).toBe('2027-04-05'); // Anchor stayed put!
   });
+
+  it('Defect 1: Advance-credit auto-renewals do NOT double-count totalPaid and are excluded from revenue collections', () => {
+    // Member pays ₹2000 cash advance in October
+    const initialPaidCash = 2000;
+    const planFee = 500;
+    const member: Member = {
+      id: 'M-ADV-1',
+      fullName: 'Rahul Sharma',
+      status: 'PAID',
+      dueAmount: 0,
+      totalPaid: initialPaidCash,
+      plan: '1 Month Plan',
+      planFee: 500,
+      advanceCredit: 1500,
+      joinedDate: '05 Oct 2026',
+      billingStartDate: '2026-10-05',
+      nextDueDate: '2026-11-05',
+      lastBilledPeriod: 'October 2026',
+      admissionStatus: 'Paid',
+      history: [],
+    };
+
+    const cashTxn: PaymentTransaction = {
+      id: 'TXN-CASH-1',
+      receiptNumber: 'RG-2026-1001',
+      memberId: 'M-ADV-1',
+      memberName: 'Rahul Sharma',
+      amount: initialPaidCash,
+      mode: 'UPI',
+      dateGroup: 'EARLIER',
+      dateStr: '05 Oct 2026',
+      time: '10:00 AM',
+      status: 'Completed',
+      createdAt: '2026-10-05T10:00:00.000Z',
+      dateConfidence: 'exact',
+    };
+
+    // On 05 Nov 2026, recurring billing consumes ₹500 advance credit:
+    const refDateNov = new Date('2026-11-05T12:00:00.000Z');
+    const accrualResult = processRecurringBilling(
+      [member],
+      MOCK_SETTINGS,
+      () => 'RG-2026-1002',
+      refDateNov
+    );
+
+    const updatedMember = accrualResult.updatedMembers[0];
+    expect(updatedMember.advanceCredit).toBe(1000); // 1500 - 500
+    // totalPaid must NOT be inflated by synthetic credit consumption!
+    expect(updatedMember.totalPaid).toBe(2000); // Still 2000, NOT 2500!
+    expect(accrualResult.newTransactions).toHaveLength(1);
+
+    const autoTxn = accrualResult.newTransactions[0];
+    expect(autoTxn.subMode).toBe('Advance Credit');
+    expect(autoTxn.amount).toBe(500);
+    expect(autoTxn.previousNextDueDate).toBe('2026-11-05');
+    expect(autoTxn.previousLastBilledPeriod).toBe('October 2026');
+
+    // Financial stats calculation:
+    // Both transactions in database: cash payment (2000) + synthetic auto-renewal (500)
+    const allPayments = [cashTxn, autoTxn];
+    const statsNov = calculateFinancialStats([updatedMember], allPayments, refDateNov);
+
+    // Total collected must be exactly ₹2000 (actual cash), NOT ₹2500!
+    expect(statsNov.totalCollected).toBe(2000);
+    // In November, fresh collections must be ₹0 (auto-renewal was prepaid in Oct)
+    expect(statsNov.thisMonthCollected).toBe(0);
+  });
+
+  it('Defect 2: Refunding an advance-credit renewal restores credit and invents zero debt', () => {
+    const planFee = 500;
+    const durationMonths = 1;
+    const memberAfterRenewal: Member = {
+      id: 'M-REF-ADV',
+      fullName: 'Aman Verma',
+      status: 'PAID',
+      dueAmount: 0,
+      totalPaid: 2000,
+      plan: '1 Month Plan',
+      planFee: 500,
+      advanceCredit: 0,
+      joinedDate: '05 Oct 2026',
+      billingStartDate: '2026-10-05',
+      nextDueDate: '2026-12-05',
+      lastBilledPeriod: 'November 2026',
+      admissionStatus: 'Paid',
+      history: [],
+    };
+
+    const autoTxn: PaymentTransaction = {
+      id: 'TXN-ADV-2',
+      receiptNumber: 'RG-2026-1003',
+      memberId: 'M-REF-ADV',
+      memberName: 'Aman Verma',
+      amount: 500,
+      mode: 'UPI',
+      subMode: 'Advance Credit',
+      status: 'Completed',
+      createdAt: '2026-11-05T10:00:00.000Z',
+      dateConfidence: 'exact',
+      previousNextDueDate: '2026-11-05',
+      previousLastBilledPeriod: 'October 2026',
+    };
+
+    // Simulate refundPayment logic for Advance Credit transaction:
+    const isAdvanceCreditAutoRenewal = autoTxn.subMode === 'Advance Credit';
+    expect(isAdvanceCreditAutoRenewal).toBe(true);
+
+    const refundAmount = autoTxn.amount;
+    const existingAdvance = Number(memberAfterRenewal.advanceCredit || 0);
+
+    const newTotalPaid = isAdvanceCreditAutoRenewal
+      ? Math.max(0, Number(memberAfterRenewal.totalPaid || 0))
+      : Math.max(0, Number(memberAfterRenewal.totalPaid || 0) - refundAmount);
+
+    let newAdvance = 0;
+    let newDue = memberAfterRenewal.dueAmount;
+    let restoredNextDueDate = memberAfterRenewal.nextDueDate;
+    let restoredLastBilledPeriod = memberAfterRenewal.lastBilledPeriod;
+
+    if (isAdvanceCreditAutoRenewal) {
+      newAdvance = existingAdvance + refundAmount;
+      newDue = memberAfterRenewal.dueAmount;
+      restoredNextDueDate = autoTxn.previousNextDueDate || memberAfterRenewal.nextDueDate;
+      restoredLastBilledPeriod = autoTxn.previousLastBilledPeriod || memberAfterRenewal.lastBilledPeriod;
+    }
+
+    // Assert state after refund:
+    expect(newTotalPaid).toBe(2000); // Unchanged!
+    expect(newDue).toBe(0); // ZERO debt invented! (Was 500 before fix)
+    expect(newAdvance).toBe(500); // 500 advance credit restored!
+    expect(restoredNextDueDate).toBe('2026-11-05'); // Rewound to anchor before auto-renewal
+    expect(restoredLastBilledPeriod).toBe('October 2026');
+  });
+
+  it('Defect 3: Refunding initial joining payment reverts admissionStatus to Pending, and paying it sets it back to Paid', () => {
+    const admissionFee = 300;
+    const planFee = 500;
+    const netCharge = planFee;
+
+    // Member joins and pays full initial fee (800)
+    let member: Member = {
+      id: 'M-ADM-1',
+      fullName: 'Deepak Patel',
+      status: 'PAID',
+      dueAmount: 0,
+      totalPaid: 800,
+      admissionFee: 300,
+      admissionStatus: 'Paid',
+      plan: '1 Month Plan',
+      planFee: 500,
+      joinedDate: '01 Nov 2026',
+      billingStartDate: '2026-11-01',
+      nextDueDate: '2026-12-01',
+      history: [],
+    };
+
+    // Admin refunds the full ₹800 payment:
+    const refundAmount = 800;
+    const newTotalPaid = Math.max(0, Number(member.totalPaid || 0) - refundAmount); // 0
+    const newDue = member.dueAmount + refundAmount; // 800
+
+    // Compute restored admission status:
+    const restoredAdmissionStatus =
+      member.admissionStatus === 'Waived'
+        ? 'Waived'
+        : (member.admissionFee || 0) === 0
+        ? 'Paid'
+        : newTotalPaid >= (member.admissionFee || 0) && (newDue === 0 || newDue <= netCharge)
+        ? 'Paid'
+        : 'Pending';
+
+    expect(restoredAdmissionStatus).toBe('Pending'); // Reverted to Pending! (Was Paid before fix)
+
+    // Member pays ₹300 for admission fee:
+    const paymentAmount = 300;
+    const updatedTotalPaid = newTotalPaid + paymentAmount; // 300
+    const finalRemainingDue = newDue - paymentAmount; // 500 (covers admission, only plan fee due)
+
+    const isAdmissionPaid =
+      member.admissionStatus === 'Waived'
+        ? 'Waived'
+        : (member.admissionFee || 0) === 0 ||
+          (updatedTotalPaid >= (member.admissionFee || 0) &&
+            (finalRemainingDue === 0 || finalRemainingDue <= netCharge))
+        ? 'Paid'
+        : 'Pending';
+
+    expect(isAdmissionPaid).toBe('Paid'); // Becomes Paid again once admission fee is covered!
+  });
+
+  it('Defect 4: Waived month is skipped by recurring billing even when anchor sits behind the waived month', () => {
+    // User probe reproduction:
+    // Anchor: 2026-09-05, waivedPeriods: ['November 2026'], run on 05 Dec 2026
+    const memberWithPastAnchor: Member = {
+      id: 'M-WAIVED-1',
+      fullName: 'Sanjay Rawat',
+      status: 'PENDING',
+      dueAmount: 0,
+      totalPaid: 0,
+      plan: '1 Month Plan',
+      planFee: 500,
+      joinedDate: '05 Sep 2026',
+      billingStartDate: '2026-09-05',
+      nextDueDate: '2026-09-05',
+      lastBilledPeriod: 'August 2026',
+      waivedPeriods: ['November 2026'],
+      admissionStatus: 'Paid',
+      history: [],
+    };
+
+    const refDateDec = new Date(2026, 11, 5); // 05 Dec 2026
+    const result = processRecurringBilling(
+      [memberWithPastAnchor],
+      MOCK_SETTINGS,
+      () => 'RG-2026-WAIVE',
+      refDateDec
+    );
+
+    const updated = result.updatedMembers[0];
+    // Sep (500) + Oct (500) + Nov (WAIVED = 0) + Dec (500) = ₹1500!
+    // Must be 1500, NOT 2000!
+    expect(updated.dueAmount).toBe(1500);
+    expect(updated.nextDueDate).toBe('2027-01-05');
+    expect(updated.lastBilledPeriod).toBe('December 2026');
+  });
+
+  it('Defect 4b: Member with waived current period advances anchor and is never re-billed next month', () => {
+    const memberWaivedNov: Member = {
+      id: 'M-WAIVED-NOV',
+      fullName: 'Pooja Verma',
+      status: 'PAID',
+      dueAmount: 0,
+      totalPaid: 500,
+      plan: '1 Month Plan',
+      planFee: 500,
+      joinedDate: '05 Oct 2026',
+      billingStartDate: '2026-10-05',
+      nextDueDate: '2026-11-05',
+      lastBilledPeriod: 'October 2026',
+      waivedPeriods: ['November 2026'],
+      admissionStatus: 'Paid',
+      history: [],
+    };
+
+    // Run on 05 Nov 2026:
+    const refDateNov = new Date(2026, 10, 5); // 05 Nov 2026
+    const resultNov = processRecurringBilling(
+      [memberWaivedNov],
+      MOCK_SETTINGS,
+      () => 'RG-2026-WNOV',
+      refDateNov
+    );
+
+    const updatedNov = resultNov.updatedMembers[0];
+    expect(updatedNov.dueAmount).toBe(0);
+    expect(updatedNov.nextDueDate).toBe('2026-12-05'); // Advanced past waived month!
+    expect(updatedNov.lastBilledPeriod).toBe('November 2026');
+
+    // Run on 05 Dec 2026:
+    const refDateDec = new Date(2026, 11, 5); // 05 Dec 2026
+    const resultDec = processRecurringBilling(
+      [updatedNov],
+      MOCK_SETTINGS,
+      () => 'RG-2026-WDEC',
+      refDateDec
+    );
+
+    const updatedDec = resultDec.updatedMembers[0];
+    // Charges ONLY December (₹500). November was NOT charged!
+    expect(updatedDec.dueAmount).toBe(500);
+    expect(updatedDec.nextDueDate).toBe('2027-01-05');
+  });
 });

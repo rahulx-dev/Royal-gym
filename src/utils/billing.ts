@@ -280,14 +280,7 @@ export const processRecurringBilling = (
     if (currentSettings.absentMonthPolicy && m.isAbsent) return m;
     if (!m.nextDueDate || m.nextDueDate > todayStr) return m;
     if (m.lastBilledPeriod === currentPeriod || m.lastBilledPeriod === currentIsoPeriod) return m;
-    if (
-      m.waivedPeriods &&
-      (m.waivedPeriods.includes(currentPeriod) || m.waivedPeriods.includes(currentIsoPeriod))
-    ) {
-      return m;
-    }
 
-    hasChanges = true;
     const basePlanFee =
       typeof m.planFee === 'number' && m.planFee > 0
         ? m.planFee
@@ -303,11 +296,23 @@ export const processRecurringBilling = (
     const preferredDay =
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
 
-    // Step forward cycle-by-cycle to count all elapsed billing cycles until current date
-    let cyclesElapsed = 0;
+    // Step forward cycle-by-cycle to count un-waived elapsed billing cycles until current date
+    let cyclesToCharge = 0;
     let cursorDueDate = m.nextDueDate;
     while (cursorDueDate <= todayStr) {
-      cyclesElapsed++;
+      const parsedCursor = parseFlexibleDate(cursorDueDate);
+      const cyclePeriod = !isNaN(parsedCursor.getTime()) ? formatMonthYearPeriod(parsedCursor) : '';
+      const cycleIsoPeriod = cursorDueDate.slice(0, 7);
+
+      const isCycleWaived = Boolean(
+        m.waivedPeriods &&
+        (m.waivedPeriods.includes(cyclePeriod) || m.waivedPeriods.includes(cycleIsoPeriod))
+      );
+
+      if (!isCycleWaived) {
+        cyclesToCharge++;
+      }
+
       const nextCandidate = calculateNextDueDate(
         cursorDueDate,
         durationMonths,
@@ -318,8 +323,24 @@ export const processRecurringBilling = (
       cursorDueDate = nextCandidate;
     }
 
+    // If all elapsed cycles were waived, advance the anchor without charging
+    if (cyclesToCharge === 0) {
+      hasChanges = true;
+      return {
+        ...m,
+        dueAmount: m.dueAmount,
+        nextDueDate: cursorDueDate,
+        lastBilledPeriod: currentPeriod,
+        billingStartDate: m.billingStartDate || todayStr,
+        updatedAt: now.toISOString(),
+        status: m.dueAmount === 0 ? ('PAID' as const) : m.status,
+        dueStatusText: m.dueAmount === 0 ? 'Waived' : m.dueStatusText,
+      };
+    }
+
+    hasChanges = true;
     const newNextDueDate = cursorDueDate;
-    const totalCycleCharge = planFee * Math.max(1, cyclesElapsed);
+    const totalCycleCharge = planFee * cyclesToCharge;
     const advance =
       typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
 
@@ -362,6 +383,8 @@ export const processRecurringBilling = (
         remainingBalance: 0,
         createdAt: now.toISOString(),
         dateConfidence: 'exact',
+        previousNextDueDate: m.nextDueDate,
+        previousLastBilledPeriod: m.lastBilledPeriod,
       };
       newTxns.push(autoTxn);
 
@@ -371,10 +394,10 @@ export const processRecurringBilling = (
         advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
         status: 'PAID' as const,
         dueStatusText: remainingAdvance > 0 ? `Advance: ₹${remainingAdvance}` : 'Fees Cleared',
-        totalPaid: m.totalPaid + totalCycleCharge,
+        totalPaid: m.totalPaid,
         lastBilledPeriod: currentPeriod,
         nextDueDate: newNextDueDate,
-        billingStartDate: todayStr,
+        billingStartDate: m.billingStartDate || todayStr,
         updatedAt: now.toISOString(),
         history: [historyItem, ...(m.history || [])],
       };
@@ -406,7 +429,7 @@ export const processRecurringBilling = (
         dueStatusText: `Due ₹${totalDue}`,
         lastBilledPeriod: currentPeriod,
         nextDueDate: newNextDueDate,
-        billingStartDate: todayStr,
+        billingStartDate: m.billingStartDate || todayStr,
         updatedAt: now.toISOString(),
         history: [historyItem, ...(m.history || [])],
       };

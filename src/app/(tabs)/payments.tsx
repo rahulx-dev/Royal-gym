@@ -119,13 +119,21 @@ export default function PaymentsScreen() {
 
   // Completed payments used for revenue calculations and sums
   const monthPayments = useMemo(() => {
-    return allMonthTxns.filter((p) => !p.status || p.status === 'Completed');
+    return allMonthTxns.filter(
+      (p) => (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit'
+    );
   }, [allMonthTxns]);
 
   // Counts for filter tabs for selected month
   const allCount = allMonthTxns.length;
-  const upiCount = useMemo(() => allMonthTxns.filter((p) => p.mode === 'UPI').length, [allMonthTxns]);
-  const cashCount = useMemo(() => allMonthTxns.filter((p) => p.mode === 'CASH').length, [allMonthTxns]);
+  const upiCount = useMemo(
+    () => monthPayments.filter((p) => p.mode === 'UPI').length,
+    [monthPayments]
+  );
+  const cashCount = useMemo(
+    () => monthPayments.filter((p) => p.mode === 'CASH').length,
+    [monthPayments]
+  );
   const partialCount = useMemo(
     () => allMonthTxns.filter((p) => (p.remainingBalance ?? 0) > 0).length,
     [allMonthTxns]
@@ -162,8 +170,8 @@ export default function PaymentsScreen() {
   // Filtered payments by active tab
   const filteredPayments = useMemo(() => {
     return allMonthTxns.filter((p) => {
-      if (activeFilter === 'UPI') return p.mode === 'UPI';
-      if (activeFilter === 'CASH') return p.mode === 'CASH';
+      if (activeFilter === 'UPI') return p.mode === 'UPI' && p.subMode !== 'Advance Credit';
+      if (activeFilter === 'CASH') return p.mode === 'CASH' && p.subMode !== 'Advance Credit';
       if (activeFilter === 'PARTIAL') return (p.remainingBalance ?? 0) > 0;
       return true;
     });

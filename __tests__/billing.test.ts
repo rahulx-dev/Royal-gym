@@ -372,7 +372,7 @@ describe('Money & Billing Logic — processRecurringBilling', () => {
     expect(updated.dueAmount).toBe(0);
     expect(updated.status).toBe('PAID');
     expect(updated.advanceCredit).toBe(300); // 800 - 500
-    expect(updated.totalPaid).toBe(1000); // 500 + 500
+    expect(updated.totalPaid).toBe(500); // Consuming prepaid credit does NOT double-count into totalPaid
     expect(updated.lastBilledPeriod).toBe('February 2026');
     expect(updated.nextDueDate).toBe('2026-03-15');
     expect(receiptGenerated).toBe(true);

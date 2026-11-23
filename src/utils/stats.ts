@@ -13,7 +13,9 @@ export const calculateFinancialStats = (
   referenceDate?: Date
 ): FinancialStats => {
   const activeMembers = computedMembers.filter((m) => !m.isArchived);
-  const completedPayments = payments.filter((p) => !p.status || p.status === 'Completed');
+  const completedPayments = payments.filter(
+    (p) => (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit'
+  );
   const totalCollected = completedPayments.reduce((acc, curr) => acc + curr.amount, 0);
   const totalPending = activeMembers.reduce((acc, curr) => acc + curr.dueAmount, 0);
 
