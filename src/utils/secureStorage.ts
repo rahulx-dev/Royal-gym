@@ -45,10 +45,11 @@ export const getSecureItem = async (key: string): Promise<string | null> => {
   if (Platform.OS !== 'web') {
     const secureAvailable = await isSecureStoreAvailable();
     if (secureAvailable) {
-      return await SecureStore.getItemAsync(fullKey);
+      const secureVal = await SecureStore.getItemAsync(fullKey).catch(() => null);
+      if (secureVal !== null) return secureVal;
     }
   }
-  return await AsyncStorage.getItem(fullKey);
+  return await AsyncStorage.getItem(fullKey).catch(() => null);
 };
 
 export const deleteSecureItem = async (key: string): Promise<void> => {

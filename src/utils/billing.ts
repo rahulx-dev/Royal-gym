@@ -220,6 +220,16 @@ export const parsePaymentDate = (
       const ym = p.periodLabel.match(/\b(20\d{2})\b/);
       if (ym) fallbackYear = parseInt(ym[1], 10);
     }
+    const hasExplicitYear = Boolean(
+      (p.createdAt && /\b20\d{2}\b/.test(p.createdAt)) ||
+      (p.dateStr && /\b20\d{2}\b/.test(p.dateStr)) ||
+      fallbackYear
+    );
+    if (!hasExplicitYear) {
+      // Legacy payment with ambiguous date (e.g. "15 Nov") without explicit year.
+      // Tag as 'unknown' so it does not falsely inflate the current month's collection stats.
+      return { date: new Date(1970, 0, 1), confidence: 'unknown' };
+    }
     const parsed = parseFlexibleDate(p.dateStr, undefined, fallbackYear);
     if (!isNaN(parsed.getTime())) {
       if (fallbackYear && !/\b20\d{2}\b/.test(p.dateStr)) {

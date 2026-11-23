@@ -267,4 +267,169 @@ describe('Audit Bugs Regression Verification', () => {
     expect(stats.outstandingRatePct).toBeLessThanOrEqual(100);
     expect(stats.outstandingRatePct).toBeGreaterThanOrEqual(0);
   });
+
+  it('Partial payment: does not re-bill the partially paid cycle on subsequent accrual', () => {
+    // Member owes ₹500 for November 5. Pays ₹300 on 15 Nov.
+    // Anchor moves to 05 Dec, remaining ₹200 stays in dueAmount.
+    const advance = advancePaidCycle({
+      nextDueDate: '2026-11-05',
+      todayIso: '2026-11-15',
+      durationMonths: 1,
+      dueDatePolicy: MOCK_SETTINGS.dueDatePolicy,
+      preferredDay: 5,
+      currentPeriod: 'November 2026',
+    });
+    expect(advance.nextDueDate).toBe('2026-12-05');
+    expect(advance.billedPeriod).toBe('November 2026');
+
+    const partialPayer: Member = {
+      id: 'M-PARTIAL-1',
+      fullName: 'Suresh Raina',
+      phone: '9876543210',
+      initials: 'SR',
+      status: 'PARTIAL',
+      dueAmount: 200, // 500 - 300
+      dueStatusText: '₹200 remaining',
+      plan: '1 Month Plan',
+      planFee: 500,
+      totalPaid: 300,
+      joinedDate: '05 Oct 2026',
+      billingStartDate: '2026-10-05',
+      nextDueDate: advance.nextDueDate, // 2026-12-05
+      lastBilledPeriod: advance.billedPeriod, // November 2026
+      history: [],
+    };
+
+    // On 05 Dec, recurring billing accrues the December cycle (1 cycle = ₹500)
+    const accrual = processRecurringBilling(
+      [partialPayer],
+      MOCK_SETTINGS,
+      () => 'RCP-TEST',
+      new Date(2026, 11, 5) // 05 Dec 2026
+    );
+
+    const updated = accrual.updatedMembers[0];
+    // Expected: ₹200 (Nov remaining) + ₹500 (Dec) = ₹700 (NOT ₹1200 or ₹1300 double-billed!)
+    expect(updated.dueAmount).toBe(700);
+    expect(updated.nextDueDate).toBe('2027-01-05');
+  });
+
+  it('3-Month (Quarterly) Plan: partial payment advances anchor by 3 months without premature billing', () => {
+    // Quarterly Plan: ₹1400 for 3 months
+    const durationMonths = 3;
+    const planFee = 1400;
+
+    // Member due on 05 Nov. Pays ₹500 on 15 Nov (partial).
+    const advance = advancePaidCycle({
+      nextDueDate: '2026-11-05',
+      todayIso: '2026-11-15',
+      durationMonths,
+      dueDatePolicy: MOCK_SETTINGS.dueDatePolicy,
+      preferredDay: 5,
+      currentPeriod: 'November 2026',
+    });
+
+    // Anchor moves exactly 3 months forward to 05 Feb 2027!
+    expect(advance.nextDueDate).toBe('2027-02-05');
+
+    const quarterlyMember: Member = {
+      id: 'M-QUARTER-1',
+      fullName: 'Kapil Dev',
+      phone: '9876543210',
+      initials: 'KD',
+      status: 'PARTIAL',
+      dueAmount: 900, // 1400 - 500
+      dueStatusText: '₹900 remaining',
+      plan: 'Quarterly Plan',
+      planFee,
+      planDurationMonths: 3,
+      totalPaid: 500,
+      joinedDate: '05 Aug 2026',
+      billingStartDate: '2026-08-05',
+      nextDueDate: advance.nextDueDate, // 2027-02-05
+      lastBilledPeriod: advance.billedPeriod,
+      history: [],
+    };
+
+    // Check on 05 Dec: should NOT accrue because nextDueDate (05 Feb) is in the future
+    const decCheck = processRecurringBilling(
+      [quarterlyMember],
+      MOCK_SETTINGS,
+      () => 'RCP-DEC',
+      new Date(2026, 11, 5) // 05 Dec 2026
+    );
+    expect(decCheck.updatedMembers[0].dueAmount).toBe(900);
+    expect(decCheck.updatedMembers[0].nextDueDate).toBe('2027-02-05');
+
+    // Check on 05 Feb 2027: accrues exactly 1 quarter (₹1400)
+    const febCheck = processRecurringBilling(
+      [quarterlyMember],
+      MOCK_SETTINGS,
+      () => 'RCP-FEB',
+      new Date(2027, 1, 5) // 05 Feb 2027
+    );
+    expect(febCheck.updatedMembers[0].dueAmount).toBe(2300); // 900 + 1400
+    expect(febCheck.updatedMembers[0].nextDueDate).toBe('2027-05-05');
+  });
+
+  it('Refund: does not double-count restored period on next recurring cycle', () => {
+    // Member paid ₹500 for October cycle (anchor was 05 Oct -> became 05 Nov)
+    // On 15 Nov, admin refunds ₹500: money is restored into dueAmount (₹500).
+    // nextDueDate stays 05 Nov (anchor for subsequent cycles).
+    const refundedMember: Member = {
+      id: 'M-REFUND-SAFE',
+      fullName: 'Ravi Shastri',
+      phone: '9876543210',
+      initials: 'RS',
+      status: 'PENDING',
+      dueAmount: 500, // Restored by refund
+      dueStatusText: 'Due ₹500',
+      plan: '1 Month Plan',
+      planFee: 500,
+      totalPaid: 0,
+      joinedDate: '05 Sep 2026',
+      billingStartDate: '2026-09-05',
+      nextDueDate: '2026-11-05', // Points to start of Nov cycle
+      lastBilledPeriod: 'October 2026',
+      history: [],
+    };
+
+    // On 05 Dec 2026, recurring billing runs:
+    // Walks 05 Nov and 05 Dec (2 cycles = ₹1000).
+    // Total due = ₹500 (Oct from refund) + ₹1000 (Nov + Dec) = ₹1500 (NOT ₹2000!)
+    const accrual = processRecurringBilling(
+      [refundedMember],
+      MOCK_SETTINGS,
+      () => 'RCP-DEC',
+      new Date(2026, 11, 5) // 05 Dec 2026
+    );
+    expect(accrual.updatedMembers[0].dueAmount).toBe(1500);
+    expect(accrual.updatedMembers[0].nextDueDate).toBe('2027-01-05');
+  });
+
+  it('Bug 3: legacy payment without explicit year is tagged unknown and excluded from current month stats', () => {
+    const legacyAmbiguousTxn: PaymentTransaction = {
+      id: 'TXN-NO-YEAR',
+      receiptNumber: 'RCP-NO-YEAR',
+      memberId: 'M-LEGACY',
+      memberName: 'Legacy Member',
+      memberPhone: '9876543210',
+      memberInitials: 'LM',
+      amount: 500,
+      mode: 'CASH',
+      dateStr: '15 Nov', // No year anywhere!
+      dateGroup: 'EARLIER',
+      time: '10:00 AM',
+      status: 'Completed',
+    };
+
+    const parsed = parsePaymentDate(legacyAmbiguousTxn);
+    expect(parsed.confidence).toBe('unknown');
+
+    const stats = calculateFinancialStats([], [legacyAmbiguousTxn], new Date(2026, 10, 15));
+    // Must NOT be counted in this month's revenue!
+    expect(stats.thisMonthCollected).toBe(0);
+    // But IS counted in lifetime total collected!
+    expect(stats.totalCollected).toBe(500);
+  });
 });
