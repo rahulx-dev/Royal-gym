@@ -44,13 +44,13 @@ export default function MembersScreen() {
 
   const { filter } = useLocalSearchParams<{ filter?: string }>();
   const [searchQuery, setSearchQuery] = useState('');
-  const [userSelectedFilter, setUserSelectedFilter] = useState<'ALL' | 'PENDING' | 'PAID' | null>(null);
+  const [userSelectedFilter, setUserSelectedFilter] = useState<'ALL' | 'PENDING' | 'PAID' | 'ARCHIVED' | null>(null);
 
   const filterType =
     userSelectedFilter ??
     (filter === 'pending' ? 'PENDING' : filter === 'paid' ? 'PAID' : 'ALL');
 
-  const setFilterType = (type: 'ALL' | 'PENDING' | 'PAID') => {
+  const setFilterType = (type: 'ALL' | 'PENDING' | 'PAID' | 'ARCHIVED') => {
     setUserSelectedFilter(type);
   };
 
@@ -76,7 +76,9 @@ export default function MembersScreen() {
   });
 
   const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
+  const archivedMembers = useMemo(() => members.filter((m) => m.isArchived), [members]);
   const allCount = activeMembers.length;
+  const archivedCount = archivedMembers.length;
   const pendingCount = useMemo(
     () => activeMembers.filter((m) => m.status === 'PENDING' || m.status === 'PARTIAL').length,
     [activeMembers]
@@ -87,7 +89,8 @@ export default function MembersScreen() {
   );
 
   const filteredMembers = useMemo(() => {
-    return activeMembers.filter((m) => {
+    const sourceList = filterType === 'ARCHIVED' ? archivedMembers : activeMembers;
+    return sourceList.filter((m) => {
       // 1. Search Query
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
@@ -101,24 +104,16 @@ export default function MembersScreen() {
       // 2. Filter Type (uses computed status to honor absentMonthPolicy, advanceCredit, and due policies)
       if (filterType === 'PENDING') return m.status === 'PENDING' || m.status === 'PARTIAL';
       if (filterType === 'PAID') return m.status === 'PAID';
+      if (filterType === 'ARCHIVED') return true;
 
       return true;
     });
-  }, [activeMembers, searchQuery, filterType]);
+  }, [activeMembers, archivedMembers, searchQuery, filterType]);
 
   const handleOpenDetail = useCallback((member: Member) => {
     playTaptic('light');
     router.push({ pathname: '/member/[id]', params: { id: member.id } } as any);
   }, []);
-
-  const getItemLayout = useCallback(
-    (_: any, index: number) => ({
-      length: 68,
-      offset: 68 * index,
-      index,
-    }),
-    []
-  );
 
   const renderMemberItem = useCallback(
     ({ item: member, index }: { item: Member; index: number }) => {
@@ -160,7 +155,13 @@ export default function MembersScreen() {
 
             {/* Status Column + Chevron */}
             <View style={styles.memberRight}>
-              {hasDue ? (
+              {member.isArchived ? (
+                <View style={[styles.paidBadge, { backgroundColor: '#F3F4F6', borderColor: '#E5E7EB' }]}>
+                  <Text style={[styles.paidBadgeText, { color: '#6B7280' }]} numberOfLines={1} allowFontScaling={false}>
+                    Archived
+                  </Text>
+                </View>
+              ) : hasDue ? (
                 <View style={styles.memberDueColumn}>
                   <Text style={styles.dueAmountText} numberOfLines={1} allowFontScaling={false}>
                     {formatRupees(member.dueAmount)}
@@ -336,6 +337,35 @@ export default function MembersScreen() {
               Paid <Text style={styles.filterCountNumber} allowFontScaling={false}>{paidCount}</Text>
             </Text>
           </TouchableOpacity>
+
+          {archivedCount > 0 && (
+            <TouchableOpacity
+              style={[
+                styles.filterTab,
+                {
+                  backgroundColor: filterType === 'ARCHIVED' ? '#F3F4F6' : '#FAFAFA',
+                  borderColor: filterType === 'ARCHIVED' ? '#6B7280' : '#E5E7EB',
+                },
+              ]}
+              onPress={() => {
+                playTaptic('selection');
+                setFilterType('ARCHIVED');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.filterTabText,
+                  { color: filterType === 'ARCHIVED' ? '#111827' : '#6B7280' },
+                  filterType === 'ARCHIVED' && styles.filterTabTextBold,
+                ]}
+                numberOfLines={1}
+                allowFontScaling={false}
+              >
+                Archived <Text style={styles.filterCountNumber} allowFontScaling={false}>{archivedCount}</Text>
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* 5. VIRTUALIZED MEMBERS LIST */}
@@ -343,7 +373,6 @@ export default function MembersScreen() {
           data={filteredMembers}
           keyExtractor={(item) => item.id}
           renderItem={renderMemberItem}
-          getItemLayout={getItemLayout}
           removeClippedSubviews={Platform.OS === 'android'}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"

@@ -297,6 +297,8 @@ export const processRecurringBilling = (
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
 
     // Step forward cycle-by-cycle to count un-waived elapsed billing cycles until current date
+    // Cap accrual at 12 cycles (1 year of arrears) to prevent runaway charges on stale anchors
+    const MAX_ACCRUAL_CYCLES = 12;
     let cyclesToCharge = 0;
     let cursorDueDate = m.nextDueDate;
     while (cursorDueDate <= todayStr) {
@@ -310,7 +312,9 @@ export const processRecurringBilling = (
       );
 
       if (!isCycleWaived) {
-        cyclesToCharge++;
+        if (cyclesToCharge < MAX_ACCRUAL_CYCLES) {
+          cyclesToCharge++;
+        }
       }
 
       const nextCandidate = calculateNextDueDate(

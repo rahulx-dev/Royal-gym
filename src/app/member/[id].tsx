@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
 import {
   ChevronLeft,
   Phone,
@@ -35,6 +34,7 @@ import {
   Camera,
   ImageIcon,
   X,
+  RotateCcw,
 } from 'lucide-react-native';
 import { useGym, DEFAULT_PLANS } from '../../context/GymContext';
 import { useRoyalAlert } from '../../context/AlertContext';
@@ -43,6 +43,11 @@ import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import {
+  pickAvatarFromCamera,
+  pickAvatarFromGallery,
+  deleteLocalAvatarFile,
+} from '../../utils/avatarStorage';
 import {
   formatRupees,
   formatDate,
@@ -66,11 +71,20 @@ export default function MemberDetailScreen() {
     settings,
     recordCustomPayment,
     deleteMember,
+    unarchiveMember,
     updateMember,
     updateMemberPhoto,
     isHydrated,
+    isSessionUnlocked,
   } = useGym();
   const { showAlert } = useRoyalAlert();
+
+  // Route security guard: prevent direct deep link access without verified device activation
+  useEffect(() => {
+    if (isHydrated && !isSessionUnlocked) {
+      router.replace('/');
+    }
+  }, [isHydrated, isSessionUnlocked]);
 
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
@@ -203,7 +217,7 @@ export default function MemberDetailScreen() {
     };
   }, [member, settings]);
 
-  if (!isHydrated) {
+  if (!isHydrated || !isSessionUnlocked) {
     return null;
   }
 
@@ -273,6 +287,17 @@ export default function MemberDetailScreen() {
     setIsDeleteAlertOpen(true);
   };
 
+  const handleUnarchive = () => {
+    if (!member) return;
+    playTaptic('success');
+    unarchiveMember(member.id);
+    showAlert({
+      title: 'Member Restored',
+      message: `${member.fullName} has been restored to active members list.`,
+      type: 'success',
+    });
+  };
+
   const handleOpenEdit = () => {
     if (!member) return;
     playTaptic('selection');
@@ -314,6 +339,15 @@ export default function MemberDetailScreen() {
     const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
     const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
 
+    if (feeNum > 0 && discountNum >= feeNum) {
+      setEditDialog({
+        visible: true,
+        title: 'Invalid Discount',
+        message: 'Plan discount cannot be equal to or greater than the membership plan fee.',
+      });
+      return;
+    }
+
     const success = updateMember(member.id, {
       fullName: trimmed,
       phone: editPhone.trim(),
@@ -338,15 +372,12 @@ export default function MemberDetailScreen() {
   const handleGalleryPhoto = async () => {
     if (!member) return;
     setIsPhotoSheetOpen(false);
+    playTaptic('light');
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-      if (!res.canceled && res.assets && res.assets[0]?.uri) {
-        updateMemberPhoto(member.id, res.assets[0].uri);
+      const localUri = await pickAvatarFromGallery();
+      if (localUri) {
+        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
+        updateMemberPhoto(member.id, localUri);
         playTaptic('success');
         showAlert({
           title: 'Photo Updated',
@@ -357,7 +388,7 @@ export default function MemberDetailScreen() {
     } catch {
       showAlert({
         title: 'Gallery Error',
-        message: 'Could not access photo gallery.',
+        message: 'Could not select and compress photo.',
         type: 'warning',
       });
     }
@@ -366,23 +397,12 @@ export default function MemberDetailScreen() {
   const handleCameraPhoto = async () => {
     if (!member) return;
     setIsPhotoSheetOpen(false);
+    playTaptic('light');
     try {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        showAlert({
-          title: 'Camera Permission',
-          message: 'Camera permission is required to take a photo.',
-          type: 'warning',
-        });
-        return;
-      }
-      const res = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-      if (!res.canceled && res.assets && res.assets[0]?.uri) {
-        updateMemberPhoto(member.id, res.assets[0].uri);
+      const localUri = await pickAvatarFromCamera();
+      if (localUri) {
+        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
+        updateMemberPhoto(member.id, localUri);
         playTaptic('success');
         showAlert({
           title: 'Photo Updated',
@@ -393,16 +413,19 @@ export default function MemberDetailScreen() {
     } catch {
       showAlert({
         title: 'Camera Error',
-        message: 'Could not launch camera.',
+        message: 'Could not capture and compress photo.',
         type: 'warning',
       });
     }
   };
 
-  const handleRemovePhoto = () => {
+  const handleRemovePhoto = async () => {
     if (!member) return;
     setIsPhotoSheetOpen(false);
     playTaptic('light');
+    if (member.photoUri) {
+      await deleteLocalAvatarFile(member.photoUri);
+    }
     updateMemberPhoto(member.id, undefined);
     showAlert({
       title: 'Photo Removed',
@@ -606,12 +629,21 @@ export default function MemberDetailScreen() {
               <Text style={[styles.actionCircleLabel, { color: '#007AFF' }]}>Pay Fee</Text>
             </ScalePressable>
 
-            <ScalePressable style={styles.actionCircleBtn} onPress={handleDelete} haptic="warning">
-              <View style={[styles.actionCircleIcon, { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }]}>
-                <Trash2 size={20} color="#BE123C" strokeWidth={2} />
-              </View>
-              <Text style={[styles.actionCircleLabel, { color: '#BE123C' }]}>Remove</Text>
-            </ScalePressable>
+            {member.isArchived ? (
+              <ScalePressable style={styles.actionCircleBtn} onPress={handleUnarchive} haptic="success">
+                <View style={[styles.actionCircleIcon, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}>
+                  <RotateCcw size={20} color="#16A34A" strokeWidth={2} />
+                </View>
+                <Text style={[styles.actionCircleLabel, { color: '#16A34A' }]}>Restore</Text>
+              </ScalePressable>
+            ) : (
+              <ScalePressable style={styles.actionCircleBtn} onPress={handleDelete} haptic="warning">
+                <View style={[styles.actionCircleIcon, { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }]}>
+                  <Trash2 size={20} color="#BE123C" strokeWidth={2} />
+                </View>
+                <Text style={[styles.actionCircleLabel, { color: '#BE123C' }]}>Remove</Text>
+              </ScalePressable>
+            )}
           </View>
         </View>
 

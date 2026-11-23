@@ -293,6 +293,15 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
     const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
 
+    if (feeNum > 0 && discountNum >= feeNum) {
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Discount',
+        message: 'Plan discount cannot be equal to or greater than the membership plan fee.',
+      });
+      return;
+    }
+
     const success = updateMember(member.id, {
       fullName: trimmed,
       phone: editPhone.trim(),

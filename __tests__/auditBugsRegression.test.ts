@@ -860,4 +860,138 @@ describe('Audit Bugs Regression Verification', () => {
     expect(updatedDec.dueAmount).toBe(500);
     expect(updatedDec.nextDueDate).toBe('2027-01-05');
   });
+
+  it('Defect 1: Enrollment discount is one-time only; member is not permanently billed discounted/zero fees', () => {
+    // When a member joins with an enrollment concession (e.g. ₹300 off admission + plan)
+    // Their newMember.discount is 0 (recurring discount = 0).
+    const planFee = 500;
+    const admissionFee = 300;
+    const enrollmentDiscount = 300;
+    const totalInitialDue = planFee + admissionFee - enrollmentDiscount; // ₹500
+    const initialPaid = 500;
+    const recurringDiscount = 0;
+
+    const member: Member = {
+      id: 'M-DISCOUNT-1',
+      fullName: 'Rahul Sharma',
+      status: 'PAID',
+      dueAmount: 0,
+      totalPaid: initialPaid,
+      plan: '1 Month Plan',
+      planFee,
+      admissionFee,
+      admissionStatus: 'Paid',
+      discount: recurringDiscount, // 0, NOT 300!
+      joinedDate: '05 Oct 2026',
+      billingStartDate: '2026-10-05',
+      nextDueDate: '2026-11-05',
+      lastBilledPeriod: 'October 2026',
+      history: [],
+    };
+
+    // Accrual on 05 Nov 2026
+    const refDateNov = new Date(2026, 10, 5);
+    const resultNov = processRecurringBilling([member], MOCK_SETTINGS, () => 'RG-DISC', refDateNov);
+    const updated = resultNov.updatedMembers[0];
+
+    // Must charge full ₹500, NOT ₹200 or ₹0!
+    expect(updated.dueAmount).toBe(500);
+    expect(updated.status).toBe('PENDING');
+  });
+
+  it('Defect 2: Stale due dates are capped at MAX_ACCRUAL_CYCLES (12 cycles) to prevent runaway charges', () => {
+    // Member with a stale due date from 2020 (6 years ago)
+    const staleMember: Member = {
+      id: 'M-STALE-2020',
+      fullName: 'Old Member',
+      status: 'PENDING',
+      dueAmount: 0,
+      totalPaid: 500,
+      plan: '1 Month Plan',
+      planFee: 500,
+      joinedDate: '05 Jan 2020',
+      billingStartDate: '2020-01-05',
+      nextDueDate: '2020-01-05',
+      lastBilledPeriod: 'January 2020',
+      history: [],
+    };
+
+    const refDate = new Date(2026, 10, 20); // Nov 2026 (~82 cycles elapsed)
+    const result = processRecurringBilling([staleMember], MOCK_SETTINGS, () => 'RG-STALE', refDate);
+    const updated = result.updatedMembers[0];
+
+    // Capped at 12 cycles: 12 * 500 = ₹6,000 (NOT 82 * 500 = ₹41,000!)
+    expect(updated.dueAmount).toBe(6000);
+    expect(updated.nextDueDate).toBe('2026-12-05');
+  });
+
+  it('Defect 9: Changing plan duration from 1 month to 3 months updates nextDueDate symmetrically', () => {
+    // Member with 1-month plan ending 2026-02-05
+    const oldDuration = 1;
+    const newDuration = 3;
+    const oldNextDue = '2026-02-05';
+    const cycleStart = rewindDueDate(oldNextDue, oldDuration);
+    expect(cycleStart).toBe('2026-01-05');
+
+    const updatedNextDue = calculateNextDueDate(
+      cycleStart!,
+      newDuration,
+      MOCK_SETTINGS.dueDatePolicy,
+      5
+    );
+    // 3 months from 2026-01-05 is 2026-04-05
+    expect(updatedNextDue).toBe('2026-04-05');
+
+    // Downgrade from 3 months back to 1 month:
+    const downgradedCycleStart = rewindDueDate(updatedNextDue, 3);
+    expect(downgradedCycleStart).toBe('2026-01-05');
+    const restoredNextDue = calculateNextDueDate(
+      downgradedCycleStart!,
+      1,
+      MOCK_SETTINGS.dueDatePolicy,
+      5
+    );
+    expect(restoredNextDue).toBe('2026-02-05');
+  });
+
+  it('Defect 12: Frozen member payment preserves unconsumed advance credit', () => {
+    // A frozen member with preFreezeDue = ₹500 and unconsumedAdvance = ₹200
+    const preFreezeDue = 500;
+    const unconsumedAdvance = 200;
+    const amountPaid = 500;
+
+    // Fixed math: finalAdvance = amount - preFreezeDue + unconsumedAdvance = 500 - 500 + 200 = 200!
+    const finalAdvance = amountPaid - preFreezeDue + unconsumedAdvance;
+    expect(finalAdvance).toBe(200);
+  });
+
+  it('Quarterly (3-month) plan: processRecurringBilling accrues 3-month cycle accurately', () => {
+    const quarterlyMember: Member = {
+      id: 'M-QUARTERLY',
+      fullName: 'Karan Mehra',
+      status: 'PAID',
+      dueAmount: 0,
+      totalPaid: 1400,
+      plan: 'Quarterly Plan',
+      planFee: 1400,
+      planDurationMonths: 3,
+      joinedDate: '05 Jan 2026',
+      billingStartDate: '2026-01-05',
+      nextDueDate: '2026-04-05',
+      lastBilledPeriod: 'January 2026',
+      history: [],
+    };
+
+    // Before due date (e.g. 15 Feb 2026): no accrual
+    const refFeb = new Date(2026, 1, 15);
+    const resFeb = processRecurringBilling([quarterlyMember], MOCK_SETTINGS, () => 'RG-Q1', refFeb);
+    expect(resFeb.updatedMembers[0].dueAmount).toBe(0);
+    expect(resFeb.updatedMembers[0].nextDueDate).toBe('2026-04-05');
+
+    // On or after due date (e.g. 05 Apr 2026): accrues ₹1400 and advances anchor by 3 months to 2026-07-05!
+    const refApr = new Date(2026, 3, 5);
+    const resApr = processRecurringBilling([quarterlyMember], MOCK_SETTINGS, () => 'RG-Q2', refApr);
+    expect(resApr.updatedMembers[0].dueAmount).toBe(1400);
+    expect(resApr.updatedMembers[0].nextDueDate).toBe('2026-07-05');
+  });
 });

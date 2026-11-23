@@ -135,7 +135,7 @@ export default function PaymentsScreen() {
     [monthPayments]
   );
   const partialCount = useMemo(
-    () => allMonthTxns.filter((p) => (p.remainingBalance ?? 0) > 0).length,
+    () => allMonthTxns.filter((p) => p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0).length,
     [allMonthTxns]
   );
 
@@ -172,7 +172,7 @@ export default function PaymentsScreen() {
     return allMonthTxns.filter((p) => {
       if (activeFilter === 'UPI') return p.mode === 'UPI' && p.subMode !== 'Advance Credit';
       if (activeFilter === 'CASH') return p.mode === 'CASH' && p.subMode !== 'Advance Credit';
-      if (activeFilter === 'PARTIAL') return (p.remainingBalance ?? 0) > 0;
+      if (activeFilter === 'PARTIAL') return p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0;
       return true;
     });
   }, [allMonthTxns, activeFilter]);

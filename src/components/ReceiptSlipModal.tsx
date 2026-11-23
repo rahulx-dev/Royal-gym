@@ -475,7 +475,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                     This payment was cancelled & refunded.
                   </Text>
                 </View>
-              ) : receipt.amount > 0 ? (
+              ) : matchedTxn && matchedTxn.status !== 'Refunded' && receipt.amount > 0 ? (
                 <ScalePressable
                   style={styles.refundSlipBtn}
                   onPress={() => setConfirmRefundOpen(true)}
@@ -494,9 +494,13 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         <RoyalAlertDialog
           inline
           visible={confirmRefundOpen}
-          title="Refund & Cancel Payment?"
-          message={`Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled and their due balance will be increased by ₹${receipt.amount}.`}
-          confirmText="Yes, Refund Payment"
+          title={matchedTxn?.subMode === 'Advance Credit' ? 'Cancel Advance Settlement?' : 'Refund & Cancel Payment?'}
+          message={
+            matchedTxn?.subMode === 'Advance Credit'
+              ? `This receipt was settled using prepaid advance credit. Cancelling it will restore ₹${receipt.amount} back to ${receipt.memberName}'s advance credit balance and rewind their membership validity.`
+              : `Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled and their due balance will be increased by ₹${receipt.amount}.`
+          }
+          confirmText={matchedTxn?.subMode === 'Advance Credit' ? 'Yes, Cancel Settlement' : 'Yes, Refund Payment'}
           cancelText="No, Keep"
           onConfirm={() => {
             setConfirmRefundOpen(false);
@@ -505,8 +509,18 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
               playTaptic('warning');
               setAlertDialog({
                 visible: true,
-                title: 'Payment Refunded',
-                message: `Receipt #${receipt.receiptNumber} has been refunded and cancelled. Member due balance has been restored.`,
+                title: matchedTxn?.subMode === 'Advance Credit' ? 'Settlement Cancelled' : 'Payment Refunded',
+                message:
+                  matchedTxn?.subMode === 'Advance Credit'
+                    ? `Receipt #${receipt.receiptNumber} has been cancelled. ₹${receipt.amount} advance credit restored.`
+                    : `Receipt #${receipt.receiptNumber} has been refunded and cancelled. Member due balance has been restored.`,
+              });
+            } else {
+              playTaptic('warning');
+              setAlertDialog({
+                visible: true,
+                title: 'Refund Not Available',
+                message: 'Could not process refund for this transaction.',
               });
             }
           }}
