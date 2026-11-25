@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Member,
@@ -186,7 +186,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [receiptSeq, setReceiptSeq] = useState(1001);
   const [memberSeq, setMemberSeq] = useState(101);
   const [isHydrated, setIsHydrated] = useState(false);
-  const [isSessionUnlocked, setSessionUnlocked] = useState(false);
+  const [isSessionUnlocked, setSessionUnlocked] = useState(Platform.OS === 'web');
 
   const receiptSeqRef = useRef(1001);
   const memberSeqRef = useRef(101);

@@ -14,7 +14,7 @@ export default function TabsLayout() {
 
   // Route security guard: prevent direct deep link access without verified device activation
   useEffect(() => {
-    if (isHydrated && !isSessionUnlocked) {
+    if (isHydrated && !isSessionUnlocked && Platform.OS !== 'web') {
       router.replace('/');
     }
   }, [isHydrated, isSessionUnlocked, router]);
@@ -22,7 +22,7 @@ export default function TabsLayout() {
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 12);
   const barHeight = 56 + bottomPadding;
 
-  if (isHydrated && !isSessionUnlocked) {
+  if (isHydrated && !isSessionUnlocked && Platform.OS !== 'web') {
     return null;
   }
 

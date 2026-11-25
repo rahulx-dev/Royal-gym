@@ -81,7 +81,7 @@ export default function MemberDetailScreen() {
 
   // Route security guard: prevent direct deep link access without verified device activation
   useEffect(() => {
-    if (isHydrated && !isSessionUnlocked) {
+    if (isHydrated && !isSessionUnlocked && Platform.OS !== 'web') {
       router.replace('/');
     }
   }, [isHydrated, isSessionUnlocked]);
@@ -217,7 +217,7 @@ export default function MemberDetailScreen() {
     };
   }, [member, settings]);
 
-  if (!isHydrated || !isSessionUnlocked) {
+  if (!isHydrated || (!isSessionUnlocked && Platform.OS !== 'web')) {
     return null;
   }
 
