@@ -27,6 +27,7 @@ import { generateAndShareMonthlyStatementPdf } from '../../services/pdfService';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import { SlidingSegmentedControl, TabItem } from '../../components/animated/SlidingSegmentedControl';
 import { formatRupees, formatFullDate, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
 import { parseFlexibleDate } from '../../utils/migrations';
 import { playTaptic } from '../../utils/haptics';
@@ -138,6 +139,13 @@ export default function PaymentsScreen() {
     () => allMonthTxns.filter((p) => p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0).length,
     [allMonthTxns]
   );
+
+  const paymentTabs: TabItem[] = useMemo(() => [
+    { key: 'ALL', label: 'All', count: allCount },
+    { key: 'UPI', label: 'UPI', count: upiCount },
+    { key: 'CASH', label: 'Cash', count: cashCount },
+    { key: 'PARTIAL', label: 'Partial', count: partialCount, dotColor: '#F59E0B' },
+  ], [allCount, upiCount, cashCount, partialCount]);
 
   // Amounts for dual cards
   const upiTotal = useMemo(
@@ -563,97 +571,14 @@ export default function PaymentsScreen() {
           </View>
 
           {/* ========================================================
-              4. FILTER TABS ROW (All, UPI, Cash, Partial)
+              4. ANIMATED FILTER TABS ROW (All, UPI, Cash, Partial)
               ======================================================== */}
-          <View style={styles.filterTabsRow}>
-            {/* All Tab */}
-            <TouchableOpacity
-              style={[styles.filterTab, activeFilter === 'ALL' && styles.filterTabAllActive]}
-              onPress={() => {
-                playTaptic('selection');
-                setActiveFilter('ALL');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[styles.filterTabText, activeFilter === 'ALL' && styles.filterTabTextWhite]}
-                numberOfLines={1}
-                adjustsFontSizeToFit={true}
-                minimumFontScale={0.85}
-                allowFontScaling={false}
-              >
-                All <Text style={styles.tabCountSub} allowFontScaling={false}>{allCount}</Text>
-              </Text>
-            </TouchableOpacity>
-
-            {/* UPI Tab */}
-            <TouchableOpacity
-              style={[styles.filterTab, activeFilter === 'UPI' && styles.filterTabUpiActive]}
-              onPress={() => {
-                playTaptic('selection');
-                setActiveFilter('UPI');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[styles.filterTabText, activeFilter === 'UPI' && styles.filterTabTextWhite]}
-                numberOfLines={1}
-                adjustsFontSizeToFit={true}
-                minimumFontScale={0.85}
-                allowFontScaling={false}
-              >
-                UPI <Text style={styles.tabCountSub} allowFontScaling={false}>{upiCount.toString().padStart(2, '0')}</Text>
-              </Text>
-            </TouchableOpacity>
-
-            {/* Cash Tab */}
-            <TouchableOpacity
-              style={[styles.filterTab, activeFilter === 'CASH' && styles.filterTabCashActive]}
-              onPress={() => {
-                playTaptic('selection');
-                setActiveFilter('CASH');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[styles.filterTabText, activeFilter === 'CASH' && styles.filterTabTextWhite]}
-                numberOfLines={1}
-                adjustsFontSizeToFit={true}
-                minimumFontScale={0.85}
-                allowFontScaling={false}
-              >
-                Cash <Text style={styles.tabCountSub} allowFontScaling={false}>{cashCount}</Text>
-              </Text>
-            </TouchableOpacity>
-
-            {/* Partial Tab */}
-            <TouchableOpacity
-              style={[
-                styles.filterTab,
-                styles.filterTabPartial,
-                activeFilter === 'PARTIAL' && styles.filterTabPartialActive,
-              ]}
-              onPress={() => {
-                playTaptic('selection');
-                setActiveFilter('PARTIAL');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.filterTabText,
-                  styles.partialColorText,
-                  activeFilter === 'PARTIAL' && styles.filterTabTextWhite,
-                ]}
-                numberOfLines={1}
-                adjustsFontSizeToFit={true}
-                minimumFontScale={0.85}
-                allowFontScaling={false}
-              >
-                Partial <Text style={styles.tabCountSub} allowFontScaling={false}>{partialCount}</Text>
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <SlidingSegmentedControl
+            tabs={paymentTabs}
+            activeKey={activeFilter}
+            onChange={(key) => setActiveFilter(key as FilterTab)}
+            style={{ marginBottom: 16 }}
+          />
 
           {/* ========================================================
               5. GROUPED TRANSACTION SECTIONS

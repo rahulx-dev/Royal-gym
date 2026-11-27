@@ -6,7 +6,6 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  Pressable,
   Image,
   Platform,
 } from 'react-native';
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import { SlidingSegmentedControl, TabItem } from '../../components/animated/SlidingSegmentedControl';
 import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
@@ -88,6 +88,18 @@ export default function MembersScreen() {
     [activeMembers]
   );
 
+  const memberTabs: TabItem[] = useMemo(() => {
+    const tabs: TabItem[] = [
+      { key: 'ALL', label: 'All', count: allCount },
+      { key: 'PENDING', label: 'Pending', count: pendingCount, dotColor: '#E11D48' },
+      { key: 'PAID', label: 'Paid', count: paidCount, dotColor: '#10B981' },
+    ];
+    if (archivedCount > 0) {
+      tabs.push({ key: 'ARCHIVED', label: 'Archived', count: archivedCount, dotColor: '#6B7280' });
+    }
+    return tabs;
+  }, [allCount, pendingCount, paidCount, archivedCount]);
+
   const filteredMembers = useMemo(() => {
     const sourceList = filterType === 'ARCHIVED' ? archivedMembers : activeMembers;
     return sourceList.filter((m) => {
@@ -129,10 +141,11 @@ export default function MembersScreen() {
             isLast && styles.memberRowLast,
           ]}
         >
-          <Pressable
+          <ScalePressable
             style={styles.memberRow}
             onPress={() => handleOpenDetail(member)}
-            android_ripple={{ color: 'rgba(0,0,0,0.04)' }}
+            scaleTo={0.98}
+            haptic="none"
           >
             {/* Avatar with Photo or Initials */}
             <View style={styles.avatar}>
@@ -202,7 +215,7 @@ export default function MembersScreen() {
               )}
               <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.4} />
             </View>
-          </Pressable>
+          </ScalePressable>
           {!isLast && <View style={styles.rowDivider} />}
         </View>
       );
@@ -255,118 +268,13 @@ export default function MembersScreen() {
           ) : null}
         </View>
 
-        {/* 4. FILTER TABS */}
-        <View style={styles.filterTabsRow}>
-          <TouchableOpacity
-            style={[
-              styles.filterTab,
-              filterType === 'ALL' ? styles.filterTabAllActive : styles.filterTabInactive,
-            ]}
-            onPress={() => {
-              playTaptic('selection');
-              setFilterType('ALL');
-            }}
-            activeOpacity={0.8}
-          >
-            <Text
-              style={[
-                styles.filterTabText,
-                filterType === 'ALL' ? styles.filterTabTextActiveWhite : styles.filterTabTextMuted,
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit={true}
-              minimumFontScale={0.85}
-              allowFontScaling={false}
-            >
-              All <Text style={styles.filterCountNumber} allowFontScaling={false}>{allCount}</Text>
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.filterTab,
-              styles.filterTabPending,
-              filterType === 'PENDING' && styles.filterTabPendingActive,
-            ]}
-            onPress={() => {
-              playTaptic('selection');
-              setFilterType('PENDING');
-            }}
-            activeOpacity={0.8}
-          >
-            <View style={styles.pendingDot} />
-            <Text
-              style={[
-                styles.filterTabText,
-                styles.pendingColorText,
-                filterType === 'PENDING' && styles.filterTabTextBold,
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit={true}
-              minimumFontScale={0.85}
-              allowFontScaling={false}
-            >
-              Pending <Text style={styles.filterCountNumber} allowFontScaling={false}>{pendingCount}</Text>
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.filterTab,
-              styles.filterTabPaid,
-              filterType === 'PAID' && styles.filterTabPaidActive,
-            ]}
-            onPress={() => {
-              playTaptic('selection');
-              setFilterType('PAID');
-            }}
-            activeOpacity={0.8}
-          >
-            <View style={styles.paidDot} />
-            <Text
-              style={[
-                styles.filterTabText,
-                styles.paidColorText,
-                filterType === 'PAID' && styles.filterTabTextBold,
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit={true}
-              minimumFontScale={0.85}
-              allowFontScaling={false}
-            >
-              Paid <Text style={styles.filterCountNumber} allowFontScaling={false}>{paidCount}</Text>
-            </Text>
-          </TouchableOpacity>
-
-          {archivedCount > 0 && (
-            <TouchableOpacity
-              style={[
-                styles.filterTab,
-                {
-                  backgroundColor: filterType === 'ARCHIVED' ? '#F3F4F6' : '#FAFAFA',
-                  borderColor: filterType === 'ARCHIVED' ? '#6B7280' : '#E5E7EB',
-                },
-              ]}
-              onPress={() => {
-                playTaptic('selection');
-                setFilterType('ARCHIVED');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.filterTabText,
-                  { color: filterType === 'ARCHIVED' ? '#111827' : '#6B7280' },
-                  filterType === 'ARCHIVED' && styles.filterTabTextBold,
-                ]}
-                numberOfLines={1}
-                allowFontScaling={false}
-              >
-                Archived <Text style={styles.filterCountNumber} allowFontScaling={false}>{archivedCount}</Text>
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
+        {/* 4. ANIMATED FILTER TABS */}
+        <SlidingSegmentedControl
+          tabs={memberTabs}
+          activeKey={filterType}
+          onChange={(key) => setFilterType(key as 'ALL' | 'PENDING' | 'PAID' | 'ARCHIVED')}
+          style={{ marginHorizontal: 16, marginBottom: 14 }}
+        />
 
         {/* 5. VIRTUALIZED MEMBERS LIST */}
         <FlatList

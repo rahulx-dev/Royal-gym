@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -31,8 +31,6 @@ const SingleParticle: React.FC<{ config: ParticleConfig }> = ({ config }) => {
   const opacity = useSharedValue(0.2);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
-
     const timeout = setTimeout(() => {
       translateY.value = withRepeat(
         withSequence(

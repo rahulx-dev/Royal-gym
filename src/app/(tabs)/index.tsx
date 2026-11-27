@@ -5,8 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Pressable,
-  Modal,
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,6 +28,7 @@ import { AddMemberModal } from '../../components/AddMemberModal';
 import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { FirstRunSetupModal } from '../../components/FirstRunSetupModal';
+import { QuickPaySheet } from '../../components/QuickPaySheet';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { FloatingCoin } from '../../components/animated/FloatingCoin';
 import { WaveBackground } from '../../components/animated/WaveBackground';
@@ -162,7 +161,15 @@ export default function OverviewScreen() {
               {/* =====================================
                   CARD A: COLLECTED (Green Fintech Theme)
                   ===================================== */}
-              <View style={styles.greenCardWrapper}>
+              <ScalePressable
+                style={styles.greenCardWrapper}
+                onPress={() => {
+                  playTaptic('selection');
+                  router.push('/(tabs)/payments');
+                }}
+                scaleTo={0.97}
+                haptic="none"
+              >
                 <LinearGradient
                   colors={['rgba(16, 185, 129, 0.08)', 'rgba(5, 150, 105, 0.03)', '#FFFFFF']}
                   start={{ x: 0, y: 0 }}
@@ -202,12 +209,20 @@ export default function OverviewScreen() {
                     </Text>
                   </View>
                 </LinearGradient>
-              </View>
+              </ScalePressable>
 
               {/* =====================================
                   CARD B: PENDING (Pink/Red Fintech Theme)
                   ===================================== */}
-              <View style={styles.pinkCardWrapper}>
+              <ScalePressable
+                style={styles.pinkCardWrapper}
+                onPress={() => {
+                  playTaptic('selection');
+                  router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
+                }}
+                scaleTo={0.97}
+                haptic="none"
+              >
                 <LinearGradient
                   colors={['rgba(244, 63, 94, 0.08)', 'rgba(225, 29, 72, 0.03)', '#FFFFFF']}
                   start={{ x: 0, y: 0 }}
@@ -245,7 +260,7 @@ export default function OverviewScreen() {
                     </Text>
                   </View>
                 </LinearGradient>
-              </View>
+              </ScalePressable>
             </View>
 
             {/* SETTLEMENT PROGRESS BAR */}
@@ -561,27 +576,13 @@ export default function OverviewScreen() {
         />
       )}
 
-      {quickPayMember && (
-        <Modal transparent visible animationType="fade" onRequestClose={() => setQuickPayMember(null)}>
-          <Pressable style={styles.quickPayOverlay} onPress={() => setQuickPayMember(null)}>
-            <Pressable style={styles.quickPayCard} onPress={(event) => event.stopPropagation()}>
-              <Text style={styles.quickPayTitle}>How did {quickPayMember.fullName.split(' ')[0]} pay?</Text>
-              <Text style={styles.quickPaySubtitle}>Choose the payment method for this receipt.</Text>
-              <View style={styles.quickPayActions}>
-                <TouchableOpacity style={styles.quickPayCash} onPress={() => completeQuickPay('CASH')}>
-                  <Text style={styles.quickPayActionText}>Cash</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.quickPayUpi} onPress={() => completeQuickPay('UPI')}>
-                  <Text style={styles.quickPayActionText}>UPI</Text>
-                </TouchableOpacity>
-              </View>
-              <TouchableOpacity onPress={() => setQuickPayMember(null)} style={styles.quickPayCancel}>
-                <Text style={styles.quickPayCancelText}>Cancel</Text>
-              </TouchableOpacity>
-            </Pressable>
-          </Pressable>
-        </Modal>
-      )}
+      {/* iOS Apple Wallet Style Tactile Quick-Pay Sheet */}
+      <QuickPaySheet
+        member={quickPayMember}
+        visible={Boolean(quickPayMember)}
+        onClose={() => setQuickPayMember(null)}
+        onSelectMode={completeQuickPay}
+      />
 
       {/* First-Run Gym Profile Onboarding Modal */}
       <FirstRunSetupModal />

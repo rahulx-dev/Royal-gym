@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
   useSharedValue,
@@ -27,8 +27,6 @@ export const WaveBackground: React.FC<WaveBackgroundProps> = ({
   useEffect(() => {
     translateX1.value = 0;
     translateX2.value = -waveWidth / 2;
-
-    if (Platform.OS === 'web') return;
 
     translateX1.value = withRepeat(
       withTiming(-waveWidth, {
