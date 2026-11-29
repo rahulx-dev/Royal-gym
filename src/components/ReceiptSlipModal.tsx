@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo } from 'react';
+import React, { useRef, useState, useMemo, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -12,6 +12,12 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Rect, Polygon } from 'react-native-svg';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -63,6 +69,36 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
     title: '',
     message: '',
   });
+
+  const stampScale = useSharedValue(2.2);
+  const stampOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    if (visible && receipt) {
+      stampScale.value = 2.2;
+      stampOpacity.value = 0;
+
+      const timeout = setTimeout(() => {
+        playTaptic('heavy');
+        stampOpacity.value = withTiming(1, { duration: 90 });
+        stampScale.value = withSpring(1, {
+          damping: 14,
+          stiffness: 280,
+          mass: 0.7,
+        });
+      }, 150);
+
+      return () => clearTimeout(timeout);
+    }
+  }, [visible, receipt, stampScale, stampOpacity]);
+
+  const animatedStampStyle = useAnimatedStyle(() => ({
+    opacity: stampOpacity.value,
+    transform: [
+      { rotate: '-10deg' },
+      { scale: stampScale.value },
+    ],
+  }));
 
   const matchedTxn = useMemo(
     () => payments.find((p) => p.receiptNumber === receipt?.receiptNumber),
@@ -358,15 +394,16 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                   </View>
                 </View>
 
-                {/* 5. Slanted Grunge / Outline Rubber Stamp */}
+                {/* 5. Slanted Grunge / Outline Rubber Stamp (Physics Impact Animation) */}
                 <View style={styles.stampContainer}>
-                  <View
+                  <Animated.View
                     style={[
                       styles.stampOuterBox,
                       {
                         borderColor: stampConfig.borderColor,
                         backgroundColor: stampConfig.bgColor,
                       },
+                      animatedStampStyle,
                     ]}
                   >
                     <View
@@ -384,7 +421,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                         {stampConfig.label}
                       </Text>
                     </View>
-                  </View>
+                  </Animated.View>
                 </View>
 
                 {/* Clean Hairline Divider */}
@@ -732,7 +769,6 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
     borderRadius: 8,
     padding: 3,
-    transform: [{ rotate: '-10deg' }],
   },
   stampInnerBox: {
     borderWidth: 1,

@@ -20,6 +20,8 @@ import {
   User,
   Sparkles,
   MessageCircle,
+  Dumbbell,
+  Users,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
@@ -35,7 +37,7 @@ import { WaveBackground } from '../../components/animated/WaveBackground';
 import { AnimatedCircularProgress } from '../../components/animated/AnimatedCircularProgress';
 import { NumberTicker } from '../../components/animated/NumberTicker';
 import { AmbientParticles } from '../../components/animated/AmbientParticles';
-import { formatRupees, formatMonthYearPeriod } from '../../utils/format';
+import { formatRupees, formatMonthYearPeriod, formatFullDate } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { Member, CelebrationEventState } from '../../types';
 
@@ -117,7 +119,17 @@ export default function OverviewScreen() {
           {/* Top Bar Header */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
-              <Text style={styles.headerTitle} numberOfLines={1}>{settings.gymName || 'Overview'}</Text>
+              <View style={styles.gymBrandRow}>
+                <View style={styles.brandBadgeMini}>
+                  <Dumbbell size={18} color="#B38A38" strokeWidth={2.4} />
+                </View>
+                <View>
+                  <Text style={styles.headerTitle} numberOfLines={1}>{settings.gymName || 'Royal Gym'}</Text>
+                  <Text style={styles.todayDateText} allowFontScaling={false}>
+                    TODAY • {formatFullDate().toUpperCase()}
+                  </Text>
+                </View>
+              </View>
             </View>
 
             {/* Right Action Icons */}
@@ -133,6 +145,79 @@ export default function OverviewScreen() {
                 <User size={18} color="#0066FF" strokeWidth={2} />
               </ScalePressable>
             </View>
+          </View>
+
+          {/* Quick Glance Micro-Chips */}
+          <View style={styles.glanceChipsContainer}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.glanceChipsScroll}
+            >
+              {/* Chip 1: Settlement Rate */}
+              <ScalePressable
+                style={[styles.glanceChip, styles.glanceChipGreen]}
+                onPress={() => {
+                  playTaptic('selection');
+                  router.push('/(tabs)/payments');
+                }}
+                scaleTo={0.96}
+                haptic="none"
+              >
+                <TrendingUp size={12} color="#059669" strokeWidth={2.4} />
+                <Text style={styles.glanceChipTextGreen} allowFontScaling={false}>
+                  {stats.settlementRatio}% Settled
+                </Text>
+              </ScalePressable>
+
+              {/* Chip 2: Active Members */}
+              <ScalePressable
+                style={[styles.glanceChip, styles.glanceChipBlue]}
+                onPress={() => {
+                  playTaptic('selection');
+                  router.push('/(tabs)/members');
+                }}
+                scaleTo={0.96}
+                haptic="none"
+              >
+                <Users size={12} color="#0066FF" strokeWidth={2.4} />
+                <Text style={styles.glanceChipTextBlue} allowFontScaling={false}>
+                  {stats.activeCount} Active
+                </Text>
+              </ScalePressable>
+
+              {/* Chip 3: Pending Dues */}
+              <ScalePressable
+                style={[styles.glanceChip, styles.glanceChipRose]}
+                onPress={() => {
+                  playTaptic('selection');
+                  router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
+                }}
+                scaleTo={0.96}
+                haptic="none"
+              >
+                <Clock size={12} color="#E11D48" strokeWidth={2.4} />
+                <Text style={styles.glanceChipTextRose} allowFontScaling={false}>
+                  {stats.pendingCount} Pending
+                </Text>
+              </ScalePressable>
+
+              {/* Chip 4: Paid this cycle */}
+              <ScalePressable
+                style={[styles.glanceChip, styles.glanceChipAmber]}
+                onPress={() => {
+                  playTaptic('selection');
+                  router.push({ pathname: '/(tabs)/members', params: { filter: 'paid' } });
+                }}
+                scaleTo={0.96}
+                haptic="none"
+              >
+                <Sparkles size={12} color="#B45309" strokeWidth={2.4} />
+                <Text style={styles.glanceChipTextAmber} allowFontScaling={false}>
+                  {stats.paidCount} Paid Up
+                </Text>
+              </ScalePressable>
+            </ScrollView>
           </View>
 
           {/* ========================================================
@@ -595,28 +680,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8F9FA',
   },
-  quickPayOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  quickPayCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 22,
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-  },
-  quickPayTitle: { fontSize: 20, fontWeight: '800', color: '#111827', textAlign: 'center' },
-  quickPaySubtitle: { fontSize: 14, color: '#6B7280', textAlign: 'center', marginTop: 6 },
-  quickPayActions: { flexDirection: 'row', gap: 12, marginTop: 22 },
-  quickPayCash: { flex: 1, backgroundColor: '#10B981', borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
-  quickPayUpi: { flex: 1, backgroundColor: '#007AFF', borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
-  quickPayActionText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  quickPayCancel: { alignItems: 'center', paddingVertical: 14 },
-  quickPayCancelText: { color: '#6B7280', fontSize: 15, fontWeight: '600' },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 8,
@@ -633,28 +696,49 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 14,
+    marginBottom: 10,
     paddingTop: 4,
   },
   headerLeft: {
+    flex: 1,
+  },
+  gymBrandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
+  },
+  brandBadgeMini: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(197, 160, 89, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(197, 160, 89, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 34,
+    fontSize: 26,
     fontWeight: '800',
-    letterSpacing: -0.6,
+    letterSpacing: -0.5,
     color: '#0F172A',
+  },
+  todayDateText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#94A3B8',
+    letterSpacing: 0.8,
+    marginTop: 1,
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginLeft: 8,
   },
   profileCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: '#E5F0FF',
     justifyContent: 'center',
     alignItems: 'center',
@@ -663,6 +747,61 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 5,
     elevation: 2,
+  },
+
+  /* Quick Glance Micro-Chips */
+  glanceChipsContainer: {
+    marginBottom: 14,
+    marginHorizontal: -16,
+  },
+  glanceChipsScroll: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  glanceChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5.5,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  glanceChipGreen: {
+    backgroundColor: '#F0FDF4',
+    borderColor: 'rgba(16, 185, 129, 0.25)',
+  },
+  glanceChipTextGreen: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#059669',
+  },
+  glanceChipBlue: {
+    backgroundColor: '#EFF6FF',
+    borderColor: 'rgba(0, 102, 255, 0.22)',
+  },
+  glanceChipTextBlue: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0066FF',
+  },
+  glanceChipRose: {
+    backgroundColor: '#FFF1F2',
+    borderColor: 'rgba(244, 63, 94, 0.22)',
+  },
+  glanceChipTextRose: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#E11D48',
+  },
+  glanceChipAmber: {
+    backgroundColor: '#FFFBEB',
+    borderColor: 'rgba(245, 158, 11, 0.25)',
+  },
+  glanceChipTextAmber: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#B45309',
   },
 
   /* =====================================
