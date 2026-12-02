@@ -34,6 +34,7 @@ import {
   ImageIcon,
   X,
   RotateCcw,
+  Moon,
 } from 'lucide-react-native';
 import { useGym, DEFAULT_PLANS } from '../../context/GymContext';
 import { useRoyalAlert } from '../../context/AlertContext';
@@ -75,6 +76,7 @@ export default function MemberDetailScreen() {
     recordCustomPayment,
     deleteMember,
     unarchiveMember,
+    waiveMemberFee,
     updateMember,
     updateMemberPhoto,
     isHydrated,
@@ -93,8 +95,9 @@ export default function MemberDetailScreen() {
   const [isReminderOpen, setIsReminderOpen] = useState(false);
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
 
-  // Delete Confirm State
+  // Delete & Waive Confirm State
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
+  const [isWaiveAlertOpen, setIsWaiveAlertOpen] = useState(false);
 
   // Edit Member State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -446,6 +449,20 @@ export default function MemberDetailScreen() {
     });
   };
 
+  const confirmWaiveFee = () => {
+    if (!member) return;
+    setIsWaiveAlertOpen(false);
+    const success = waiveMemberFee(member.id);
+    if (success) {
+      playTaptic('success');
+      showAlert({
+        title: 'Fee Waived',
+        message: `${member.fullName}'s pending fee has been waived for this cycle.`,
+        type: 'success',
+      });
+    }
+  };
+
   const confirmDelete = () => {
     setIsDeleteAlertOpen(false);
     playTaptic('success');
@@ -692,6 +709,20 @@ export default function MemberDetailScreen() {
               ? 'Clear outstanding balance and renew membership cycle'
               : `Member is up to date • Tap to pay advance for next cycle`}
           </Text>
+
+          {hasDue && !member.isArchived && (
+            <ScalePressable
+              style={styles.waiveCtaBtn}
+              onPress={() => {
+                playTaptic('selection');
+                setIsWaiveAlertOpen(true);
+              }}
+              haptic="selection"
+            >
+              <Moon size={16} color="#007AFF" strokeWidth={2.2} />
+              <Text style={styles.waiveCtaText}>Waive This Month&apos;s Fee</Text>
+            </ScalePressable>
+          )}
         </View>
 
         {/* ========================================================
@@ -981,6 +1012,17 @@ export default function MemberDetailScreen() {
         cancelText="Cancel"
         onConfirm={confirmDelete}
         onCancel={() => setIsDeleteAlertOpen(false)}
+      />
+
+      {/* Waive Fee Confirmation Alert */}
+      <RoyalAlertDialog
+        visible={isWaiveAlertOpen}
+        title="Waive Pending Fee?"
+        message={`Waive ${formatRupees(member.dueAmount)} for ${member.fullName}? Their pending balance will be marked as Waived (₹0) and the billing cycle will advance.`}
+        confirmText="Waive Fee"
+        cancelText="Cancel"
+        onConfirm={confirmWaiveFee}
+        onCancel={() => setIsWaiveAlertOpen(false)}
       />
 
       {/* Edit Validation Alert */}
@@ -1464,6 +1506,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#8E8E93',
     textAlign: 'center',
+  },
+  waiveCtaBtn: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    marginTop: 6,
+    borderRadius: 14,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  waiveCtaText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#007AFF',
   },
 
   /* Jio-Style Active Pack Card */
