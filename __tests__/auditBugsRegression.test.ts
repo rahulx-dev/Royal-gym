@@ -994,4 +994,81 @@ describe('Audit Bugs Regression Verification', () => {
     expect(resApr.updatedMembers[0].dueAmount).toBe(1400);
     expect(resApr.updatedMembers[0].nextDueDate).toBe('2026-07-05');
   });
+
+  it('Sub-cycle advance refund via applyRefundToMember: rewinds cycle when payment crossed cycle boundary with prior advanceCredit, keeps anchor when sub-cycle stayed in advanceCredit', () => {
+    // Case A: Member had ₹300 advanceCredit + anchor 2027-01-05, paid ₹200 -> anchor stepped to 2027-02-05, advanceCredit became 0.
+    // Refunding ₹200 must rewind 1 cycle to 2027-01-05 and restore ₹300 advanceCredit!
+    const memberAfterCrossing: Member = {
+      id: 'M-ADV-CROSS',
+      fullName: 'Vikram Singh',
+      status: 'PAID',
+      dueAmount: 0,
+      totalPaid: 500,
+      plan: '1 Month Plan',
+      planFee: 500,
+      advanceCredit: undefined,
+      joinedDate: '05 Dec 2026',
+      billingStartDate: '2026-12-05',
+      nextDueDate: '2027-02-05',
+      lastBilledPeriod: 'January 2027',
+      admissionStatus: 'Paid',
+      history: [],
+    };
+    const crossingTxn: PaymentTransaction = {
+      id: 'TXN-ADV-200',
+      receiptNumber: 'RG-2026-2001',
+      memberId: 'M-ADV-CROSS',
+      memberName: 'Vikram Singh',
+      memberPhone: '9876543210',
+      memberInitials: 'VS',
+      amount: 200,
+      mode: 'UPI',
+      dateGroup: 'TODAY',
+      dateStr: '02 Dec 2026',
+      time: '10:00 AM',
+      status: 'Completed',
+      createdAt: '2026-12-02T10:00:00.000Z',
+      previousNextDueDate: '2027-01-05',
+    };
+
+    const refundedCrossed = applyRefundToMember(
+      memberAfterCrossing,
+      crossingTxn,
+      'Wrong entry',
+      MOCK_SETTINGS,
+      new Date('2026-12-02T11:00:00.000Z')
+    );
+    expect(refundedCrossed.nextDueDate).toBe('2027-01-05');
+    expect(refundedCrossed.advanceCredit).toBe(300);
+    expect(refundedCrossed.dueAmount).toBe(0);
+    expect(refundedCrossed.totalPaid).toBe(300);
+
+    // Case B: Member 4 cycles ahead (anchor 2027-04-05) pays ₹200 extra (held in advanceCredit = 200, anchor unchanged).
+    // Refunding ₹200 keeps anchor at 2027-04-05 and clears advanceCredit to 0!
+    const memberSubCycleOnly: Member = {
+      ...memberAfterCrossing,
+      id: 'M-ADV-SUB',
+      nextDueDate: '2027-04-05',
+      advanceCredit: 200,
+      totalPaid: 2200,
+    };
+    const subCycleTxn: PaymentTransaction = {
+      ...crossingTxn,
+      id: 'TXN-ADV-SUB',
+      memberId: 'M-ADV-SUB',
+      previousNextDueDate: '2027-04-05',
+    };
+
+    const refundedSub = applyRefundToMember(
+      memberSubCycleOnly,
+      subCycleTxn,
+      'Refund extra',
+      MOCK_SETTINGS,
+      new Date('2026-12-02T11:00:00.000Z')
+    );
+    expect(refundedSub.nextDueDate).toBe('2027-04-05');
+    expect(refundedSub.advanceCredit).toBeUndefined();
+    expect(refundedSub.dueAmount).toBe(0);
+    expect(refundedSub.totalPaid).toBe(2000);
+  });
 });

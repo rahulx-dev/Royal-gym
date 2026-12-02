@@ -6,7 +6,6 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  Image,
   Platform,
 } from 'react-native';
 import Animated, {
@@ -21,6 +20,7 @@ import { Member } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
+import { MemberAvatar } from './MemberAvatar';
 
 interface QuickPaySheetProps {
   member: Member | null;
@@ -113,13 +113,12 @@ export const QuickPaySheet: React.FC<QuickPaySheetProps> = ({
           {/* Member Header Information */}
           <View style={styles.memberHeader}>
             <View style={styles.avatar}>
-              {member.photoUri ? (
-                <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
-              ) : (
-                <Text style={styles.avatarText} allowFontScaling={false}>
-                  {member.initials}
-                </Text>
-              )}
+              <MemberAvatar
+                photoUri={member.photoUri}
+                initials={member.initials}
+                imageStyle={styles.avatarImage}
+                textStyle={styles.avatarText}
+              />
             </View>
 
             <View style={styles.memberMeta}>

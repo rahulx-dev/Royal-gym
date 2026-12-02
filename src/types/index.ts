@@ -98,7 +98,7 @@ export interface PaymentReceipt {
   gymName: string;
   location: string;
   remainingDue: number;
-  status?: 'Completed' | 'Pending' | 'Refunded';
+  status?: 'Completed' | 'Pending' | 'Refunded' | 'Waived';
   refundedAt?: string;
   refundReason?: string;
 }

@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -31,6 +30,7 @@ import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { FirstRunSetupModal } from '../../components/FirstRunSetupModal';
 import { QuickPaySheet } from '../../components/QuickPaySheet';
+import { MemberAvatar } from '../../components/MemberAvatar';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { FloatingCoin } from '../../components/animated/FloatingCoin';
 import { WaveBackground } from '../../components/animated/WaveBackground';
@@ -500,11 +500,12 @@ export default function OverviewScreen() {
                   <View style={styles.dueItemLeft}>
                     {/* Circle Avatar with Photo or Initials */}
                     <View style={styles.avatarCircle}>
-                      {member.photoUri ? (
-                        <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
-                      ) : (
-                        <Text style={styles.avatarText} allowFontScaling={false}>{member.initials}</Text>
-                      )}
+                      <MemberAvatar
+                        photoUri={member.photoUri}
+                        initials={member.initials}
+                        imageStyle={styles.avatarImage}
+                        textStyle={styles.avatarText}
+                      />
                     </View>
 
                     <View style={styles.dueItemDetails}>

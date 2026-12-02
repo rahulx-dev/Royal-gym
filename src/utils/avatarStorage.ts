@@ -110,6 +110,34 @@ export async function readAvatarAsBase64DataUri(localUri?: string | null): Promi
 }
 
 /**
+ * Writes an embedded `data:image/...;base64,...` URI (e.g., from a restored JSON backup)
+ * into `FileSystem.documentDirectory + 'avatars/'` on native mobile so AsyncStorage
+ * stays compact and never hits Android SQLite CursorWindow row limits.
+ */
+export async function persistBase64AvatarToFile(uri?: string | null): Promise<string | undefined> {
+  if (!uri) return undefined;
+  if (Platform.OS === 'web' || !FileSystem.documentDirectory) {
+    return uri;
+  }
+  const match = uri.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
+  if (!match || !match[1]) {
+    return uri;
+  }
+
+  try {
+    await ensureAvatarDirExists();
+    const filename = `avatar_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
+    const destUri = `${AVATAR_DIR}${filename}`;
+    await FileSystem.writeAsStringAsync(destUri, match[1], {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return destUri;
+  } catch {
+    return uri;
+  }
+}
+
+/**
  * Launches the device camera, crops to 1:1 square, compresses to 400x400 @ 0.7 JPEG,
  * and returns the local documentDirectory URI.
  */

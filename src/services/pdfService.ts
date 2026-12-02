@@ -841,10 +841,31 @@ export async function generateAndShareGymReportPdf(params: {
  * or printed directly when view-shot image capture is unavailable.
  */
 export async function generateThermalReceiptPdfUri(receipt: PaymentReceipt): Promise<string> {
-  const isCleared = receipt.remainingDue <= 0;
-  const isUnpaid = receipt.amount <= 0 && receipt.remainingDue > 0;
-  const stampText = isCleared ? 'PAID' : isUnpaid ? 'DUE' : 'PARTIAL PAID';
-  const stampColor = isCleared ? '#10B981' : isUnpaid ? '#EF4444' : '#0D9488';
+  const isRefunded = receipt.status === 'Refunded';
+  const remainingDue = Math.max(0, receipt.remainingDue || 0);
+  const isWaived = receipt.status === 'Waived' || (receipt.amount <= 0 && remainingDue === 0);
+  const isCleared = remainingDue <= 0 && receipt.amount > 0;
+  const isUnpaid = receipt.amount <= 0 && remainingDue > 0;
+  const stampText = isRefunded
+    ? 'REFUNDED'
+    : isWaived
+    ? receipt.status === 'Waived'
+      ? 'WAIVED'
+      : 'SETTLED'
+    : isCleared
+    ? 'PAID'
+    : isUnpaid
+    ? 'DUE'
+    : 'PARTIAL PAID';
+  const stampColor = isRefunded
+    ? '#DC2626'
+    : isWaived
+    ? '#007AFF'
+    : isCleared
+    ? '#10B981'
+    : isUnpaid
+    ? '#EF4444'
+    : '#0D9488';
 
   const html = `
     <!DOCTYPE html>

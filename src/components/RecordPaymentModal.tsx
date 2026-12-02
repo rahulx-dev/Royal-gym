@@ -10,7 +10,6 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Image,
 } from 'react-native';
 import {
   IndianRupee,
@@ -29,6 +28,7 @@ import { parseFlexibleDate } from '../utils/migrations';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { RoyalAlertDialog } from './RoyalActionSheet';
+import { MemberAvatar } from './MemberAvatar';
 import { styles } from './RecordPaymentModal.styles';
 
 interface RecordPaymentModalProps {
@@ -315,13 +315,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         haptic="light"
                       >
                         <View style={[styles.rowAvatar, isSelected && styles.rowAvatarSelected, { overflow: 'hidden' }]}>
-                          {m.photoUri ? (
-                            <Image source={{ uri: m.photoUri }} style={{ width: '100%', height: '100%' }} />
-                          ) : (
-                            <Text style={[styles.rowAvatarText, isSelected && styles.rowAvatarTextSelected]}>
-                              {m.initials}
-                            </Text>
-                          )}
+                          <MemberAvatar
+                            photoUri={m.photoUri}
+                            initials={m.initials}
+                            imageStyle={{ width: '100%', height: '100%' }}
+                            textStyle={[styles.rowAvatarText, isSelected && styles.rowAvatarTextSelected]}
+                          />
                         </View>
 
                         <View style={styles.rowMemberInfo}>
@@ -390,11 +389,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       haptic="selection"
                     >
                       <View style={[styles.selectedAvatar, { overflow: 'hidden' }]}>
-                        {selectedMember.photoUri ? (
-                          <Image source={{ uri: selectedMember.photoUri }} style={{ width: '100%', height: '100%' }} />
-                        ) : (
-                          <Text style={styles.selectedAvatarText}>{selectedMember.initials}</Text>
-                        )}
+                        <MemberAvatar
+                          photoUri={selectedMember.photoUri}
+                          initials={selectedMember.initials}
+                          imageStyle={{ width: '100%', height: '100%' }}
+                          textStyle={styles.selectedAvatarText}
+                        />
                       </View>
 
                       <View style={styles.selectedMemberInfo}>
@@ -444,13 +444,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                               haptic="light"
                             >
                               <View style={[styles.quickAvatarCircle, isSelected && styles.quickAvatarCircleActive, { overflow: 'hidden' }]}>
-                                {m.photoUri ? (
-                                  <Image source={{ uri: m.photoUri }} style={{ width: '100%', height: '100%' }} />
-                                ) : (
-                                  <Text style={[styles.quickAvatarText, isSelected && styles.quickAvatarTextActive]}>
-                                    {m.initials}
-                                  </Text>
-                                )}
+                                <MemberAvatar
+                                  photoUri={m.photoUri}
+                                  initials={m.initials}
+                                  imageStyle={{ width: '100%', height: '100%' }}
+                                  textStyle={[styles.quickAvatarText, isSelected && styles.quickAvatarTextActive]}
+                                />
                               </View>
                               <Text style={[styles.quickChipName, isSelected && styles.quickChipNameActive]}>
                                 {m.fullName.split(' ')[0]}

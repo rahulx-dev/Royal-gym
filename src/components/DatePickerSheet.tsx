@@ -191,12 +191,22 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
 
   const handleNextMonth = () => {
     playTaptic('selection');
-    if (selectedMonth === 11 || (selectedYear === currentYear && selectedMonth + 1 > today.getMonth())) {
-      if (selectedYear === currentYear) return;
-      setSelectedYear((y) => y + 1);
-      setSelectedMonth(0);
-    } else {
-      setSelectedMonth((m) => m + 1);
+    let nextYear = selectedYear;
+    let nextMonth = selectedMonth + 1;
+    if (selectedMonth === 11) {
+      if (selectedYear >= currentYear) return;
+      nextYear = selectedYear + 1;
+      nextMonth = 0;
+    } else if (selectedYear === currentYear && nextMonth > today.getMonth()) {
+      return;
+    }
+    setSelectedYear(nextYear);
+    setSelectedMonth(nextMonth);
+    if (nextYear === currentYear && nextMonth === today.getMonth() && selectedDay > today.getDate()) {
+      setSelectedDay(today.getDate());
+      const dd = String(today.getDate()).padStart(2, '0');
+      const mm = String(nextMonth + 1).padStart(2, '0');
+      setManualInput(`${dd}/${mm}/${nextYear}`);
     }
   };
 
@@ -209,8 +219,8 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     } else if (preset === 'firstOfThisMonth') {
       d.setDate(1);
     } else if (preset === 'firstOfLastMonth') {
-      d.setMonth(d.getMonth() - 1);
       d.setDate(1);
+      d.setMonth(d.getMonth() - 1);
     }
     setSelectedYear(d.getFullYear());
     setSelectedMonth(d.getMonth());

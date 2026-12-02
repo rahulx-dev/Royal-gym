@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Modal,
   View,
@@ -132,6 +132,10 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   };
 
   const handleModalClose = () => {
+    if (selectedPhotoUri) {
+      deleteLocalAvatarFile(selectedPhotoUri).catch(() => {});
+    }
+    isSubmittingRef.current = false;
     resetForm();
     onClose();
   };
@@ -143,6 +147,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   // Input strings for Custom Rate modal
   const [inputPlanFee, setInputPlanFee] = useState(String(plans[0]?.fee ?? settings.monthlyFee ?? 500));
   const [inputAdmissionFee, setInputAdmissionFee] = useState(String(settings.admissionFee ?? 0));
+
+  const isSubmittingRef = useRef(false);
 
   // Reset fields when transitioning from hidden to visible
   const [prevVisible, setPrevVisible] = useState(visible);
@@ -238,8 +244,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
   const handleApplyCustomRate = () => {
     playTaptic('success');
-    const pFee = Number(inputPlanFee) || 0;
-    const aFee = Number(inputAdmissionFee) || 0;
+    const pFee = Math.max(0, Math.floor(Number(inputPlanFee.replace(/[^0-9]/g, '')) || 0));
+    const aFee = Math.max(0, Math.floor(Number(inputAdmissionFee.replace(/[^0-9]/g, '')) || 0));
 
     setCustomPlanFee(pFee);
     setOverrideAdmissionFee(aFee);
@@ -248,6 +254,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   };
 
   const handleSave = (payLaterOverride?: boolean) => {
+    if (isSubmittingRef.current) return;
     const finalPayLater = payLaterOverride !== undefined ? payLaterOverride : isPayLater;
 
     if (!fullName.trim()) {
@@ -290,38 +297,52 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       }
     }
 
+    isSubmittingRef.current = true;
     playTaptic('success');
     const initialPaid = finalPayLater ? 0 : netTotal;
 
-    onAdd(
-      fullName.trim(),
-      canonicalPhone,
-      currentPlanName,
-      currentPlanFee,
-      customAdmissionFee,
-      initialPaid,
-      paymentMode,
-      joiningDateStr,
-      selectedPhotoUri || undefined,
-      finalDiscount
-    );
-
-    // Reset fields
-    setFullName('');
-    setPhone('');
-    setSelectedPlanId(plans[0]?.id || 'plan_1');
-    setCustomPlanFee(null);
-    setOverrideAdmissionFee(null);
-    setDiscountStr('');
-    setIsPayLater(false);
-    setSelectedPhotoUri(null);
-    setSelectedJoiningDate(new Date());
-    setIsCustomDate(false);
-    onClose();
+    try {
+      onAdd(
+        fullName.trim(),
+        canonicalPhone,
+        currentPlanName,
+        currentPlanFee,
+        customAdmissionFee,
+        initialPaid,
+        paymentMode,
+        joiningDateStr,
+        selectedPhotoUri || undefined,
+        finalDiscount
+      );
+    } finally {
+      // Reset fields
+      setFullName('');
+      setPhone('');
+      setSelectedPlanId(plans[0]?.id || 'plan_1');
+      setCustomPlanFee(null);
+      setOverrideAdmissionFee(null);
+      setDiscountStr('');
+      setIsPayLater(false);
+      setSelectedPhotoUri(null);
+      setSelectedJoiningDate(new Date());
+      setIsCustomDate(false);
+      onClose();
+      setTimeout(() => {
+        isSubmittingRef.current = false;
+      }, 600);
+    }
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={handleModalClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onShow={() => {
+        isSubmittingRef.current = false;
+      }}
+      onRequestClose={handleModalClose}
+    >
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         {/* ========================================================
             1. TOP NAVIGATION BAR (< Members | Add Member | Avatar)

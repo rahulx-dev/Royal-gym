@@ -6,7 +6,6 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  Image,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +26,7 @@ import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
+import { MemberAvatar } from '../../components/MemberAvatar';
 import { formatRupees } from '../../utils/format';
 import { playTaptic } from '../../utils/haptics';
 import { Member, PaymentReceipt, CelebrationEventState } from '../../types';
@@ -70,6 +70,7 @@ export default function MembersScreen() {
   const [isReminderOpen, setIsReminderOpen] = useState(false);
 
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
+  const [queuedReceiptSlip, setQueuedReceiptSlip] = useState<PaymentReceipt | null>(null);
   const [celebration, setCelebration] = useState<CelebrationEventState>({
     visible: false,
     memberName: '',
@@ -149,11 +150,12 @@ export default function MembersScreen() {
           >
             {/* Avatar with Photo or Initials */}
             <View style={styles.avatar}>
-              {member.photoUri ? (
-                <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
-              ) : (
-                <Text style={styles.avatarText} allowFontScaling={false}>{member.initials}</Text>
-              )}
+              <MemberAvatar
+                photoUri={member.photoUri}
+                initials={member.initials}
+                imageStyle={styles.avatarImage}
+                textStyle={styles.avatarText}
+              />
             </View>
 
             {/* Full Name & Plan subtitle */}
@@ -364,6 +366,9 @@ export default function MembersScreen() {
           onClose={() => setIsAddOpen(false)}
           onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
             const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+            if (receipt && initPaid > 0) {
+              setQueuedReceiptSlip(receipt);
+            }
             setCelebration({
               visible: true,
               amount: receipt?.amount,
@@ -372,9 +377,6 @@ export default function MembersScreen() {
               title: initPaid > 0 ? 'Member Enrolled & Paid' : 'Member Enrolled!',
               subtitle: initPaid > 0 ? undefined : 'Welcome to the Royal Family 🎉',
             });
-            if (receipt && initPaid > 0) {
-              setActiveReceiptSlip(receipt);
-            }
           }}
         />
       )}
@@ -409,7 +411,14 @@ export default function MembersScreen() {
           receiptNumber={celebration.receiptNumber}
           title={celebration.title}
           subtitle={celebration.subtitle}
-          onClose={() => setCelebration((prev) => ({ ...prev, visible: false }))}
+          onClose={() => {
+            setCelebration((prev) => ({ ...prev, visible: false }));
+            if (queuedReceiptSlip) {
+              const nextReceipt = queuedReceiptSlip;
+              setQueuedReceiptSlip(null);
+              setActiveReceiptSlip(nextReceipt);
+            }
+          }}
         />
       )}
     </SafeAreaView>

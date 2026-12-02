@@ -132,11 +132,15 @@ export default function SettingsScreen() {
       });
       return;
     }
-    const sanitizedPlans = editablePlans.map((p) => ({
-      ...p,
-      durationMonths: Math.max(1, p.durationMonths || 1),
-      fee: Math.max(0, p.fee || 0),
-    }));
+    const sanitizedPlans = editablePlans.map((p) => {
+      const duration = Math.max(1, p.durationMonths || 1);
+      return {
+        ...p,
+        name: p.name.trim() || `${duration} ${duration === 1 ? 'Month' : 'Months'} Plan`,
+        durationMonths: duration,
+        fee: Math.max(0, p.fee || 0),
+      };
+    });
     updateSettings({ plans: sanitizedPlans });
     playTaptic('success');
     setActiveModal(null);

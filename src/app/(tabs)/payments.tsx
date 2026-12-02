@@ -91,6 +91,7 @@ export default function PaymentsScreen() {
   const [selectedMonthOffset, setSelectedMonthOffset] = useState(0);
 
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
+  const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
 
   // Calculate current month display with offset
   const targetDate = useMemo(() => {
@@ -837,7 +838,7 @@ export default function PaymentsScreen() {
         <RecordPaymentModal
           visible={isRecordOpen}
           onClose={() => setIsRecordOpen(false)}
-          members={members.filter((m) => !m.isArchived)}
+          members={activeMembers}
           onRecord={(id, amt, m, note) => {
             const receipt = recordCustomPayment(id, amt, m, note);
             if (receipt) {

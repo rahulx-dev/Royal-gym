@@ -52,6 +52,7 @@ import {
 import {
   readAvatarAsBase64DataUri,
   deleteLocalAvatarFile,
+  persistBase64AvatarToFile,
 } from '../utils/avatarStorage';
 
 export {
@@ -190,7 +191,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const receiptSeqRef = useRef(1001);
   const memberSeqRef = useRef(101);
+  const membersRef = useRef<Member[]>(INITIAL_MEMBERS);
+  const settingsRef = useRef<GymSettings>(INITIAL_SETTINGS);
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    membersRef.current = members;
+  }, [members]);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   useEffect(() => {
     receiptSeqRef.current = receiptSeq;
@@ -471,26 +482,29 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isHydrated) return;
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'active') {
-        setMembers((currentMembers) => {
-          const { updatedMembers, newTransactions } = processRecurringBilling(
-            currentMembers,
-            settings,
-            () => {
-              const cur = receiptSeqRef.current;
-              receiptSeqRef.current = cur + 1;
-              setReceiptSeq(cur + 1);
-              return generateReceiptNumber(cur, getGymPrefix(settings.gymName));
-            }
-          );
-          if (newTransactions.length > 0) {
-            setPayments((prev) => [...newTransactions, ...prev]);
+        const currentMembers = membersRef.current;
+        const currentSettings = settingsRef.current;
+        const { updatedMembers, newTransactions } = processRecurringBilling(
+          currentMembers,
+          currentSettings,
+          () => {
+            const cur = receiptSeqRef.current;
+            receiptSeqRef.current = cur + 1;
+            setReceiptSeq(cur + 1);
+            return generateReceiptNumber(cur, getGymPrefix(currentSettings.gymName));
           }
-          return updatedMembers;
-        });
+        );
+        if (updatedMembers !== currentMembers) {
+          membersRef.current = updatedMembers;
+          setMembers(updatedMembers);
+        }
+        if (newTransactions.length > 0) {
+          setPayments((prev) => [...newTransactions, ...prev]);
+        }
       }
     });
     return () => subscription.remove();
-  }, [isHydrated, settings]);
+  }, [isHydrated]);
 
   // Mark Member Paid (Fixes double nextDueDate advancement & double advanceCredit deduction)
   const markMemberPaid = (memberId: string, mode: PaymentMode = 'UPI'): PaymentReceipt | null => {
@@ -1640,8 +1654,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       : settings;
 
+    const membersWithPersistedPhotos = await Promise.all(
+      backup.members.map(async (m) => {
+        if (!m.photoUri || !m.photoUri.startsWith('data:image/')) return m;
+        const fileUri = await persistBase64AvatarToFile(m.photoUri);
+        return {
+          ...m,
+          photoUri: fileUri || m.photoUri,
+        };
+      })
+    );
+
     const migrated = migrateToV3({
-      members: backup.members,
+      members: membersWithPersistedPhotos,
       payments: backup.payments,
       settings: mergedSettings,
       receiptSeq: backup.receiptSeq,

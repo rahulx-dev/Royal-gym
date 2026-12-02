@@ -139,8 +139,13 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
       ? receipt.totalFee
       : receipt.amount + (receipt.remainingDue || 0);
   const remainingDue = Math.max(0, receipt.remainingDue || 0);
+  const isWaived = receipt.status === 'Waived' || (receipt.amount <= 0 && remainingDue === 0);
   const isFullyPaid = remainingDue === 0 && receipt.amount > 0;
   const isUnpaidDue = receipt.amount <= 0 && remainingDue > 0;
+
+  const effectiveReceipt: PaymentReceipt = isRefunded
+    ? { ...receipt, status: 'Refunded' }
+    : receipt;
 
   const stampConfig = isRefunded
     ? {
@@ -148,6 +153,13 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         borderColor: '#DC2626',
         textColor: '#DC2626',
         bgColor: 'rgba(220, 38, 38, 0.08)',
+      }
+    : isWaived
+    ? {
+        label: receipt.status === 'Waived' ? 'WAIVED' : 'SETTLED',
+        borderColor: '#007AFF',
+        textColor: '#007AFF',
+        bgColor: 'rgba(0, 122, 255, 0.08)',
       }
     : isFullyPaid
     ? {
@@ -201,11 +213,11 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
       }
 
       // Fallback: direct WhatsApp deep link with formatted receipt text
-      const waUrl = getWhatsAppReceiptUrl(receipt);
+      const waUrl = getWhatsAppReceiptUrl(effectiveReceipt);
       try {
         await Linking.openURL(waUrl);
       } catch {
-        const pdfUri = await generateThermalReceiptPdfUri(receipt);
+        const pdfUri = await generateThermalReceiptPdfUri(effectiveReceipt);
         const canSharePdf = await Sharing.isAvailableAsync();
         if (canSharePdf) {
           await Sharing.shareAsync(pdfUri, {
@@ -251,7 +263,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         }
       }
 
-      const pdfUri = await generateThermalReceiptPdfUri(receipt);
+      const pdfUri = await generateThermalReceiptPdfUri(effectiveReceipt);
       const canShare = await Sharing.isAvailableAsync();
       if (canShare && Platform.OS !== 'web') {
         await Sharing.shareAsync(pdfUri, {

@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Image,
   Linking,
   Modal,
   TextInput,
@@ -43,6 +42,7 @@ import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import { MemberAvatar } from '../../components/MemberAvatar';
 import {
   pickAvatarFromCamera,
   pickAvatarFromGallery,
@@ -54,6 +54,7 @@ import {
   formatFullDate,
   formatMonthYearPeriod,
   isValidIndianPhone,
+  getStandardIndian10Digit,
   toLocalISODate,
 } from '../../utils/format';
 import {
@@ -61,6 +62,7 @@ import {
   calculateNextDueDate,
   resolvePlanDurationMonths,
 } from '../../utils/migrations';
+import { rewindDueDate } from '../../utils/billing';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentReceipt } from '../../types';
 
@@ -68,6 +70,7 @@ export default function MemberDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     members,
+    payments,
     settings,
     recordCustomPayment,
     deleteMember,
@@ -144,8 +147,15 @@ export default function MemberDetailScreen() {
         settings,
         member.planDurationMonths
       );
-      effectiveStart = new Date(endDate);
-      effectiveStart.setMonth(effectiveStart.getMonth() - Math.max(1, durationMonths));
+      const rewoundIso = rewindDueDate(toLocalISODate(endDate), Math.max(1, durationMonths));
+      const parsedRewound = rewoundIso ? parseFlexibleDate(rewoundIso) : undefined;
+      if (parsedRewound && !isNaN(parsedRewound.getTime())) {
+        effectiveStart = parsedRewound;
+      } else {
+        effectiveStart = new Date(endDate);
+        effectiveStart.setDate(1);
+        effectiveStart.setMonth(effectiveStart.getMonth() - Math.max(1, durationMonths));
+      }
     }
 
     const startDateStr = formatFullDate(effectiveStart);
@@ -348,9 +358,11 @@ export default function MemberDetailScreen() {
       return;
     }
 
+    const normalizedPhone = editPhone.trim() ? getStandardIndian10Digit(editPhone.trim()) : '';
+
     const success = updateMember(member.id, {
       fullName: trimmed,
-      phone: editPhone.trim(),
+      phone: normalizedPhone,
       plan: selectedPlan.name,
       planFee: feeNum,
       planDurationMonths: selectedPlan.durationMonths || 1,
@@ -456,6 +468,10 @@ export default function MemberDetailScreen() {
         ? `${formatFullDate(startParsed)} to ${formatFullDate(endParsed)}`
         : undefined;
 
+    const matchedTxn = item.receiptNumber
+      ? payments.find((p) => p.receiptNumber === item.receiptNumber)
+      : undefined;
+
     const receipt: PaymentReceipt = {
       receiptNumber: item.receiptNumber || 'RG-2026-REC',
       date: item.date || formatDate(new Date()),
@@ -472,6 +488,7 @@ export default function MemberDetailScreen() {
       gymName: settings.gymName,
       location: settings.gymAddress || settings.location,
       remainingDue: item.remainingBalance ?? 0,
+      status: item.status === 'Waived' ? 'Waived' : matchedTxn?.status,
     };
     setActiveReceiptSlip(receipt);
   };
@@ -535,11 +552,12 @@ export default function MemberDetailScreen() {
               }}
               activeOpacity={0.8}
             >
-              {member.photoUri ? (
-                <Image source={{ uri: member.photoUri }} style={styles.avatarImage} />
-              ) : (
-                <Text style={styles.avatarText}>{member.initials}</Text>
-              )}
+              <MemberAvatar
+                photoUri={member.photoUri}
+                initials={member.initials}
+                imageStyle={styles.avatarImage}
+                textStyle={styles.avatarText}
+              />
               <View style={styles.cameraIconBadge}>
                 <Camera size={11} color="#FFFFFF" strokeWidth={2.4} />
               </View>

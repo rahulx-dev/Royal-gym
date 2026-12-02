@@ -584,7 +584,6 @@ export const applyRefundToMember = (
     settings,
     m.planDurationMonths
   );
-  const cyclesInTxn = netCharge > 0 ? Math.floor(refundAmount / netCharge) : 1;
 
   let newAdvance = 0;
   let newDue = m.dueAmount;
@@ -629,6 +628,28 @@ export const applyRefundToMember = (
     if (wasAdvancePayment) {
       if (existingAdvance >= refundAmount) {
         newAdvance = existingAdvance - refundAmount;
+      } else if (netCharge > 0 && m.nextDueDate) {
+        const shortfall = refundAmount - existingAdvance;
+        const cyclesToRewind = Math.ceil(shortfall / netCharge);
+        newAdvance = cyclesToRewind * netCharge - shortfall;
+
+        if (cyclesToRewind > 0) {
+          const monthsToRewind = cyclesToRewind * durationMonths;
+          restoredNextDueDate =
+            rewindDueDate(m.nextDueDate, monthsToRewind) || targetTxn.previousNextDueDate || m.nextDueDate;
+
+          if (restoredNextDueDate) {
+            const parsedRestored = parseFlexibleDate(restoredNextDueDate);
+            if (!isNaN(parsedRestored.getTime())) {
+              const prevPeriodDate = new Date(
+                parsedRestored.getFullYear(),
+                parsedRestored.getMonth() - 1,
+                1
+              );
+              restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
+            }
+          }
+        }
       } else {
         newAdvance = 0;
       }
@@ -639,24 +660,6 @@ export const applyRefundToMember = (
         const remainingRefund = refundAmount - existingAdvance;
         newAdvance = 0;
         newDue = m.dueAmount + remainingRefund;
-      }
-    }
-
-    if (wasAdvancePayment && m.nextDueDate && cyclesInTxn > 0) {
-      const monthsToRewind = cyclesInTxn * durationMonths;
-      restoredNextDueDate =
-        rewindDueDate(m.nextDueDate, monthsToRewind) || targetTxn.previousNextDueDate || m.nextDueDate;
-    }
-
-    if (wasAdvancePayment && cyclesInTxn > 0 && restoredNextDueDate) {
-      const parsedRestored = parseFlexibleDate(restoredNextDueDate);
-      if (!isNaN(parsedRestored.getTime())) {
-        const prevPeriodDate = new Date(
-          parsedRestored.getFullYear(),
-          parsedRestored.getMonth() - 1,
-          1
-        );
-        restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
       }
     }
   }

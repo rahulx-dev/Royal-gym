@@ -8,7 +8,6 @@ import {
   Pressable,
   ScrollView,
   Linking,
-  Image,
   TextInput,
   KeyboardAvoidingView,
   Platform,
@@ -31,11 +30,12 @@ import {
   Check,
 } from 'lucide-react-native';
 import { Member, MemberHistoryItem, PaymentReceipt } from '../types';
-import { formatRupees, isValidIndianPhone } from '../utils/format';
+import { formatRupees, isValidIndianPhone, getStandardIndian10Digit } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { ReceiptSlipModal } from './ReceiptSlipModal';
 import { RoyalActionSheet, RoyalAlertDialog } from './RoyalActionSheet';
+import { MemberAvatar } from './MemberAvatar';
 import { useGym, DEFAULT_PLANS } from '../context/GymContext';
 import {
   pickAvatarFromCamera,
@@ -196,6 +196,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       gymName: settings.gymName || 'Royal Gym',
       location: settings.gymAddress || settings.location || '',
       remainingDue,
+      status: h.status === 'Waived' ? 'Waived' : matchedTxn?.status,
     };
 
     setSelectedSlipReceipt(receiptObj);
@@ -302,9 +303,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       return;
     }
 
+    const normalizedPhone = editPhone.trim() ? getStandardIndian10Digit(editPhone.trim()) : '';
+
     const success = updateMember(member.id, {
       fullName: trimmed,
-      phone: editPhone.trim(),
+      phone: normalizedPhone,
       plan: selectedPlan.name,
       planFee: feeNum,
       planDurationMonths: selectedPlan.durationMonths || 1,
@@ -376,11 +379,12 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 activeOpacity={0.82}
               >
                 <View style={styles.largeAvatar}>
-                  {member.photoUri ? (
-                    <Image source={{ uri: member.photoUri }} style={styles.largeAvatarImage} />
-                  ) : (
-                    <Text style={styles.largeAvatarText}>{member.initials}</Text>
-                  )}
+                  <MemberAvatar
+                    photoUri={member.photoUri}
+                    initials={member.initials}
+                    imageStyle={styles.largeAvatarImage}
+                    textStyle={styles.largeAvatarText}
+                  />
                 </View>
                 <View style={styles.cameraEditBadge}>
                   <Camera size={14} color="#FFFFFF" strokeWidth={2.5} />
