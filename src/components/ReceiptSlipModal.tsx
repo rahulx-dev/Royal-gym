@@ -39,7 +39,7 @@ import { RoyalCrestLogo } from './GlassIconBadge';
 import { generateThermalReceiptPdfUri } from '../services/pdfService';
 import { RoyalAlertDialog } from './RoyalActionSheet';
 import { useGym } from '../context/GymContext';
-import { resolveEffectiveReceipt } from '../utils/billing';
+import { resolveEffectiveReceipt, buildRefundConfirmationContent } from '../utils/billing';
 import { Fonts } from '../constants/typography';
 import { GlassEmeraldButton, GlassGoldButton, GlassPillButton, GlassRoseButton } from '../constants/glass';
 
@@ -61,7 +61,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   const { width: windowWidth } = useWindowDimensions();
   const slipWidth = Math.min(336, Math.floor(windowWidth - 36));
 
-  const { refundPayment, payments, members } = useGym();
+  const { refundPayment, payments, members, settings } = useGym();
   const slipViewRef = useRef<any>(null);
   const [isSharingWa, setIsSharingWa] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -157,6 +157,19 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
     [receipt, matchedTxn, matchedMember]
   );
   const isRefunded = resolvedReceiptState?.isRefunded ?? false;
+  const refundCopy = useMemo(
+    () =>
+      receipt
+        ? buildRefundConfirmationContent(receipt, matchedTxn, matchedMember, settings)
+        : {
+            confirmTitle: 'Refund & Cancel Payment?',
+            confirmMessage: '',
+            confirmText: 'Yes, Refund Payment',
+            doneTitle: 'Payment Refunded',
+            doneMessage: '',
+          },
+    [receipt, matchedTxn, matchedMember, settings]
+  );
 
   // Deterministic barcode pattern derived from receiptNumber
   const barcodeBars = useMemo(() => {
@@ -605,13 +618,9 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         <RoyalAlertDialog
           inline
           visible={confirmRefundOpen}
-          title={matchedTxn?.subMode === 'Advance Credit' ? 'Cancel Advance Settlement?' : 'Refund & Cancel Payment?'}
-          message={
-            matchedTxn?.subMode === 'Advance Credit'
-              ? `This receipt was settled using prepaid advance credit. Cancelling it will restore ₹${receipt.amount} back to ${receipt.memberName}'s advance credit balance and rewind their membership validity.`
-              : `Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled and their due balance will be increased by ₹${receipt.amount}.`
-          }
-          confirmText={matchedTxn?.subMode === 'Advance Credit' ? 'Yes, Cancel Settlement' : 'Yes, Refund Payment'}
+          title={refundCopy.confirmTitle}
+          message={refundCopy.confirmMessage}
+          confirmText={refundCopy.confirmText}
           cancelText="No, Keep"
           onConfirm={() => {
             setConfirmRefundOpen(false);
@@ -620,11 +629,8 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
               playTaptic('warning');
               setAlertDialog({
                 visible: true,
-                title: matchedTxn?.subMode === 'Advance Credit' ? 'Settlement Cancelled' : 'Payment Refunded',
-                message:
-                  matchedTxn?.subMode === 'Advance Credit'
-                    ? `Receipt #${receipt.receiptNumber} has been cancelled. ₹${receipt.amount} advance credit restored.`
-                    : `Receipt #${receipt.receiptNumber} has been refunded and cancelled. Member due balance has been restored.`,
+                title: refundCopy.doneTitle,
+                message: refundCopy.doneMessage,
               });
             } else {
               playTaptic('warning');

@@ -318,7 +318,7 @@ describe('Security & Mobile Responsive Layout Regression Guards', () => {
     expect(homeSrc).toContain('viewAllPendingFooter');
     expect(memberDetailSrc).toContain('editPlanOptions');
     expect(splashSrc).toContain('finishOnce');
-    expect(contextSrc).toContain('readDatabaseEnvelopeFromSqliteSafe');
+    expect(contextSrc).toContain('readDatabaseEnvelopeFromSqlite');
     expect(contextSrc).toContain('refreshLedger');
     expect(segSrc).toContain('hasMatchedTab');
   });
@@ -347,7 +347,7 @@ describe('Security & Mobile Responsive Layout Regression Guards', () => {
     expect(settingsSrc).toContain('writeLargeUtf8FileChunked');
     expect(settingsSrc).toContain('application/octet-stream');
     expect(settingsSrc).toContain('inlineConfirmDestructiveBtn');
-    expect(settingsSrc).toContain('Version 1.0.5');
+    expect(settingsSrc).toContain('APP_VERSION');
     expect(memberDetailSrc).toContain('SwipeToWipeButton');
     expect(memberDetailSrc).toContain('variant="advance"');
     expect(memberDetailSrc).toContain('ChromeUndoSnackbar');

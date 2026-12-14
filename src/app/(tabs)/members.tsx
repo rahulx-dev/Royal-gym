@@ -45,6 +45,7 @@ import { GlassPrimaryButton, GlassPillButton } from '../../constants/glass';
 import { Fonts } from '../../constants/typography';
 import { formatRupees } from '../../utils/format';
 import { getDaysUntilNextDue, isMemberDueSoon } from '../../utils/billing';
+import { resolveEffectiveMemberFilter } from '../../utils/stats';
 import { parseFlexibleDate } from '../../utils/migrations';
 import { openPhoneDialer } from '../../utils/whatsapp';
 import { playTaptic } from '../../utils/haptics';
@@ -357,6 +358,14 @@ export default function MembersScreen() {
   const allCount = activeMembers.length;
   const archivedCount = archivedMembers.length;
   const dueSoonCount = dueSoonDaysMap.size;
+  const effectiveFilterType = resolveEffectiveMemberFilter(filterType, archivedCount);
+
+  useEffect(() => {
+    if (filterType === 'ARCHIVED' && archivedCount === 0) {
+      const id = setTimeout(() => setUserSelectedFilter('ALL'), 0);
+      return () => clearTimeout(id);
+    }
+  }, [filterType, archivedCount]);
 
   const memberTabs: TabItem[] = useMemo(() => {
     const tabs: TabItem[] = [
@@ -371,16 +380,16 @@ export default function MembersScreen() {
   }, [allCount, pendingCount, paidCount, archivedCount]);
 
   const filteredMembers = useMemo(() => {
-    const sourceList = filterType === 'ARCHIVED' ? archivedMembers : activeMembers;
+    const sourceList = effectiveFilterType === 'ARCHIVED' ? archivedMembers : activeMembers;
     const q = deferredSearchQuery.toLowerCase().trim();
     const filtered = sourceList.filter((m) => {
-      if (filterType === 'PENDING' && m.status !== 'PENDING' && m.status !== 'PARTIAL') {
+      if (effectiveFilterType === 'PENDING' && m.status !== 'PENDING' && m.status !== 'PARTIAL') {
         return false;
       }
-      if (filterType === 'PAID' && m.status !== 'PAID') {
+      if (effectiveFilterType === 'PAID' && m.status !== 'PAID') {
         return false;
       }
-      if (filterType === 'DUE_SOON' && !dueSoonDaysMap.has(m.id)) {
+      if (effectiveFilterType === 'DUE_SOON' && !dueSoonDaysMap.has(m.id)) {
         return false;
       }
       if (!q) return true;
@@ -414,7 +423,7 @@ export default function MembersScreen() {
       return decorated.map((entry) => entry.member);
     }
 
-    if (filterType === 'DUE_SOON') {
+    if (effectiveFilterType === 'DUE_SOON') {
       return [...filtered].sort((a, b) => {
         const da = dueSoonDaysMap.get(a.id) ?? 99;
         const db = dueSoonDaysMap.get(b.id) ?? 99;
@@ -423,7 +432,7 @@ export default function MembersScreen() {
     }
 
     return filtered;
-  }, [activeMembers, archivedMembers, deferredSearchQuery, filterType, dueSoonDaysMap, sortBy]);
+  }, [activeMembers, archivedMembers, deferredSearchQuery, effectiveFilterType, dueSoonDaysMap, sortBy]);
 
   useEffect(() => {
     openSwipeableRef.current?.close();
@@ -612,7 +621,7 @@ export default function MembersScreen() {
         {/* 4. ANIMATED FILTER TABS */}
         <SlidingSegmentedControl
           tabs={memberTabs}
-          activeKey={filterType}
+          activeKey={effectiveFilterType}
           onChange={(key) => setFilterType(key as 'ALL' | 'PENDING' | 'PAID' | 'DUE_SOON' | 'ARCHIVED')}
           style={{ marginBottom: 14 }}
         />

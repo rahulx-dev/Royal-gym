@@ -15,7 +15,7 @@ import {
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { GymProvider, useGym } from '../context/GymContext';
-import { AlertProvider } from '../context/AlertContext';
+import { AlertProvider, useRoyalAlert } from '../context/AlertContext';
 import { AppLaunchSplash } from '../components/animated/AppLaunchSplash';
 import { Fonts } from '../constants/typography';
 
@@ -80,6 +80,24 @@ function SplashHydrationGate({
   );
 }
 
+function StorageWarningListener() {
+  const { isHydrated, storageWarning, clearStorageWarning } = useGym();
+  const { showAlert } = useRoyalAlert();
+
+  useEffect(() => {
+    if (!isHydrated || !storageWarning) return;
+    showAlert({
+      title: storageWarning.title,
+      message: storageWarning.message,
+      type: storageWarning.type,
+      confirmText: 'OK',
+      onConfirm: clearStorageWarning,
+    });
+  }, [isHydrated, storageWarning, clearStorageWarning, showAlert]);
+
+  return null;
+}
+
 function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     PlusJakartaSans_400Regular,
@@ -96,6 +114,7 @@ function RootLayout() {
         <GymProvider>
           <SplashHydrationGate fontsReady={fontsReady}>
             <AlertProvider>
+              <StorageWarningListener />
               <StatusBar style="dark" />
               <Stack screenOptions={{ headerShown: false, animation: 'fade', animationDuration: 180 }}>
                 <Stack.Screen name="index" options={{ headerShown: false }} />

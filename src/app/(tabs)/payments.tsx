@@ -52,6 +52,7 @@ import {
   filterMonthTransactionsForTab,
   computeDueMembersForStatementMonth,
   computeSelectedMonthBadges,
+  buildPaymentTabSummary,
 } from '../../utils/stats';
 import { useLedgerRefresh } from '../../hooks/useLedgerRefresh';
 import { playTaptic } from '../../utils/haptics';
@@ -288,58 +289,27 @@ export default function PaymentsScreen() {
     });
   }, [payments, targetDate]);
 
-  // Single-pass aggregation over current month transactions (avoids 6 redundant filter/reduce loops)
+  // Single-pass aggregation over current month transactions
   const {
     monthPayments,
+    allCount,
     upiCount,
     cashCount,
     partialCount,
+    adjustedCount,
     upiTotal,
     cashTotal,
-  } = useMemo(() => {
-    const completedList: PaymentTransaction[] = [];
-    let upiCnt = 0;
-    let cashCnt = 0;
-    let partialCnt = 0;
-    let upiSum = 0;
-    let cashSum = 0;
+    allTabLabel,
+  } = useMemo(() => buildPaymentTabSummary(allMonthTxns), [allMonthTxns]);
 
-    for (let i = 0; i < allMonthTxns.length; i++) {
-      const p = allMonthTxns[i];
-      if (p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0) {
-        partialCnt++;
-      }
-      if ((!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit') {
-        completedList.push(p);
-        if (p.mode === 'UPI') {
-          upiCnt++;
-          upiSum += p.amount;
-        } else if (p.mode === 'CASH') {
-          cashCnt++;
-          cashSum += p.amount;
-        }
-      }
-    }
-
-    return {
-      monthPayments: completedList,
-      upiCount: upiCnt,
-      cashCount: cashCnt,
-      partialCount: partialCnt,
-      upiTotal: upiSum,
-      cashTotal: cashSum,
-    };
-  }, [allMonthTxns]);
-
-  const allCount = allMonthTxns.length;
   const monthTotalCollected = upiTotal + cashTotal;
 
   const paymentTabs: TabItem[] = useMemo(() => [
-    { key: 'ALL', label: 'All', count: allCount },
+    { key: 'ALL', label: allTabLabel, count: allCount },
     { key: 'UPI', label: 'UPI', count: upiCount },
     { key: 'CASH', label: 'Cash', count: cashCount },
     { key: 'PARTIAL', label: 'Partial', count: partialCount, dotColor: '#F59E0B' },
-  ], [allCount, upiCount, cashCount, partialCount]);
+  ], [allTabLabel, allCount, upiCount, cashCount, partialCount]);
 
   // Filtered payments by active tab and search query (matches tab badge counts consistently)
   const filteredPayments = useMemo(
@@ -924,8 +894,20 @@ export default function PaymentsScreen() {
             tabs={paymentTabs}
             activeKey={activeFilter}
             onChange={(key) => setActiveFilter(key as FilterTab)}
-            style={{ marginBottom: 12 }}
+            style={{ marginBottom: adjustedCount > 0 && activeFilter === 'ALL' ? 6 : 12 }}
           />
+          {adjustedCount > 0 && activeFilter === 'ALL' && (
+            <Text
+              style={{
+                fontSize: 11.5,
+                color: '#64748B',
+                marginBottom: 10,
+                paddingHorizontal: 4,
+              }}
+            >
+              All Logs ({allCount}) = UPI ({upiCount}) + Cash ({cashCount}) + {adjustedCount} refunded / advance-credit
+            </Text>
+          )}
 
           {/* Search Transactions Bar */}
           <View style={styles.txnSearchBar}>

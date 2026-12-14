@@ -217,31 +217,78 @@ export function computeOrderedDelta<T extends { id: string }>(
   };
 }
 
+export type SqliteReadStatus = 'ok' | 'uninitialized' | 'error';
+
+export interface SqliteReadResult {
+  status: SqliteReadStatus;
+  envelope: DatabaseEnvelope | null;
+  skippedMemberRows: number;
+  skippedPaymentRows: number;
+  settingsCorrupt?: boolean;
+  errorMessage?: string;
+}
+
 /**
- * Loads the persisted Royal Gym database from native SQLite on Android/iOS.
- * Returns null if SQLite has not been initialized yet (e.g., first upgrade from JSON/AsyncStorage).
+ * Loads the persisted Royal Gym database from native SQLite on Android/iOS,
+ * distinguishing cleanly between an uninitialized DB ('uninitialized'),
+ * a readable DB ('ok'), and a transient/storage error ('error') so callers
+ * never overwrite real SQLite data with empty/stale fallbacks on failure.
  */
-export async function readDatabaseEnvelopeFromSqliteSafe(): Promise<DatabaseEnvelope | null> {
-  if (Platform.OS === 'web') return null;
+export async function readDatabaseEnvelopeFromSqlite(): Promise<SqliteReadResult> {
+  if (Platform.OS === 'web') {
+    return {
+      status: 'uninitialized',
+      envelope: null,
+      skippedMemberRows: 0,
+      skippedPaymentRows: 0,
+    };
+  }
   try {
     const db = await getSqliteDb();
     const metaRows = await db.getAllAsync<{ key: string; value: string }>(
       'SELECT key, value FROM meta'
     );
-    if (!metaRows || metaRows.length === 0) {
-      return null;
-    }
 
     const metaMap = new Map<string, string>();
-    for (const row of metaRows) {
-      metaMap.set(row.key, row.value);
+    if (metaRows && metaRows.length > 0) {
+      for (const row of metaRows) {
+        metaMap.set(row.key, row.value);
+      }
     }
-    if (metaMap.get('initialized') !== 'true') {
-      return null;
+
+    const isInitializedFlag = metaMap.get('initialized') === 'true';
+    if (!isInitializedFlag) {
+      const mCountRow = await db.getFirstAsync<{ cnt: number }>(
+        'SELECT COUNT(*) as cnt FROM members'
+      );
+      const pCountRow = await db.getFirstAsync<{ cnt: number }>(
+        'SELECT COUNT(*) as cnt FROM payments'
+      );
+      const hasAnyData = (mCountRow?.cnt ?? 0) > 0 || (pCountRow?.cnt ?? 0) > 0;
+      if (!hasAnyData) {
+        return {
+          status: 'uninitialized',
+          envelope: null,
+          skippedMemberRows: 0,
+          skippedPaymentRows: 0,
+        };
+      }
     }
 
     const settingsJson = metaMap.get('settings') || '{}';
-    const settings = JSON.parse(settingsJson) as GymSettings;
+    let settings = {} as GymSettings;
+    let settingsCorrupt = false;
+    try {
+      const parsedSettings = JSON.parse(settingsJson);
+      if (parsedSettings && typeof parsedSettings === 'object' && !Array.isArray(parsedSettings)) {
+        settings = parsedSettings as GymSettings;
+      } else {
+        settingsCorrupt = Boolean(metaMap.get('settings'));
+      }
+    } catch {
+      settingsCorrupt = Boolean(metaMap.get('settings'));
+    }
+
     const receiptSeq = Number(metaMap.get('receiptSeq') || 1001) || 1001;
     const memberSeq = Number(metaMap.get('memberSeq') || 101) || 101;
     const timestamp = metaMap.get('timestamp') || new Date().toISOString();
@@ -262,6 +309,7 @@ export async function readDatabaseEnvelopeFromSqliteSafe(): Promise<DatabaseEnve
     const membersMap = new Map<string, OrderedRowEntry<Member>>();
     let minM = 0;
     let maxM = -1;
+    let skippedMemberRows = 0;
 
     for (let i = 0; i < memberRows.length; i++) {
       const r = memberRows[i];
@@ -272,9 +320,11 @@ export async function readDatabaseEnvelopeFromSqliteSafe(): Promise<DatabaseEnve
           membersMap.set(parsed.id || r.id, { ref: parsed, sortOrder: r.sort_order });
           if (members.length === 1 || r.sort_order < minM) minM = r.sort_order;
           if (members.length === 1 || r.sort_order > maxM) maxM = r.sort_order;
+        } else {
+          skippedMemberRows++;
         }
       } catch {
-        // Skip corrupted single row without losing rest of DB
+        skippedMemberRows++;
       }
     }
 
@@ -282,6 +332,7 @@ export async function readDatabaseEnvelopeFromSqliteSafe(): Promise<DatabaseEnve
     const paymentsMap = new Map<string, OrderedRowEntry<PaymentTransaction>>();
     let minP = 0;
     let maxP = -1;
+    let skippedPaymentRows = 0;
 
     for (let i = 0; i < paymentRows.length; i++) {
       const r = paymentRows[i];
@@ -292,9 +343,11 @@ export async function readDatabaseEnvelopeFromSqliteSafe(): Promise<DatabaseEnve
           paymentsMap.set(parsed.id || r.id, { ref: parsed, sortOrder: r.sort_order });
           if (payments.length === 1 || r.sort_order < minP) minP = r.sort_order;
           if (payments.length === 1 || r.sort_order > maxP) maxP = r.sort_order;
+        } else {
+          skippedPaymentRows++;
         }
       } catch {
-        // Skip corrupted single row without losing rest of DB
+        skippedPaymentRows++;
       }
     }
 
@@ -306,24 +359,44 @@ export async function readDatabaseEnvelopeFromSqliteSafe(): Promise<DatabaseEnve
       maxMemberSort: maxM,
       minPaymentSort: payments.length === 0 ? 0 : minP,
       maxPaymentSort: maxP,
-      lastSettingsJson: settingsJson,
+      lastSettingsJson: settingsCorrupt ? '' : settingsJson,
       lastReceiptSeq: receiptSeq,
       lastMemberSeq: memberSeq,
     };
 
     return {
-      version: 3,
-      timestamp,
-      settings,
-      members,
-      payments,
-      receiptSeq,
-      memberSeq,
+      status: 'ok',
+      envelope: {
+        version: 3,
+        timestamp,
+        settings,
+        members,
+        payments,
+        receiptSeq,
+        memberSeq,
+      },
+      skippedMemberRows,
+      skippedPaymentRows,
+      settingsCorrupt,
     };
   } catch (err) {
     console.warn('SQLite read failed:', err);
-    return null;
+    return {
+      status: 'error',
+      envelope: null,
+      skippedMemberRows: 0,
+      skippedPaymentRows: 0,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    };
   }
+}
+
+/**
+ * Backward-compatible wrapper returning null when uninitialized or failed.
+ */
+export async function readDatabaseEnvelopeFromSqliteSafe(): Promise<DatabaseEnvelope | null> {
+  const res = await readDatabaseEnvelopeFromSqlite();
+  return res.status === 'ok' ? res.envelope : null;
 }
 
 /**

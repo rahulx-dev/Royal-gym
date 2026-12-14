@@ -1,4 +1,102 @@
-import { GymBackupData, GymSettings, Member, PaymentTransaction } from '../types';
+import { GymBackupData, GymPlanConfig, GymSettings, Member, PaymentTransaction } from '../types';
+
+export const MAX_SUPPORTED_BACKUP_MAJOR = 3;
+export const MAX_BACKUP_FILE_BYTES = 150 * 1024 * 1024; // 150 MB safety cap against OOM/DoS
+
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Validates that an imported backup's version tag does not exceed the supported major schema version.
+ * Accepts legacy Royal Gym formats ('1.0', '2.0', '3.0', numeric 1..3, or missing version).
+ */
+export function validateBackupVersionTag(rawVersion: unknown): string {
+  if (rawVersion === undefined || rawVersion === null || rawVersion === '') {
+    return '3.0';
+  }
+  if (typeof rawVersion !== 'string' && typeof rawVersion !== 'number') {
+    throw new Error('Invalid backup version format.');
+  }
+  const tag = String(rawVersion).trim();
+  const majorMatch = tag.match(/^(\d+)/);
+  if (!majorMatch) {
+    throw new Error(`Invalid backup version tag: ${tag}`);
+  }
+  const major = parseInt(majorMatch[1], 10);
+  if (!Number.isFinite(major) || major < 1 || major > MAX_SUPPORTED_BACKUP_MAJOR) {
+    throw new Error(
+      `Unsupported backup version (${tag}). Please update Royal Gym before restoring this file.`
+    );
+  }
+  return tag;
+}
+
+/**
+ * Sanitizes imported GymSettings & custom plans so malformed fields (null plan names,
+ * negative fees, prototype keys, NaN durations) can never crash migrations or UI screens.
+ */
+export function sanitizeImportedSettings(rawSettings: unknown): GymSettings {
+  if (!rawSettings || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) {
+    return {} as GymSettings;
+  }
+
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawSettings as Record<string, unknown>)) {
+    if (!UNSAFE_KEYS.has(k)) {
+      clean[k] = v;
+    }
+  }
+
+  if (typeof clean.gymName !== 'string') {
+    clean.gymName = clean.gymName != null ? String(clean.gymName).slice(0, 120) : '';
+  }
+  if (typeof clean.location !== 'string') {
+    clean.location = clean.location != null ? String(clean.location).slice(0, 160) : '';
+  }
+
+  for (const feeKey of ['monthlyFee', 'quarterlyFee', 'admissionFee'] as const) {
+    if (clean[feeKey] !== undefined) {
+      const n = Number(clean[feeKey]);
+      clean[feeKey] = Number.isFinite(n) && n >= 0 ? Math.min(10_000_000, Math.round(n)) : undefined;
+    }
+  }
+
+  if (Array.isArray(clean.plans)) {
+    const safePlans: GymPlanConfig[] = [];
+    for (let i = 0; i < clean.plans.length; i++) {
+      const rawPlan = clean.plans[i];
+      if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) continue;
+      const p = rawPlan as Record<string, unknown>;
+      const rawDur = Number(p.durationMonths);
+      const durationMonths =
+        Number.isFinite(rawDur) && rawDur >= 1 ? Math.min(120, Math.round(rawDur)) : 1;
+      const rawFee = Number(p.fee);
+      const fee = Number.isFinite(rawFee) && rawFee >= 0 ? Math.min(10_000_000, Math.round(rawFee)) : 0;
+      const rawName = typeof p.name === 'string' ? p.name.trim() : '';
+      const name =
+        rawName.length > 0
+          ? rawName.slice(0, 80)
+          : `${durationMonths} ${durationMonths === 1 ? 'Month' : 'Months'} Plan`;
+      const id =
+        typeof p.id === 'string' && p.id.trim().length > 0 ? p.id.trim() : `plan_import_${i + 1}`;
+
+      safePlans.push({
+        id,
+        name,
+        durationMonths,
+        fee,
+        ...(typeof p.badge === 'string' && p.badge.trim() ? { badge: p.badge.trim().slice(0, 32) } : {}),
+        ...(typeof p.subtitle === 'string' && p.subtitle.trim()
+          ? { subtitle: p.subtitle.trim().slice(0, 100) }
+          : {}),
+      });
+    }
+    clean.plans = safePlans;
+  } else if (clean.plans !== undefined) {
+    delete clean.plans;
+  }
+
+  return clean as unknown as GymSettings;
+}
 
 /**
  * Strips leading UTF-8 BOM and surrounding whitespace before JSON parsing.
@@ -100,26 +198,54 @@ export function normalizeBackupPayload(raw: unknown): GymBackupData {
     }
   }
 
-  const safeMembers = candidate.members.filter(isRecord) as unknown as Member[];
+  const version = validateBackupVersionTag(candidate.version);
+
+  const safeMembers = candidate.members.filter(
+    (m): m is Record<string, unknown> =>
+      isRecord(m) &&
+      (typeof m.id === 'string' ||
+        typeof m.fullName === 'string' ||
+        typeof m.name === 'string')
+  ) as unknown as Member[];
+
   const safePayments = Array.isArray(candidate.payments)
-    ? (candidate.payments.filter(isRecord) as unknown as PaymentTransaction[])
+    ? (candidate.payments.filter(
+        (p): p is Record<string, unknown> =>
+          isRecord(p) &&
+          (typeof p.amount !== 'number' || (Number.isFinite(p.amount) && p.amount >= 0))
+      ) as unknown as PaymentTransaction[])
     : [];
+
+  if (
+    typeof candidate.memberCount === 'number' &&
+    Number.isFinite(candidate.memberCount) &&
+    candidate.memberCount !== candidate.members.length
+  ) {
+    throw new Error(
+      `Backup file appears incomplete (expected ${candidate.memberCount} members, found ${candidate.members.length}).`
+    );
+  }
+  if (
+    typeof candidate.paymentCount === 'number' &&
+    Number.isFinite(candidate.paymentCount) &&
+    Array.isArray(candidate.payments) &&
+    candidate.paymentCount !== candidate.payments.length
+  ) {
+    throw new Error(
+      `Backup file appears incomplete (expected ${candidate.paymentCount} payments, found ${candidate.payments.length}).`
+    );
+  }
 
   return {
     app: 'RoyalGym',
-    version:
-      typeof candidate.version === 'string' || typeof candidate.version === 'number'
-        ? String(candidate.version)
-        : '3.0',
+    version,
     exportedAt:
       typeof candidate.exportedAt === 'string'
         ? candidate.exportedAt
         : typeof candidate.timestamp === 'string'
         ? candidate.timestamp
         : new Date().toISOString(),
-    settings: isRecord(candidate.settings)
-      ? (candidate.settings as unknown as GymSettings)
-      : ({} as GymSettings),
+    settings: sanitizeImportedSettings(candidate.settings),
     members: safeMembers,
     payments: safePayments,
     receiptSeq:

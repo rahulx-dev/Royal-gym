@@ -46,6 +46,9 @@ import {
   resolveAdmissionStatus,
   resolveSyncedAnchorForStoredDue,
   pruneSettledPendingHistory,
+  applyWaiveToMember,
+  applyWipeDueToMember,
+  computeMsUntilNextLocalMidnight,
   BillingAccrualResult,
 } from '../utils/billing';
 import {
@@ -62,16 +65,22 @@ import {
   migrateLegacyAvatarToPersistentFile,
   sanitizeAvatarUri,
 } from '../utils/avatarStorage';
-import { mapInBatches, normalizeBackupPayload } from '../utils/backup';
+import {
+  mapInBatches,
+  normalizeBackupPayload,
+  sanitizeImportedSettings,
+  validateBackupVersionTag,
+} from '../utils/backup';
 import {
   streamExportBackupToLocalFile,
   streamParseBackupFileUri,
   StreamingBackupProgress,
 } from '../utils/streamingBackup';
 import {
-  readDatabaseEnvelopeFromSqliteSafe,
+  readDatabaseEnvelopeFromSqlite,
   writeDatabaseEnvelopeToSqlite,
 } from '../utils/sqliteStorage';
+import { createEnvelopePersistenceCoordinator } from '../utils/persistenceQueue';
 
 export {
   computeMemberDueStatus,
@@ -97,6 +106,10 @@ const DB_FILE_URI = FileSystem.documentDirectory
 const DB_TMP_FILE_URI = FileSystem.documentDirectory
   ? `${FileSystem.documentDirectory}royal_gym_database_v3.tmp.json`
   : '';
+const DB_PRE_RESTORE_FILE_URI = FileSystem.documentDirectory
+  ? `${FileSystem.documentDirectory}royal_gym_pre_restore_v3.json`
+  : '';
+const STORAGE_KEY_PRE_RESTORE = '@royal_gym_pre_restore_v3';
 
 async function readDatabaseEnvelopeFromFileSafe(): Promise<DatabaseEnvelope | null> {
   if (Platform.OS === 'web' || !DB_FILE_URI) return null;
@@ -130,11 +143,16 @@ async function readDatabaseEnvelopeFromFileSafe(): Promise<DatabaseEnvelope | nu
   try {
     const primary = await tryParsePath(DB_FILE_URI);
     if (primary) return primary;
-    if (DB_TMP_FILE_URI) {
-      return await tryParsePath(DB_TMP_FILE_URI);
-    }
   } catch (err) {
-    console.warn('FileSystem DB read failed:', err);
+    console.warn('FileSystem primary DB read failed, checking backup temp:', err);
+  }
+
+  if (DB_TMP_FILE_URI) {
+    try {
+      return await tryParsePath(DB_TMP_FILE_URI);
+    } catch (err) {
+      console.warn('FileSystem temp DB read failed:', err);
+    }
   }
   return null;
 }
@@ -142,7 +160,7 @@ async function readDatabaseEnvelopeFromFileSafe(): Promise<DatabaseEnvelope | nu
 async function writeDatabaseEnvelopeAtomically(envelope: DatabaseEnvelope): Promise<boolean> {
   if (Platform.OS === 'web' || !DB_FILE_URI || !DB_TMP_FILE_URI) return false;
   try {
-    // Stream envelope directly to temp file without allocating one huge JSON string in RAM
+    // Stream envelope to temporary file first and verify non-empty before replacing primary
     await streamExportBackupToLocalFile(DB_TMP_FILE_URI, {
       version: 3,
       timestamp: envelope.timestamp,
@@ -152,19 +170,16 @@ async function writeDatabaseEnvelopeAtomically(envelope: DatabaseEnvelope): Prom
       receiptSeq: envelope.receiptSeq,
       memberSeq: envelope.memberSeq,
     });
+    const tmpInfo = await FileSystem.getInfoAsync(DB_TMP_FILE_URI);
+    if (!tmpInfo.exists || (tmpInfo.size ?? 0) === 0) {
+      throw new Error('Temp DB envelope write produced empty file');
+    }
     await FileSystem.deleteAsync(DB_FILE_URI, { idempotent: true }).catch(() => {});
     await FileSystem.moveAsync({ from: DB_TMP_FILE_URI, to: DB_FILE_URI });
     return true;
   } catch (err) {
-    console.warn('FileSystem streaming DB write failed, trying fallback:', err);
-    try {
-      await FileSystem.writeAsStringAsync(DB_FILE_URI, JSON.stringify(envelope), {
-        encoding: FileSystem.EncodingType.UTF8,
-      });
-      return true;
-    } catch {
-      return false;
-    }
+    console.warn('FileSystem streaming DB write failed:', err);
+    return false;
   }
 }
 
@@ -280,6 +295,8 @@ interface GymContextType {
   ) => Promise<{ membersCount: number; paymentsCount: number }>;
   updateSettings: (newSettings: Partial<GymSettings>) => void;
   refreshLedger: () => void;
+  storageWarning: { title: string; message: string; type: 'warning' | 'error' } | null;
+  clearStorageWarning: () => void;
 }
 
 const GymContext = createContext<GymContextType | null>(null);
@@ -298,20 +315,68 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isHydrated, setIsHydrated] = useState(false);
   const [isSessionUnlocked, setSessionUnlocked] = useState(Platform.OS === 'web');
   const [refreshTick, setRefreshTick] = useState(0);
+  const [storageWarning, setStorageWarning] = useState<{
+    title: string;
+    message: string;
+    type: 'warning' | 'error';
+  } | null>(null);
 
   const receiptSeqRef = useRef(1001);
   const memberSeqRef = useRef(101);
   const membersRef = useRef<Member[]>(INITIAL_MEMBERS);
+  const paymentsRef = useRef<PaymentTransaction[]>(INITIAL_PAYMENTS);
   const settingsRef = useRef<GymSettings>(INITIAL_SETTINGS);
-  const writeChainRef = useRef<Promise<void>>(Promise.resolve());
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingEnvelopeRef = useRef<DatabaseEnvelope | null>(null);
   const skipNextAutoSyncRef = useRef(false);
+  const storageReadBlockedRef = useRef(false);
   const lastNotificationSigRef = useRef<string>('');
+  const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
+
+  const persistenceCoordinatorRef = useRef<ReturnType<
+    typeof createEnvelopePersistenceCoordinator
+  > | null>(null);
+  const getPersistenceCoordinator = useCallback(() => {
+    if (persistenceCoordinatorRef.current == null) {
+      persistenceCoordinatorRef.current = createEnvelopePersistenceCoordinator({
+        isWebPlatform: Platform.OS === 'web',
+        asyncSafeLimitBytes: ASYNC_STORAGE_SAFE_LIMIT,
+        writePrimary: writeDatabaseEnvelopeToSqlite,
+        writeFallbackFile: writeDatabaseEnvelopeAtomically,
+        writeCompactAsync: async (env) => {
+          await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, JSON.stringify(env));
+        },
+        onSqliteSuccessCleanup: async (env) => {
+          if (env.members.length > 250 || env.payments.length > 1000) {
+            await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_V3).catch(() => {});
+            await AsyncStorage.setItem(STORAGE_KEY_DATABASE_OVERFLOW, 'true').catch(() => {});
+          }
+        },
+        onOverflowMarkerUpdate: async (onlyFileBacked) => {
+          if (onlyFileBacked) {
+            await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_V3).catch(() => {});
+            await AsyncStorage.setItem(STORAGE_KEY_DATABASE_OVERFLOW, 'true').catch(() => {});
+          } else {
+            await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_OVERFLOW).catch(() => {});
+          }
+        },
+        onSaveFailure: (reason) => {
+          setStorageWarning({
+            title: 'Storage Save Failed',
+            message: reason,
+            type: 'error',
+          });
+        },
+      });
+    }
+    return persistenceCoordinatorRef.current;
+  }, []);
 
   useEffect(() => {
     membersRef.current = members;
   }, [members]);
+
+  useEffect(() => {
+    paymentsRef.current = payments;
+  }, [payments]);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -326,60 +391,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [memberSeq]);
 
   const enqueueEnvelopeWrite = useCallback(
-    (envelope: DatabaseEnvelope, forceReplace = false): Promise<void> => {
-      const writeOp = writeChainRef.current
-        .catch(() => {}) // Prevent previous transient rejection from permanently breaking the queue
-        .then(async () => {
-          if (Platform.OS !== 'web') {
-            const wroteSqlite = await writeDatabaseEnvelopeToSqlite(envelope, forceReplace);
-            if (wroteSqlite) {
-              // Remove any oversized AsyncStorage row once SQLite holds the authoritative data
-              if (envelope.members.length > 250 || envelope.payments.length > 1000) {
-                await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_V3).catch(() => {});
-                await AsyncStorage.setItem(STORAGE_KEY_DATABASE_OVERFLOW, 'true').catch(() => {});
-              }
-              return;
-            }
-          }
-
-          // Fallback persistence (Web + unexpected SQLite fallback)
-          const wroteFile = await writeDatabaseEnvelopeAtomically(envelope);
-
-          const isCompactEnoughForAsync =
-            Platform.OS === 'web' ||
-            (envelope.members.length <= 250 && envelope.payments.length <= 1000);
-
-          if (isCompactEnoughForAsync) {
-            const serialized = JSON.stringify(envelope);
-            if (Platform.OS === 'web' || serialized.length <= ASYNC_STORAGE_SAFE_LIMIT) {
-              try {
-                await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, serialized);
-                if (wroteFile) {
-                  await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_OVERFLOW).catch(() => {});
-                }
-              } catch {
-                if (!wroteFile) {
-                  await new Promise((resolve) => setTimeout(resolve, 100));
-                  await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, serialized);
-                }
-              }
-              return;
-            }
-          }
-
-          if (wroteFile) {
-            await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_V3).catch(() => {});
-            await AsyncStorage.setItem(STORAGE_KEY_DATABASE_OVERFLOW, 'true').catch(() => {});
-          }
-        });
-
-      writeChainRef.current = writeOp.catch((err) => {
-        console.warn('DatabaseEnvelope write failed after retry:', err);
+    (
+      envelope: DatabaseEnvelope,
+      forceReplace = false,
+      allowWhenReadBlocked = false
+    ): Promise<boolean> => {
+      const coordinator = getPersistenceCoordinator();
+      coordinator.setReadBlocked(storageReadBlockedRef.current);
+      return coordinator.enqueueImmediate(envelope, {
+        forceReplace,
+        allowWhenReadBlocked,
       });
-
-      return writeOp;
     },
-    []
+    [getPersistenceCoordinator]
   );
 
   const getGymPrefix = (name?: string): string => {
@@ -405,12 +429,44 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return `M-${current}`;
   };
 
-  // Load from persistent file storage / local AsyncStorage on initial launch
+  // Load from persistent SQLite / file storage / local AsyncStorage on initial launch
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
-        const sqliteEnv = await readDatabaseEnvelopeFromSqliteSafe().catch(() => null);
+        let sqliteRes = await readDatabaseEnvelopeFromSqlite();
+        if (sqliteRes.status === 'error') {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          sqliteRes = await readDatabaseEnvelopeFromSqlite();
+        }
+
+        if (sqliteRes.status === 'error') {
+          storageReadBlockedRef.current = true;
+          if (isMounted) {
+            setStorageWarning({
+              title: 'Database Read Interrupted',
+              message:
+                'Royal Gym could not safely read local storage on launch. Auto-save is paused to protect existing records. Restart the app or restore a backup if needed.',
+              type: 'error',
+            });
+          }
+          return;
+        }
+
+        const sqliteEnv = sqliteRes.status === 'ok' ? sqliteRes.envelope : null;
+        if (
+          sqliteRes.status === 'ok' &&
+          (sqliteRes.skippedMemberRows > 0 ||
+            sqliteRes.skippedPaymentRows > 0 ||
+            sqliteRes.settingsCorrupt) &&
+          isMounted
+        ) {
+          setStorageWarning({
+            title: 'Partial Data Recovery Notice',
+            message: `${sqliteRes.skippedMemberRows} member and ${sqliteRes.skippedPaymentRows} payment row(s) could not be parsed cleanly. Valid data was loaded safely.`,
+            type: 'warning',
+          });
+        }
 
         const [
           fileEnv,
@@ -592,6 +648,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         // Persist immediately on first launch, after rollover / avatar / schema migration, or when migrating JSON/AsyncStorage into SQLite
+        const hasSkippedSqliteRows =
+          sqliteRes.status === 'ok' &&
+          (sqliteRes.skippedMemberRows > 0 || sqliteRes.skippedPaymentRows > 0);
+
         if (
           !loadedFromEnvelope ||
           hasBillingRollover ||
@@ -610,11 +670,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
           await enqueueEnvelopeWrite(
             initialEnvelope,
-            needsSqliteMigration || Boolean(migrated.didHealLegacyData)
+            !hasSkippedSqliteRows && (needsSqliteMigration || Boolean(migrated.didHealLegacyData))
           );
         }
       } catch (err) {
-        console.warn('AsyncStorage load failed:', err);
+        storageReadBlockedRef.current = true;
+        console.warn('Database hydration failed:', err);
+        if (isMounted) {
+          setStorageWarning({
+            title: 'Database Load Error',
+            message:
+              'Startup encountered a storage read error. Auto-save was paused so existing data is not overwritten.',
+            type: 'error',
+          });
+        }
       } finally {
         if (isMounted) {
           setIsHydrated(true);
@@ -648,36 +717,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       receiptSeq: Math.max(receiptSeq, receiptSeqRef.current),
       memberSeq: Math.max(memberSeq, memberSeqRef.current),
     };
-    pendingEnvelopeRef.current = envelope;
-
-    if (syncTimerRef.current) {
-      clearTimeout(syncTimerRef.current);
-    }
-    syncTimerRef.current = setTimeout(() => {
-      syncTimerRef.current = null;
-      const latest = pendingEnvelopeRef.current;
-      pendingEnvelopeRef.current = null;
-      if (latest) {
-        enqueueEnvelopeWrite(latest).catch((err) => {
-          console.warn('Auto-sync envelope write failed:', err);
-        });
-      }
-    }, 120);
-  }, [members, payments, settings, receiptSeq, memberSeq, isHydrated, enqueueEnvelopeWrite]);
+    const coordinator = getPersistenceCoordinator();
+    coordinator.setReadBlocked(storageReadBlockedRef.current);
+    coordinator.scheduleDebounced(envelope, 120);
+  }, [members, payments, settings, receiptSeq, memberSeq, isHydrated, enqueueEnvelopeWrite, getPersistenceCoordinator]);
 
   useEffect(() => {
     return () => {
-      if (syncTimerRef.current) {
-        clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-      const pending = pendingEnvelopeRef.current;
-      pendingEnvelopeRef.current = null;
-      if (pending) {
-        enqueueEnvelopeWrite(pending).catch(() => {});
-      }
+      getPersistenceCoordinator().flushPending().catch(() => {});
     };
-  }, [enqueueEnvelopeWrite]);
+  }, [enqueueEnvelopeWrite, getPersistenceCoordinator]);
 
   // Dynamically computed members with identity preservation (keeps React.memo list rows fast)
   const computedMembers = useMemo(() => {
@@ -768,8 +817,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const lastKnownDateIsoRef = useRef<string>(toLocalISODate(new Date()));
+
   const refreshLedger = useCallback(() => {
     if (!isHydrated) return;
+    lastKnownDateIsoRef.current = toLocalISODate(new Date());
     runLiveBillingCheck();
     setRefreshTick((t) => t + 1);
   }, [isHydrated, runLiveBillingCheck]);
@@ -779,21 +831,42 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isHydrated) return;
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'active') {
+        const currentIso = toLocalISODate(new Date());
         runLiveBillingCheck();
+        if (currentIso !== lastKnownDateIsoRef.current) {
+          lastKnownDateIsoRef.current = currentIso;
+          setRefreshTick((t) => t + 1);
+        }
       } else if (nextAppState === 'background' || nextAppState === 'inactive') {
-        if (syncTimerRef.current) {
-          clearTimeout(syncTimerRef.current);
-          syncTimerRef.current = null;
-        }
-        const pending = pendingEnvelopeRef.current;
-        pendingEnvelopeRef.current = null;
-        if (pending) {
-          enqueueEnvelopeWrite(pending).catch(() => {});
-        }
+        getPersistenceCoordinator().flushPending().catch(() => {});
       }
     });
     return () => subscription.remove();
-  }, [isHydrated, runLiveBillingCheck, enqueueEnvelopeWrite]);
+  }, [isHydrated, runLiveBillingCheck, enqueueEnvelopeWrite, getPersistenceCoordinator]);
+
+  // Automatic local-midnight rollover refresh so badges update if app stays open overnight
+  useEffect(() => {
+    if (!isHydrated) return;
+    let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNextMidnightRefresh = () => {
+      const delayMs = computeMsUntilNextLocalMidnight(new Date());
+      midnightTimer = setTimeout(() => {
+        lastKnownDateIsoRef.current = toLocalISODate(new Date());
+        runLiveBillingCheck();
+        setRefreshTick((t) => t + 1);
+        scheduleNextMidnightRefresh();
+      }, delayMs);
+    };
+
+    scheduleNextMidnightRefresh();
+    return () => {
+      if (midnightTimer) {
+        clearTimeout(midnightTimer);
+        midnightTimer = null;
+      }
+    };
+  }, [isHydrated, runLiveBillingCheck]);
 
   // Mark Member Paid (Fixes double nextDueDate advancement & double advanceCredit deduction)
   const markMemberPaid = (memberId: string, mode: PaymentMode = 'UPI'): PaymentReceipt | null => {
@@ -917,6 +990,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: now.toISOString(),
       dateConfidence: 'exact',
       previousNextDueDate: targetMember.nextDueDate,
+      previousLastBilledPeriod: targetMember.lastBilledPeriod,
     };
 
     setMembers((prev) =>
@@ -1252,6 +1326,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: now.toISOString(),
       dateConfidence: 'exact',
       previousNextDueDate: targetMember.nextDueDate,
+      previousLastBilledPeriod: targetMember.lastBilledPeriod,
     };
 
     setMembers((prev) =>
@@ -1466,6 +1541,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         remainingBalance: remainingDue,
         createdAt: now.toISOString(),
         dateConfidence: 'exact',
+        previousNextDueDate: effectiveJoinIso,
+        previousLastBilledPeriod: formatMonthYearPeriod(parsedJoinDate),
       };
       setPayments((prev) => [paymentTxn, ...prev]);
 
@@ -1810,77 +1887,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Shared helper to advance an overdue nextDueDate strictly past todayIso
-  const advanceDueDatePastToday = (
-    target: Member,
-    todayIso: string
-  ): {
-    nextDueStr: string | undefined;
-    steppedPeriods: string[];
-    primaryPeriod: string;
-  } => {
-    const durationMonths = resolvePlanDurationMonths(
-      target.plan,
-      settings,
-      target.planDurationMonths
-    );
-    const parsedBase = parseFlexibleDate(target.joinedDate || target.billingStartDate);
-    const preferredDay =
-      !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
-
-    const currentPeriod = formatMonthYearPeriod(new Date());
-    const steppedPeriods: string[] = [];
-    let nextDueStr = target.nextDueDate;
-    let primaryPeriod = currentPeriod;
-
-    if (!nextDueStr || nextDueStr <= todayIso) {
-      steppedPeriods.push(currentPeriod);
-      let cursor = nextDueStr || todayIso;
-      let isFirst = true;
-      while (cursor <= todayIso) {
-        const parsedCursor = parseFlexibleDate(cursor);
-        if (!isNaN(parsedCursor.getTime())) {
-          const p = formatMonthYearPeriod(parsedCursor);
-          steppedPeriods.push(p);
-          if (isFirst) {
-            primaryPeriod = p;
-            isFirst = false;
-          }
-        }
-        const nextCandidate = calculateNextDueDate(
-          cursor,
-          durationMonths,
-          settings.dueDatePolicy,
-          preferredDay
-        );
-        if (nextCandidate <= cursor) break;
-        cursor = nextCandidate;
-      }
-      nextDueStr = cursor;
-    } else if (nextDueStr) {
-      const settledCycleStartIso = rewindDueDate(nextDueStr, durationMonths);
-      if (settledCycleStartIso) {
-        const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
-        if (!isNaN(parsedCycleStart.getTime())) {
-          primaryPeriod = formatMonthYearPeriod(parsedCycleStart);
-          steppedPeriods.push(primaryPeriod);
-        }
-      }
-    }
-
-    return { nextDueStr, steppedPeriods, primaryPeriod };
-  };
-
-  // Waive Member Fee (Fixes missing waivedPeriods, lastBilledPeriod, and nextDueDate advancement)
+  // Waive Member Fee (Preserves Pending admissionStatus while advancing cycle cleanly)
   const waiveMemberFee = (memberId: string, reason = 'Fee waived by admin'): boolean => {
     const target = members.find((m) => m.id === memberId);
     if (!target) return false;
 
     const now = new Date();
     const todayIso = toLocalISODate(now);
-    const currentPeriod = formatMonthYearPeriod(now);
-    const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
-    const computed = computeMemberDueStatus(target, settings);
+    const computed = computeMemberDueStatus(target, settings, now);
     const waivedAmount = computed.dueAmount > 0 ? computed.dueAmount : target.dueAmount;
 
     // If nothing is owed and nextDueDate is already in the future, do not advance or waive anything
@@ -1888,40 +1902,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
-    const { nextDueStr, steppedPeriods: waivedPeriodsToRecord, primaryPeriod: primaryWaivedPeriod } =
-      advanceDueDatePastToday(target, todayIso);
-
-    const historyItem: MemberHistoryItem = {
-      id: generateUniqueId('HIS'),
-      monthYear: primaryWaivedPeriod,
-      date: fullDateStr,
-      status: 'Waived',
-      details: reason,
-      amount: 0,
-      totalFee: waivedAmount,
-      remainingBalance: 0,
-      planName: target.plan,
-    };
-
     setMembers((prev) =>
-      prev.map((m) => {
-        if (m.id !== memberId) return m;
-        const updatedWaivedPeriods = Array.from(
-          new Set([...(m.waivedPeriods || []), ...waivedPeriodsToRecord])
-        );
-        return {
-          ...m,
-          status: 'PAID',
-          dueAmount: 0,
-          dueStatusText: 'Waived',
-          admissionStatus: m.admissionStatus === 'Pending' ? 'Waived' : m.admissionStatus,
-          nextDueDate: nextDueStr,
-          lastBilledPeriod: primaryWaivedPeriod,
-          waivedPeriods: updatedWaivedPeriods,
-          updatedAt: now.toISOString(),
-          history: [historyItem, ...pruneSettledPendingHistory(m.history, 0, currentPeriod)],
-        };
-      })
+      prev.map((m) => (m.id === memberId ? applyWaiveToMember(m, reason, settings, now) : m))
     );
     return true;
   };
@@ -1932,8 +1914,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!target) return null;
 
     const now = new Date();
-    const todayIso = toLocalISODate(now);
-    const computed = computeMemberDueStatus(target, settings);
+    const computed = computeMemberDueStatus(target, settings, now);
     const effectiveDue = computed.dueAmount > 0 ? computed.dueAmount : target.dueAmount;
     if (effectiveDue <= 0) return null;
 
@@ -1943,28 +1924,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       waivedPeriods: target.waivedPeriods ? [...target.waivedPeriods] : undefined,
     };
 
-    const { nextDueStr, primaryPeriod: primaryWaivedPeriod } = advanceDueDatePastToday(
-      target,
-      todayIso
-    );
-
     setMembers((prev) =>
-      prev.map((m) => {
-        if (m.id !== memberId) return m;
-        const cleanedHistory = (m.history || []).filter((h) => h.status !== 'Pending');
-        return {
-          ...m,
-          status: 'PAID',
-          dueAmount: 0,
-          dueStatusText:
-            m.advanceCredit && m.advanceCredit > 0 ? `Advance: ₹${m.advanceCredit}` : 'Fees Cleared',
-          admissionStatus: m.admissionStatus === 'Pending' ? 'Waived' : m.admissionStatus,
-          nextDueDate: nextDueStr,
-          lastBilledPeriod: primaryWaivedPeriod,
-          history: cleanedHistory,
-          updatedAt: now.toISOString(),
-        };
-      })
+      prev.map((m) => (m.id === memberId ? applyWipeDueToMember(m, settings, now) : m))
     );
 
     return snapshot;
@@ -2154,19 +2115,21 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  // Shared helper that validates, migrates, bills, and commits a normalized backup payload
+  // Shared helper that validates, snapshots current DB, migrates, bills, and commits a normalized backup payload
   const applyRestoredBackup = async (
     backup: GymBackupData,
     avatarsAlreadyPersisted = false
   ): Promise<{ membersCount: number; paymentsCount: number }> => {
+    validateBackupVersionTag(backup.version);
+    const sanitizedImported = sanitizeImportedSettings(backup.settings);
     const mergedSettings: GymSettings =
       backup.settings && typeof backup.settings === 'object' && !Array.isArray(backup.settings)
         ? {
             ...INITIAL_SETTINGS,
-            ...backup.settings,
+            ...sanitizedImported,
             plans:
-              Array.isArray(backup.settings.plans) && backup.settings.plans.length > 0
-                ? backup.settings.plans
+              Array.isArray(sanitizedImported.plans) && sanitizedImported.plans.length > 0
+                ? sanitizedImported.plans
                 : settings.plans && settings.plans.length > 0
                 ? settings.plans
                 : DEFAULT_PLANS,
@@ -2174,11 +2137,46 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : settings;
 
     const safeInputMembers = backup.members.filter(
-      (m): m is Member => Boolean(m && typeof m === 'object' && !Array.isArray(m))
+      (m): m is Member =>
+        Boolean(
+          m &&
+            typeof m === 'object' &&
+            !Array.isArray(m) &&
+            (typeof m.id === 'string' || typeof m.fullName === 'string')
+        )
     );
     const safeInputPayments = backup.payments.filter(
-      (p): p is PaymentTransaction => Boolean(p && typeof p === 'object' && !Array.isArray(p))
+      (p): p is PaymentTransaction =>
+        Boolean(
+          p &&
+            typeof p === 'object' &&
+            !Array.isArray(p) &&
+            (typeof p.amount !== 'number' || (Number.isFinite(p.amount) && p.amount >= 0))
+        )
     );
+
+    // Save a safety copy of existing data before overwriting it with a restored backup
+    if (membersRef.current.length > 0 || paymentsRef.current.length > 0) {
+      const preRestoreEnvelope: DatabaseEnvelope = {
+        version: 3,
+        timestamp: new Date().toISOString(),
+        settings: settingsRef.current,
+        members: membersRef.current,
+        payments: paymentsRef.current,
+        receiptSeq: receiptSeqRef.current,
+        memberSeq: memberSeqRef.current,
+      };
+      if (Platform.OS !== 'web' && DB_PRE_RESTORE_FILE_URI) {
+        await streamExportBackupToLocalFile(DB_PRE_RESTORE_FILE_URI, preRestoreEnvelope).catch(
+          () => {}
+        );
+      } else {
+        const compact = JSON.stringify(preRestoreEnvelope);
+        if (compact.length <= ASYNC_STORAGE_SAFE_LIMIT) {
+          await AsyncStorage.setItem(STORAGE_KEY_PRE_RESTORE, compact).catch(() => {});
+        }
+      }
+    }
 
     const membersWithPersistedPhotos = avatarsAlreadyPersisted
       ? safeInputMembers
@@ -2238,6 +2236,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? [...newTransactions, ...migrated.payments]
         : migrated.payments;
 
+    const coordinator = getPersistenceCoordinator();
+    coordinator.cancelPendingDebounced();
+    storageReadBlockedRef.current = false;
+    coordinator.setReadBlocked(false);
     skipNextAutoSyncRef.current = true;
     setDeletedBackup(null);
     setMembers(updatedMembers);
@@ -2254,7 +2256,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       memberSeq: safeMemberSeq,
     };
 
-    await enqueueEnvelopeWrite(envelope, true);
+    const persisted = await enqueueEnvelopeWrite(envelope, true, true);
+    if (!persisted) {
+      throw new Error(
+        'Backup could not be saved to device storage. Please verify free storage space and try again.'
+      );
+    }
     await AsyncStorage.setItem(STORAGE_KEY_SETUP_ONBOARDING_DONE, 'true').catch(() => {});
     return {
       membersCount: updatedMembers.length,
@@ -2357,6 +2364,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         restoreBackupFromFile,
         updateSettings,
         refreshLedger,
+        storageWarning,
+        clearStorageWarning,
       }}
     >
       {children}
@@ -2407,6 +2416,8 @@ const FALLBACK_GYM_CONTEXT: GymContextType = {
   restoreBackupFromFile: async () => ({ membersCount: 0, paymentsCount: 0 }),
   updateSettings: () => {},
   refreshLedger: () => {},
+  storageWarning: null,
+  clearStorageWarning: () => {},
 };
 
 export const useGym = (): GymContextType => {

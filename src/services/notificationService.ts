@@ -119,22 +119,14 @@ export const syncDueNotifications = async (
 
   if (dueOrOverdue.length === 0) return;
 
-  const totalDueAmount = dueOrOverdue.reduce((acc, curr) => acc + curr.dueAmount, 0);
   const { hour, minute } = parseSummaryTime(summaryTimeStr);
 
-  let title = `${gymName || 'Gym'} — Fees Due Today`;
-  let body = '';
-
-  if (dueOrOverdue.length === 1) {
-    const m = dueOrOverdue[0];
-    body = `${m.fullName}'s fee of ₹${m.dueAmount} is due today.`;
-  } else {
-    const names = dueOrOverdue.slice(0, 2).map((m) => m.fullName).join(', ');
-    const moreCount = dueOrOverdue.length - 2;
-    body = `${dueOrOverdue.length} members have pending fees (${names}${
-      moreCount > 0 ? ` +${moreCount} more` : ''
-    }). Total: ₹${totalDueAmount}`;
-  }
+  // Privacy-safe lock-screen summary: avoid exposing member names or exact due amounts
+  const title = `${gymName || 'Royal Gym'} — Fee Reminder`;
+  const body =
+    dueOrOverdue.length === 1
+      ? 'Membership fees are due for 1 member. Open the app to view details.'
+      : `Membership fees are due for ${dueOrOverdue.length} members. Open the app to view details.`;
 
   try {
     await Notifications.scheduleNotificationAsync({

@@ -67,8 +67,9 @@ describe('Notification Service — notificationService.ts', () => {
       await syncDueNotifications([baseMember], true, '08:00 AM', 'Royal Gym', true);
       expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
       const callArg = vi.mocked(Notifications.scheduleNotificationAsync).mock.calls[0][0];
-      expect(callArg.content.body).toContain('Rahul Sharma');
-      expect(callArg.content.body).toContain('₹500');
+      expect(callArg.content.body).not.toContain('Rahul Sharma');
+      expect(callArg.content.body).not.toContain('₹500');
+      expect(callArg.content.body?.toLowerCase()).toContain('membership fees are due');
     });
 
     it('excludes archived and absent members when absentMonthPolicy is enabled', async () => {

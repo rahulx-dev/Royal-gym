@@ -45,6 +45,7 @@ import {
   TONE_ICON_COLOR,
 } from '../../components/GlassIconBadge';
 import { Fonts } from '../../constants/typography';
+import { APP_VERSION } from '../../constants/appInfo';
 import { playTaptic } from '../../utils/haptics';
 import { styles } from './settings.styles';
 import { requestNotificationPermission, cancelAllDueNotifications } from '../../services/notificationService';
@@ -53,8 +54,9 @@ import { RoyalActionSheet } from '../../components/RoyalActionSheet';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { toLocalISODate, escapeCsvCell } from '../../utils/format';
-import { formatBytesLabel, parseBackupJsonSafely } from '../../utils/backup';
+import { toLocalISODate } from '../../utils/format';
+import { buildLedgerCsvContent } from '../../utils/stats';
+import { formatBytesLabel, MAX_BACKUP_FILE_BYTES, parseBackupJsonSafely } from '../../utils/backup';
 import {
   streamCopyFileToSafUri,
   writeLargeUtf8FileChunked,
@@ -690,6 +692,15 @@ export default function SettingsScreen() {
         }
       }
 
+      if (sizeBytes > MAX_BACKUP_FILE_BYTES) {
+        await FileSystem.deleteAsync(file.uri, { idempotent: true }).catch(() => {});
+        playTaptic('warning');
+        setModalError(
+          `Selected file (${formatBytesLabel(sizeBytes)}) exceeds the 150 MB safe restore limit.`
+        );
+        return;
+      }
+
       setPickedBackupFile({
         uri: file.uri,
         name: file.name || 'Royal_Gym_Backup.json',
@@ -704,16 +715,7 @@ export default function SettingsScreen() {
     }
   };
 
-  const buildLedgerCsv = () => {
-    const header = 'Receipt,Member,Phone,Amount,Mode,Date,Status\n';
-    const rows = payments
-      .map(
-        (p) =>
-          `${escapeCsvCell(p.receiptNumber)},${escapeCsvCell(p.memberName)},${escapeCsvCell(p.memberPhone)},${p.amount},${escapeCsvCell(p.mode)},${escapeCsvCell(p.dateStr)},${escapeCsvCell(p.status)}`
-      )
-      .join('\n');
-    return header + rows;
-  };
+  const buildLedgerCsv = () => buildLedgerCsvContent(payments);
 
   const executeSaveReportToDevice = async () => {
     const baseFileName = `Royal_Gym_Ledger_${toLocalISODate(new Date())}`;
@@ -1118,7 +1120,7 @@ export default function SettingsScreen() {
               ROYAL GYM • OFFLINE
             </Text>
             <Text style={{ fontSize: 11.5, fontFamily: Fonts.regular, color: '#94A3B8', marginTop: 3 }}>
-              Version 1.0.5
+              Version {APP_VERSION}
             </Text>
           </View>
         </View>

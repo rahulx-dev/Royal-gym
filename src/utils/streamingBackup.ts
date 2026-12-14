@@ -1,6 +1,11 @@
 import { File, FileMode } from 'expo-file-system';
 import { GymBackupData, GymSettings, Member, PaymentTransaction } from '../types';
-import { stripJsonBom } from './backup';
+import {
+  MAX_BACKUP_FILE_BYTES,
+  sanitizeImportedSettings,
+  stripJsonBom,
+  validateBackupVersionTag,
+} from './backup';
 
 export interface StreamingBackupProgress {
   phase: 'reading' | 'avatars' | 'saving' | 'writing';
@@ -158,7 +163,8 @@ type ParserSection =
   | 'members_item'
   | 'payments_array'
   | 'payments_item'
-  | 'skip_array';
+  | 'skip_array'
+  | 'done';
 
 /**
  * Incremental streaming JSON backup parser.
@@ -167,6 +173,7 @@ type ParserSection =
  */
 export class StreamingBackupScanner {
   private state: ParserSection = 'init';
+  private rootKind: 'obj' | 'array' | null = null;
   private inString = false;
   private escaped = false;
   private tokenBuf: string[] = [];
@@ -181,24 +188,37 @@ export class StreamingBackupScanner {
   private receiptSeq = 1001;
   private memberSeq = 101;
   private sawMembersSection = false;
+  private membersClosed = false;
+  private sawPaymentsSection = false;
+  private paymentsClosed = false;
+  private sawRootClosed = false;
+  private expectedMemberCount?: number;
+  private expectedPaymentCount?: number;
 
-  private membersOut: Member[] = [];
-  private paymentsOut: PaymentTransaction[] = [];
   private pendingItems: { kind: 'member' | 'payment'; raw: string }[] = [];
 
   feed(chunk: string): { kind: 'member' | 'payment'; raw: string }[] {
     for (let i = 0; i < chunk.length; i++) {
       const ch = chunk[i];
 
+      if (this.state === 'done') {
+        if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+          continue;
+        }
+        throw new Error('Malformed trailing characters after end of backup JSON.');
+      }
+
       if (this.state === 'init') {
         if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\ufeff') {
           continue;
         }
         if (ch === '{') {
+          this.rootKind = 'obj';
           this.state = 'root_obj';
           continue;
         }
         if (ch === '[') {
+          this.rootKind = 'array';
           this.sawMembersSection = true;
           this.state = 'members_array';
           continue;
@@ -222,7 +242,9 @@ export class StreamingBackupScanner {
             this.wrapperUnwrapped = false;
             continue;
           }
-          break;
+          this.sawRootClosed = true;
+          this.state = 'done';
+          continue;
         }
         throw new Error('Malformed JSON object in backup.');
       }
@@ -266,10 +288,13 @@ export class StreamingBackupScanner {
           if (ch === '[') {
             if (this.activeKey === 'members') {
               this.sawMembersSection = true;
+              this.membersClosed = false;
               this.state = 'members_array';
               continue;
             }
             if (this.activeKey === 'payments') {
+              this.sawPaymentsSection = true;
+              this.paymentsClosed = false;
               this.state = 'payments_array';
               continue;
             }
@@ -321,11 +346,16 @@ export class StreamingBackupScanner {
         if (ch === ',' || ch === '}') {
           this.commitScalarField(this.activeKey, this.tokenBuf.join('').trim());
           this.tokenBuf = [];
-          this.state = 'root_obj';
           if (ch === '}') {
             if (this.wrapperUnwrapped) {
               this.wrapperUnwrapped = false;
+              this.state = 'root_obj';
+            } else {
+              this.sawRootClosed = true;
+              this.state = 'done';
             }
+          } else {
+            this.state = 'root_obj';
           }
           continue;
         }
@@ -394,6 +424,16 @@ export class StreamingBackupScanner {
           continue;
         }
         if (ch === ']') {
+          if (this.state === 'members_array') {
+            this.membersClosed = true;
+            if (this.rootKind === 'array') {
+              this.sawRootClosed = true;
+              this.state = 'done';
+              continue;
+            }
+          } else {
+            this.paymentsClosed = true;
+          }
           this.state = 'root_obj';
           continue;
         }
@@ -456,16 +496,25 @@ export class StreamingBackupScanner {
           throw new Error(`Unsupported backup source: ${value}`);
         }
       } else if (key === 'version' && (typeof value === 'string' || typeof value === 'number')) {
-        this.versionTag = String(value);
+        this.versionTag = validateBackupVersionTag(value);
       } else if ((key === 'exportedAt' || key === 'timestamp') && typeof value === 'string') {
         this.exportedAt = value;
       } else if (key === 'receiptSeq' && typeof value === 'number' && Number.isFinite(value)) {
         this.receiptSeq = value;
       } else if (key === 'memberSeq' && typeof value === 'number' && Number.isFinite(value)) {
         this.memberSeq = value;
+      } else if (key === 'memberCount' && typeof value === 'number' && Number.isFinite(value)) {
+        this.expectedMemberCount = value;
+      } else if (key === 'paymentCount' && typeof value === 'number' && Number.isFinite(value)) {
+        this.expectedPaymentCount = value;
       }
     } catch (err) {
-      if (err instanceof Error && err.message.startsWith('Unsupported backup source:')) {
+      if (
+        err instanceof Error &&
+        (err.message.startsWith('Unsupported backup source:') ||
+          err.message.startsWith('Unsupported backup version') ||
+          err.message.startsWith('Invalid backup version'))
+      ) {
         throw err;
       }
     }
@@ -475,17 +524,48 @@ export class StreamingBackupScanner {
     if (!this.sawMembersSection) {
       throw new Error('Invalid Royal Gym backup file structure (missing members list).');
     }
+    if (
+      !this.membersClosed ||
+      (this.sawPaymentsSection && !this.paymentsClosed) ||
+      !this.sawRootClosed ||
+      this.state !== 'done' ||
+      this.inString ||
+      this.nestedDepth !== 0 ||
+      this.tokenBuf.length > 0
+    ) {
+      throw new Error(
+        'Backup file is incomplete or truncated. Restore cancelled to protect existing data.'
+      );
+    }
     if (this.appTag) {
       const normalized = this.appTag.replace(/\s+/g, '').toLowerCase();
       if (normalized !== 'royalgym') {
         throw new Error(`Unsupported backup source: ${this.appTag}`);
       }
     }
+    const validatedVersion = validateBackupVersionTag(this.versionTag);
+    if (
+      this.expectedMemberCount !== undefined &&
+      this.expectedMemberCount !== members.length
+    ) {
+      throw new Error(
+        `Backup file is incomplete (expected ${this.expectedMemberCount} members, found ${members.length}).`
+      );
+    }
+    if (
+      this.expectedPaymentCount !== undefined &&
+      this.expectedPaymentCount !== payments.length
+    ) {
+      throw new Error(
+        `Backup file is incomplete (expected ${this.expectedPaymentCount} payments, found ${payments.length}).`
+      );
+    }
+
     return {
       app: 'RoyalGym',
-      version: this.versionTag,
+      version: validatedVersion,
       exportedAt: this.exportedAt || new Date().toISOString(),
-      settings: this.settings as unknown as GymSettings,
+      settings: sanitizeImportedSettings(this.settings),
       members,
       payments,
       receiptSeq: this.receiptSeq,
@@ -510,6 +590,14 @@ export async function streamParseBackupFileUri(
   const file = new File(fileUri);
   const handle = file.open(FileMode.ReadOnly);
   const totalBytes = handle.size ?? 0;
+  if (totalBytes > MAX_BACKUP_FILE_BYTES) {
+    try {
+      handle.close();
+    } catch {
+      // Ignore already-closed handle
+    }
+    throw new Error('Backup file exceeds maximum safe limit (150 MB).');
+  }
 
   const decoder = new Utf8StreamDecoder();
   const scanner = new StreamingBackupScanner();
@@ -617,10 +705,12 @@ export async function streamExportBackupToLocalFile(
     const isInternalEnvelope = payload.version === 3;
     const header = isInternalEnvelope
       ? `{"version":3,"timestamp":${JSON.stringify(payload.timestamp || new Date().toISOString())},` +
+        `"memberCount":${payload.members.length},"paymentCount":${payload.payments.length},` +
         `"receiptSeq":${Number(payload.receiptSeq) || 1001},` +
         `"memberSeq":${Number(payload.memberSeq) || 101},` +
         `"settings":${JSON.stringify(payload.settings)},"members":[`
       : `{"app":"RoyalGym","version":"3.0","exportedAt":${JSON.stringify(new Date().toISOString())},` +
+        `"memberCount":${payload.members.length},"paymentCount":${payload.payments.length},` +
         `"receiptSeq":${Number(payload.receiptSeq) || 1001},` +
         `"memberSeq":${Number(payload.memberSeq) || 101},` +
         `"settings":${JSON.stringify(payload.settings)},"members":[`;

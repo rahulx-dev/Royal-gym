@@ -399,6 +399,7 @@ export const processRecurringBilling = (
     // Cap accrual at 12 cycles (1 year of arrears) to prevent runaway charges on stale anchors
     const MAX_ACCRUAL_CYCLES = 12;
     let cyclesToCharge = 0;
+    let skippedCappedCycles = 0;
     let cursorDueDate = m.nextDueDate;
     while (cursorDueDate <= todayStr) {
       const parsedCursor = parseFlexibleDate(cursorDueDate);
@@ -413,6 +414,8 @@ export const processRecurringBilling = (
       if (!isCycleWaived) {
         if (cyclesToCharge < MAX_ACCRUAL_CYCLES) {
           cyclesToCharge++;
+        } else {
+          skippedCappedCycles++;
         }
       }
 
@@ -444,6 +447,24 @@ export const processRecurringBilling = (
     hasChanges = true;
     const newNextDueDate = cursorDueDate;
     const totalCycleCharge = planFee * cyclesToCharge;
+    const skippedWriteOffAmount = skippedCappedCycles * planFee;
+    const fullNowStr = `${formatDate(now)} ${now.getFullYear()}`;
+    const writeOffHistoryItem: MemberHistoryItem | null =
+      skippedCappedCycles > 0 && skippedWriteOffAmount > 0
+        ? {
+            id: `${generateUniqueId('H-WRITEOFF')}-${m.id}`,
+            monthYear: currentPeriod,
+            date: fullNowStr,
+            status: 'Waived',
+            details: `Arrears cap write-off: ${skippedCappedCycles} older unpaid cycle${
+              skippedCappedCycles > 1 ? 's' : ''
+            } (₹${skippedWriteOffAmount}) exceeded the ${MAX_ACCRUAL_CYCLES}-cycle accrual cap`,
+            amount: 0,
+            totalFee: skippedWriteOffAmount,
+            remainingBalance: 0,
+            planName: m.plan,
+          }
+        : null;
     const advance =
       typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
 
@@ -465,8 +486,10 @@ export const processRecurringBilling = (
       };
     }
 
-    if (advance >= totalCycleCharge) {
-      const remainingAdvance = advance - totalCycleCharge;
+    if (advance >= (m.dueAmount || 0) + totalCycleCharge) {
+      const priorDueSettled = m.dueAmount > 0 ? m.dueAmount : 0;
+      const totalAdvanceConsumed = priorDueSettled + totalCycleCharge;
+      const remainingAdvance = advance - totalAdvanceConsumed;
       const receiptNumber = reserveReceiptFn();
       const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
 
@@ -475,9 +498,9 @@ export const processRecurringBilling = (
         monthYear: currentPeriod,
         date: fullDateStr,
         status: 'Cleared',
-        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${totalCycleCharge})`,
-        amount: totalCycleCharge,
-        totalFee: totalCycleCharge,
+        details: `${formatDate(now)} • Auto-Renewal via Advance Credit (₹${totalAdvanceConsumed})`,
+        amount: totalAdvanceConsumed,
+        totalFee: totalAdvanceConsumed,
         remainingBalance: 0,
         mode: 'UPI',
         planName: m.plan,
@@ -491,8 +514,8 @@ export const processRecurringBilling = (
         memberName: m.fullName,
         memberPhone: m.phone,
         memberInitials: m.initials,
-        amount: totalCycleCharge,
-        totalFee: totalCycleCharge,
+        amount: totalAdvanceConsumed,
+        totalFee: totalAdvanceConsumed,
         mode: 'UPI',
         subMode: 'Advance Credit',
         planName: m.plan,
@@ -520,7 +543,11 @@ export const processRecurringBilling = (
         nextDueDate: newNextDueDate,
         billingStartDate: m.billingStartDate || todayStr,
         updatedAt: now.toISOString(),
-        history: [historyItem, ...pruneSettledPendingHistory(m.history, 0, currentPeriod)],
+        history: [
+          historyItem,
+          ...(writeOffHistoryItem ? [writeOffHistoryItem] : []),
+          ...pruneSettledPendingHistory(m.history, 0, currentPeriod),
+        ],
       };
     } else {
       const effectiveCharge = totalCycleCharge - advance;
@@ -552,7 +579,11 @@ export const processRecurringBilling = (
         nextDueDate: newNextDueDate,
         billingStartDate: m.billingStartDate || todayStr,
         updatedAt: now.toISOString(),
-        history: [historyItem, ...(m.history || [])],
+        history: [
+          historyItem,
+          ...(writeOffHistoryItem ? [writeOffHistoryItem] : []),
+          ...(m.history || []),
+        ],
       };
     }
   });
@@ -989,8 +1020,38 @@ export const applyRefundToMember = (
       if (existingAdvance >= refundAmount) {
         newAdvance = existingAdvance - refundAmount;
       } else {
-        const remainingRefund = refundAmount - existingAdvance;
+        let remainingRefund = refundAmount - existingAdvance;
         newAdvance = 0;
+
+        // If an overdue/due-date payment also overpaid into extra future cycles beyond txnLocalDate,
+        // rewind those un-elapsed future cycles instead of turning future validity into immediate debt.
+        if (netCharge > 0 && restoredNextDueDate && remainingRefund >= netCharge) {
+          let cyclesRewound = 0;
+          let cursor = restoredNextDueDate;
+          for (let step = 0; step < 120 && remainingRefund >= netCharge; step++) {
+            const candidatePrev = rewindDueDate(cursor, durationMonths);
+            if (!candidatePrev || candidatePrev <= txnLocalDate) break;
+            if (targetTxn.previousNextDueDate && candidatePrev < targetTxn.previousNextDueDate) {
+              break;
+            }
+            cursor = candidatePrev;
+            remainingRefund -= netCharge;
+            cyclesRewound++;
+          }
+          if (cyclesRewound > 0) {
+            restoredNextDueDate = cursor;
+            const parsedRestored = parseFlexibleDate(restoredNextDueDate);
+            if (!isNaN(parsedRestored.getTime())) {
+              const prevPeriodDate = new Date(
+                parsedRestored.getFullYear(),
+                parsedRestored.getMonth() - 1,
+                1
+              );
+              restoredLastBilledPeriod = formatMonthYearPeriod(prevPeriodDate);
+            }
+          }
+        }
+
         newDue = m.dueAmount + remainingRefund;
       }
     }
@@ -1161,4 +1222,327 @@ export const buildEditablePlanOptions = (
     },
     ...plans,
   ];
+};
+
+/**
+ * Advances an overdue or due-today `nextDueDate` strictly past `todayIso` cycle-by-cycle,
+ * collecting the stepped month-year period labels and the primary settled period.
+ */
+export const advanceDueDatePastToday = (
+  target: Member,
+  settings: GymSettings,
+  todayIso: string,
+  referenceDate?: Date
+): {
+  nextDueStr: string | undefined;
+  steppedPeriods: string[];
+  primaryPeriod: string;
+} => {
+  const durationMonths = resolvePlanDurationMonths(
+    target.plan,
+    settings,
+    target.planDurationMonths
+  );
+  const parsedBase = parseFlexibleDate(target.joinedDate || target.billingStartDate);
+  const preferredDay =
+    !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
+
+  const now = referenceDate || new Date();
+  const currentPeriod = formatMonthYearPeriod(now);
+  const steppedPeriods: string[] = [];
+  let nextDueStr = target.nextDueDate;
+  let primaryPeriod = currentPeriod;
+
+  if (!nextDueStr || nextDueStr <= todayIso) {
+    let cursor = nextDueStr || todayIso;
+    while (cursor <= todayIso) {
+      const parsedCursor = parseFlexibleDate(cursor);
+      if (!isNaN(parsedCursor.getTime())) {
+        const p = formatMonthYearPeriod(parsedCursor);
+        if (!steppedPeriods.includes(p)) {
+          steppedPeriods.push(p);
+        }
+      }
+      const nextCandidate = calculateNextDueDate(
+        cursor,
+        durationMonths,
+        settings.dueDatePolicy,
+        preferredDay
+      );
+      if (nextCandidate <= cursor) break;
+      cursor = nextCandidate;
+    }
+    if (steppedPeriods.length === 0) {
+      steppedPeriods.push(currentPeriod);
+    }
+    primaryPeriod = steppedPeriods[steppedPeriods.length - 1];
+    nextDueStr = cursor;
+  } else if (nextDueStr) {
+    const settledCycleStartIso = rewindDueDate(nextDueStr, durationMonths);
+    if (settledCycleStartIso) {
+      const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
+      if (!isNaN(parsedCycleStart.getTime())) {
+        primaryPeriod = formatMonthYearPeriod(parsedCycleStart);
+        steppedPeriods.push(primaryPeriod);
+      }
+    }
+  }
+
+  return { nextDueStr, steppedPeriods, primaryPeriod };
+};
+
+/**
+ * Applies a monthly fee waiver to a member without touching `admissionStatus`
+ * so a Pending registration fee remains Pending. Records one Waived history row
+ * per waived cycle with exact per-cycle amounts summing to total waived due.
+ */
+export const applyWaiveToMember = (
+  m: Member,
+  reason = 'Fee waived by admin',
+  settings: GymSettings,
+  referenceDate?: Date
+): Member => {
+  const now = referenceDate || new Date();
+  const todayIso = toLocalISODate(now);
+  const currentPeriod = formatMonthYearPeriod(now);
+  const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
+  const computed = computeMemberDueStatus(m, settings, now);
+  const waivedAmount = computed.dueAmount > 0 ? computed.dueAmount : m.dueAmount;
+
+  const basePlanFee =
+    typeof m.planFee === 'number' && Number.isFinite(m.planFee)
+      ? Math.max(0, m.planFee)
+      : settings.monthlyFee || 500;
+  const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
+  const netPlanFee = Math.max(0, basePlanFee - discount);
+  const durationMonths = resolvePlanDurationMonths(m.plan, settings, m.planDurationMonths);
+
+  const { nextDueStr, steppedPeriods: waivedPeriodsToRecord, primaryPeriod: primaryWaivedPeriod } =
+    advanceDueDatePastToday(m, settings, todayIso, now);
+
+  let orderedPeriodsNewestFirst: string[] = [...waivedPeriodsToRecord].reverse();
+  if (m.nextDueDate && m.nextDueDate > todayIso && netPlanFee > 0 && waivedAmount > netPlanFee) {
+    const inferredCount = Math.min(24, Math.max(1, Math.round(waivedAmount / netPlanFee)));
+    const rebuilt: string[] = [];
+    let anchorCursor = m.nextDueDate;
+    for (let i = 0; i < inferredCount; i++) {
+      const cycleStart = rewindDueDate(anchorCursor, durationMonths);
+      if (!cycleStart) break;
+      const parsedStart = parseFlexibleDate(cycleStart);
+      if (!isNaN(parsedStart.getTime())) {
+        rebuilt.push(formatMonthYearPeriod(parsedStart));
+      }
+      anchorCursor = cycleStart;
+    }
+    if (rebuilt.length > 0) {
+      orderedPeriodsNewestFirst = rebuilt;
+    }
+  }
+
+  if (orderedPeriodsNewestFirst.length === 0) {
+    orderedPeriodsNewestFirst = [primaryWaivedPeriod];
+  }
+
+  // Distribute waivedAmount across each waived cycle newest-first so sum(totalFee) === waivedAmount
+  let remainingToAllocate = Math.max(0, waivedAmount);
+  const newWaivedRows: MemberHistoryItem[] = orderedPeriodsNewestFirst.map((periodLabel, idx) => {
+    const isLast = idx === orderedPeriodsNewestFirst.length - 1;
+    let cycleFee: number;
+    if (isLast) {
+      cycleFee = remainingToAllocate;
+    } else if (netPlanFee > 0) {
+      cycleFee = Math.min(remainingToAllocate, netPlanFee);
+    } else {
+      const remainingCount = orderedPeriodsNewestFirst.length - idx;
+      cycleFee = Math.round(remainingToAllocate / remainingCount);
+    }
+    remainingToAllocate = Math.max(0, remainingToAllocate - cycleFee);
+
+    return {
+      id: `${generateUniqueId('HIS')}-${idx + 1}`,
+      monthYear: periodLabel,
+      date: fullDateStr,
+      status: 'Waived',
+      details: orderedPeriodsNewestFirst.length > 1 ? `${reason} (${periodLabel})` : reason,
+      amount: 0,
+      totalFee: cycleFee,
+      remainingBalance: 0,
+      planName: m.plan,
+    };
+  });
+
+  const updatedWaivedPeriods = Array.from(
+    new Set([...(m.waivedPeriods || []), ...waivedPeriodsToRecord, ...orderedPeriodsNewestFirst])
+  );
+
+  return {
+    ...m,
+    status: 'PAID',
+    dueAmount: 0,
+    dueStatusText: 'Waived',
+    admissionStatus: m.admissionStatus,
+    nextDueDate: nextDueStr,
+    lastBilledPeriod: orderedPeriodsNewestFirst[0] || primaryWaivedPeriod,
+    waivedPeriods: updatedWaivedPeriods,
+    updatedAt: now.toISOString(),
+    history: [...newWaivedRows, ...pruneSettledPendingHistory(m.history, 0, currentPeriod)],
+  };
+};
+
+/**
+ * Silently clears an accidental due without fabricating a waiver or clobbering `admissionStatus`.
+ */
+export const applyWipeDueToMember = (
+  m: Member,
+  settings: GymSettings,
+  referenceDate?: Date
+): Member => {
+  const now = referenceDate || new Date();
+  const todayIso = toLocalISODate(now);
+  const { nextDueStr, primaryPeriod: primaryWaivedPeriod } = advanceDueDatePastToday(
+    m,
+    settings,
+    todayIso,
+    now
+  );
+
+  const cleanedHistory = pruneSettledPendingHistory(m.history, 0);
+
+  return {
+    ...m,
+    status: 'PAID',
+    dueAmount: 0,
+    dueStatusText:
+      m.advanceCredit && m.advanceCredit > 0 ? `Advance: ₹${m.advanceCredit}` : 'Fees Cleared',
+    admissionStatus: m.admissionStatus,
+    pausedDueAmount: undefined,
+    nextDueDate: nextDueStr,
+    lastBilledPeriod: primaryWaivedPeriod,
+    history: cleanedHistory,
+    updatedAt: now.toISOString(),
+  };
+};
+
+/**
+ * Generates accurate, simulation-backed refund dialog copy matching the exact outcome
+ * of `applyRefundToMember` (validity rewind vs partial advance clear vs due increase).
+ */
+export const buildRefundConfirmationContent = (
+  receipt: PaymentReceipt,
+  matchedTxn?: PaymentTransaction,
+  matchedMember?: Member,
+  settings?: GymSettings,
+  referenceDate?: Date
+): {
+  confirmTitle: string;
+  confirmMessage: string;
+  confirmText: string;
+  doneTitle: string;
+  doneMessage: string;
+} => {
+  if (matchedTxn?.subMode === 'Advance Credit') {
+    return {
+      confirmTitle: 'Cancel Advance Settlement?',
+      confirmMessage: `This receipt was settled using prepaid advance credit. Cancelling it will restore ₹${receipt.amount} back to ${receipt.memberName}'s advance credit balance and rewind their membership validity.`,
+      confirmText: 'Yes, Cancel Settlement',
+      doneTitle: 'Settlement Cancelled',
+      doneMessage: `Receipt #${receipt.receiptNumber} has been cancelled. ₹${receipt.amount} advance credit restored.`,
+    };
+  }
+
+  if (matchedMember && matchedTxn && settings) {
+    const preview = applyRefundToMember(
+      matchedMember,
+      matchedTxn,
+      'Refund preview',
+      settings,
+      referenceDate
+    );
+    const prevDue = Math.max(0, Number(matchedMember.dueAmount || 0));
+    const nextDue = Math.max(0, Number(preview.dueAmount || 0));
+    const dueIncrease = Math.max(0, nextDue - prevDue);
+    const rewoundValidity = Boolean(
+      preview.nextDueDate &&
+        matchedMember.nextDueDate &&
+        preview.nextDueDate < matchedMember.nextDueDate
+    );
+    const prevAdv = Math.max(0, Number(matchedMember.advanceCredit || 0));
+    const nextAdv = Math.max(0, Number(preview.advanceCredit || 0));
+    const advDiff = Math.max(0, nextAdv - prevAdv);
+
+    if (dueIncrease === 0) {
+      const effects: string[] = [];
+      if (rewoundValidity && preview.nextDueDate) {
+        effects.push(`rewind membership validity to ${preview.nextDueDate}`);
+      }
+      if (prevAdv > nextAdv) {
+        effects.push(
+          nextAdv > 0
+            ? `reduce advance credit to ₹${nextAdv}`
+            : `clear ₹${prevAdv} unused advance credit`
+        );
+      } else if (advDiff > 0) {
+        effects.push(`restore ₹${advDiff} advance credit`);
+      }
+      const effectText =
+        effects.length > 0
+          ? effects.join(' and ')
+          : 'rewind the prepaid cycle without increasing dues';
+
+      return {
+        confirmTitle: 'Refund & Cancel Payment?',
+        confirmMessage: `Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled and will ${effectText} (no due added).`,
+        confirmText: 'Yes, Refund Payment',
+        doneTitle: 'Payment Refunded',
+        doneMessage: `Receipt #${receipt.receiptNumber} has been refunded and cancelled. ${
+          rewoundValidity && preview.nextDueDate
+            ? `Membership validity rewound to ${preview.nextDueDate}.`
+            : 'Prepaid advance balance updated.'
+        }`,
+      };
+    }
+
+    if (dueIncrease < receipt.amount && rewoundValidity && preview.nextDueDate) {
+      return {
+        confirmTitle: 'Refund & Cancel Payment?',
+        confirmMessage: `Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled, ₹${dueIncrease} will be added back to their due balance, and prepaid validity will rewind to ${preview.nextDueDate}.`,
+        confirmText: 'Yes, Refund Payment',
+        doneTitle: 'Payment Refunded',
+        doneMessage: `Receipt #${receipt.receiptNumber} has been refunded and cancelled. Due balance updated by ₹${dueIncrease} and validity rewound to ${preview.nextDueDate}.`,
+      };
+    }
+
+    return {
+      confirmTitle: 'Refund & Cancel Payment?',
+      confirmMessage: `Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled and their due balance will increase by ₹${dueIncrease}.`,
+      confirmText: 'Yes, Refund Payment',
+      doneTitle: 'Payment Refunded',
+      doneMessage: `Receipt #${receipt.receiptNumber} has been refunded and cancelled. Member due balance has been restored.`,
+    };
+  }
+
+  return {
+    confirmTitle: 'Refund & Cancel Payment?',
+    confirmMessage: `Are you sure you want to refund ₹${receipt.amount} for ${receipt.memberName}? This receipt will be cancelled and their account balance will be updated accordingly.`,
+    confirmText: 'Yes, Refund Payment',
+    doneTitle: 'Payment Refunded',
+    doneMessage: `Receipt #${receipt.receiptNumber} has been refunded and cancelled. Account balance updated.`,
+  };
+};
+
+/**
+ * Returns milliseconds remaining until 00:00:01 the next local calendar day.
+ * Clamped cleanly (>= 1000ms) for safe recursive midnight rollover timers.
+ */
+export const computeMsUntilNextLocalMidnight = (now: Date = new Date()): number => {
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    1,
+    0
+  );
+  return Math.max(1000, nextMidnight.getTime() - now.getTime());
 };

@@ -1,5 +1,5 @@
 import { Member, PaymentTransaction, FinancialStats } from '../types';
-import { toLocalISODate } from './format';
+import { escapeCsvCell, toLocalISODate } from './format';
 import { parsePaymentDate } from './billing';
 import { parseFlexibleDate } from './migrations';
 
@@ -303,4 +303,109 @@ export const computeSelectedMonthBadges = (params: {
       : 0;
 
   return { collectionGrowthPct, outstandingRatePct };
+};
+
+/**
+ * Generates CSV payment ledger content whose numeric `Amount` column sums
+ * cleanly to dashboard `totalCollected` (excluding Refunded & Advance Credit),
+ * while preserving original recorded amounts and entry type in dedicated columns.
+ */
+export const buildLedgerCsvContent = (payments: PaymentTransaction[]): string => {
+  const header = 'Receipt,Member,Phone,Amount,RecordedAmount,Mode,Type,Date,Status\n';
+  const rows = payments.map((p) => {
+    const isRefunded = p.status === 'Refunded';
+    const isAdvanceCredit = p.subMode === 'Advance Credit';
+    const isCollected = (!p.status || p.status === 'Completed') && !isAdvanceCredit;
+    const collectedAmount = isCollected ? p.amount : 0;
+    const entryType = isRefunded
+      ? 'Refunded'
+      : isAdvanceCredit
+      ? 'Advance Credit'
+      : 'Collection';
+    return `${escapeCsvCell(p.receiptNumber)},${escapeCsvCell(p.memberName)},${escapeCsvCell(
+      p.memberPhone
+    )},${collectedAmount},${p.amount},${escapeCsvCell(p.mode)},${escapeCsvCell(
+      entryType
+    )},${escapeCsvCell(p.dateStr)},${escapeCsvCell(p.status)}`;
+  });
+  return header + rows.join('\n');
+};
+
+export interface PaymentTabSummary {
+  monthPayments: PaymentTransaction[];
+  allCount: number;
+  upiCount: number;
+  cashCount: number;
+  partialCount: number;
+  adjustedCount: number;
+  upiTotal: number;
+  cashTotal: number;
+  allTabLabel: 'All' | 'All Logs';
+}
+
+/**
+ * Single-pass monthly payment tab summary that reconciles `All Logs`
+ * (`upiCount + cashCount + adjustedCount`) and surfaces a clear label when
+ * Refunded or non-cash Advance Credit entries are included.
+ */
+export const buildPaymentTabSummary = (
+  allMonthTxns: PaymentTransaction[]
+): PaymentTabSummary => {
+  const completedList: PaymentTransaction[] = [];
+  let upiCount = 0;
+  let cashCount = 0;
+  let partialCount = 0;
+  let adjustedCount = 0;
+  let upiTotal = 0;
+  let cashTotal = 0;
+
+  for (let i = 0; i < allMonthTxns.length; i++) {
+    const p = allMonthTxns[i];
+    if (p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0) {
+      partialCount++;
+    }
+    const isCompletedReal = (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit';
+    if (isCompletedReal) {
+      completedList.push(p);
+      if (p.mode === 'UPI') {
+        upiCount++;
+        upiTotal += p.amount;
+      } else if (p.mode === 'CASH') {
+        cashCount++;
+        cashTotal += p.amount;
+      } else {
+        adjustedCount++;
+      }
+    } else {
+      adjustedCount++;
+    }
+  }
+
+  return {
+    monthPayments: completedList,
+    allCount: allMonthTxns.length,
+    upiCount,
+    cashCount,
+    partialCount,
+    adjustedCount,
+    upiTotal,
+    cashTotal,
+    allTabLabel: adjustedCount > 0 ? 'All Logs' : 'All',
+  };
+};
+
+export type MemberFilterTab = 'ALL' | 'PENDING' | 'PAID' | 'DUE_SOON' | 'ARCHIVED';
+
+/**
+ * Automatically returns the member filter to 'ALL' once the last archived member
+ * is restored or removed so the user never lands on a phantom empty Archived screen.
+ */
+export const resolveEffectiveMemberFilter = (
+  currentFilter: MemberFilterTab,
+  archivedCount: number
+): MemberFilterTab => {
+  if (currentFilter === 'ARCHIVED' && archivedCount <= 0) {
+    return 'ALL';
+  }
+  return currentFilter;
 };
