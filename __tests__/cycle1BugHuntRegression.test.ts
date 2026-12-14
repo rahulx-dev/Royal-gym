@@ -31,7 +31,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
   it('Bug 1A: auto-heals legacy polluted initial discount (500 + 300 - 300 = 500) and ₹200 accrued due back to ₹500 on migrateToV3', () => {
     const legacyMember: Member = {
       id: 'M-278',
-      fullName: 'Sanju kumar',
+      fullName: 'Sample Member 1',
       phone: '9876543210',
       initials: 'SK',
       status: 'PENDING',
@@ -82,7 +82,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
         id: 'TXN-INIT-1',
         receiptNumber: 'RG-2026-1182',
         memberId: 'M-278',
-        memberName: 'Sanju kumar',
+        memberName: 'Sample Member 1',
         memberPhone: '9876543210',
         memberInitials: 'SK',
         amount: 500,
@@ -117,7 +117,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
   it('Bug 1B: auto-heals legacy discount === planFee (500) + bogus ₹0 TXN-ADV auto-renewal (M-248)', () => {
     const legacyMember: Member = {
       id: 'M-248',
-      fullName: 'Vinay kr kisku',
+      fullName: 'Sample Member 2',
       phone: '7488011532',
       initials: 'VK',
       status: 'PAID',
@@ -169,7 +169,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
         id: 'TXN-ADV-1-M-248',
         receiptNumber: 'RG-2026-1265',
         memberId: 'M-248',
-        memberName: 'Vinay kr kisku',
+        memberName: 'Sample Member 2',
         memberPhone: '7488011532',
         memberInitials: 'VK',
         amount: 0,
@@ -190,7 +190,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
         id: 'TXN-INIT-248',
         receiptNumber: 'RG-2026-1148',
         memberId: 'M-248',
-        memberName: 'Vinay kr kisku',
+        memberName: 'Sample Member 2',
         memberPhone: '7488011532',
         memberInitials: 'VK',
         amount: 300,
@@ -224,7 +224,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
   it('Bug 1C: auto-heals polluted ₹200-due overpayment extra cycle + ₹100 advanceCredit (M-247)', () => {
     const legacyMember: Member = {
       id: 'M-247',
-      fullName: 'Saroj Gorai',
+      fullName: 'Sample Member 3',
       phone: '9876543211',
       initials: 'SG',
       status: 'PAID',
@@ -277,7 +277,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
         id: 'TXN-DEC-247',
         receiptNumber: 'RG-2026-1270',
         memberId: 'M-247',
-        memberName: 'Saroj Gorai',
+        memberName: 'Sample Member 3',
         memberPhone: '9876543211',
         memberInitials: 'SG',
         amount: 500,
@@ -295,7 +295,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
         id: 'TXN-INIT-247',
         receiptNumber: 'RG-2026-1147',
         memberId: 'M-247',
-        memberName: 'Saroj Gorai',
+        memberName: 'Sample Member 3',
         memberPhone: '9876543211',
         memberInitials: 'SG',
         amount: 500,
@@ -363,7 +363,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
   it('Bug 3: repairs corrupted PARTIAL status when dueAmount equals full unpaid plan fee (M-204)', () => {
     const legacyMember: Member = {
       id: 'M-204',
-      fullName: 'Rahul raj',
+      fullName: 'Sample Member 4',
       phone: '6204706540',
       initials: 'RR',
       status: 'PARTIAL',

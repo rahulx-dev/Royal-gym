@@ -78,6 +78,8 @@ export interface PaymentTransaction {
   dateConfidence?: 'exact' | 'legacy' | 'unknown';
   previousNextDueDate?: string;
   previousLastBilledPeriod?: string;
+  cycleUnitFee?: number;
+  settledPriorDue?: number;
   refundedAt?: string;
   refundReason?: string;
   postRefundDue?: number;

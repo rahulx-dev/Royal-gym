@@ -10,8 +10,68 @@ const LONG_MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
+export const MAX_MONEY_AMOUNT = 10_000_000; // ₹1 Crore safety ceiling against NaN / Infinity / freeze
+
+/**
+ * Sanitizes live text input for rupee amounts: keeps digits, at most one decimal dot,
+ * and up to 2 decimal digits so pasted decimals like "500.50" never inflate to 50050.
+ */
+export function sanitizeMoneyInputText(raw: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  let out = '';
+  let hasDot = false;
+  let decimalCount = 0;
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch >= '0' && ch <= '9') {
+      if (hasDot) {
+        if (decimalCount >= 2) continue;
+        decimalCount++;
+      }
+      if (out.length < 12) {
+        out += ch;
+      }
+    } else if (ch === '.' && !hasDot) {
+      hasDot = true;
+      out = out === '' ? '0.' : `${out}.`;
+    }
+  }
+  return out;
+}
+
+/**
+ * Parses a rupee amount safely from string or number input.
+ * Rejects NaN, Infinity, negative numbers, and amounts above MAX_MONEY_AMOUNT.
+ * Explicitly rounds decimal strings ("500.50" -> 501) to whole rupees.
+ */
+export function parseMoneyInput(
+  raw: string | number | null | undefined,
+  options?: { allowZero?: boolean; maxAmount?: number }
+): number | null {
+  const allowZero = options?.allowZero ?? false;
+  const maxAmount = options?.maxAmount ?? MAX_MONEY_AMOUNT;
+
+  let num: number;
+  if (typeof raw === 'number') {
+    num = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim().replace(/[₹,\s]/g, '');
+    if (!trimmed || !/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
+    num = Number(trimmed);
+  } else {
+    return null;
+  }
+
+  if (!Number.isFinite(num) || num < 0) return null;
+  const rounded = Math.round(num);
+  if (rounded > maxAmount) return null;
+  if (!allowZero && rounded <= 0) return null;
+  return rounded;
+}
+
 export function formatRupees(amount: number): string {
-  if (isNaN(amount)) return '₹0';
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return '₹0';
   return `₹${amount.toLocaleString('en-IN')}`;
 }
 
@@ -143,10 +203,11 @@ export function getWhatsAppReminderMessage(
   template?: string
 ): string {
   if (template) {
+    const formattedAmount = formatRupees(amount);
     return template
-      .replace(/{name}/g, memberName)
-      .replace(/{amount}/g, formatRupees(amount))
-      .replace(/{gym}/g, gymName);
+      .replace(/{name}/g, () => memberName)
+      .replace(/{amount}/g, () => formattedAmount)
+      .replace(/{gym}/g, () => gymName);
   }
   return `Hello ${memberName}, this is a gentle reminder from ${gymName} regarding your pending membership fee of ${formatRupees(
     amount
@@ -196,12 +257,15 @@ export function escapeCsvCell(val: string | number | undefined): string {
   return `"${safe}"`;
 }
 
+export const MAX_AVATAR_BASE64_LENGTH = 2_800_000; // ~2 MB decoded image cap
+
 export const SAFE_RASTER_DATA_URI_REGEX =
   /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i;
 
 /**
  * Validates and sanitizes an avatar URI so unsafe schemes (e.g. `javascript:`,
- * `data:image/svg+xml`) are rejected when loading or restoring JSON backups.
+ * `data:image/svg+xml`), remote fetches (`http(s):`), oversized base64 blobs,
+ * and path traversal (`..`) are rejected when loading or restoring JSON backups.
  */
 export function sanitizeAvatarUri(uri?: string | null): string | undefined {
   if (!uri || typeof uri !== 'string') return undefined;
@@ -210,11 +274,13 @@ export function sanitizeAvatarUri(uri?: string | null): string | undefined {
   const dataMatch = trimmed.match(SAFE_RASTER_DATA_URI_REGEX);
   if (dataMatch) {
     const cleanB64 = dataMatch[1].replace(/\s+/g, '');
-    if (!cleanB64) return undefined;
+    if (!cleanB64 || cleanB64.length > MAX_AVATAR_BASE64_LENGTH) return undefined;
     const prefix = trimmed.slice(0, trimmed.indexOf(',') + 1).toLowerCase();
     return `${prefix}${cleanB64}`;
   }
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^(?:file|content|ph|assets-library):\/\//i.test(trimmed)) return trimmed;
+  if (/^(?:file|content|ph|assets-library):\/\//i.test(trimmed)) {
+    if (trimmed.includes('..')) return undefined;
+    return trimmed;
+  }
   return undefined;
 }

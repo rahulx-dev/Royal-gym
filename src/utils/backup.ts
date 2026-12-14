@@ -31,6 +31,23 @@ export function validateBackupVersionTag(rawVersion: unknown): string {
 }
 
 /**
+ * Saves the mandatory pre-restore safety snapshot and aborts restore if writing fails,
+ * ensuring existing gym data is never overwritten without a verified fallback copy.
+ */
+export async function persistPreRestoreSafetySnapshot(
+  writer: () => Promise<void>
+): Promise<void> {
+  try {
+    await writer();
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    throw new Error(
+      `Could not save pre-restore safety backup of your existing data${detail}. Restore cancelled to prevent data loss.`
+    );
+  }
+}
+
+/**
  * Sanitizes imported GymSettings & custom plans so malformed fields (null plan names,
  * negative fees, prototype keys, NaN durations) can never crash migrations or UI screens.
  */
@@ -46,11 +63,42 @@ export function sanitizeImportedSettings(rawSettings: unknown): GymSettings {
     }
   }
 
-  if (typeof clean.gymName !== 'string') {
-    clean.gymName = clean.gymName != null ? String(clean.gymName).slice(0, 120) : '';
+  clean.gymName = typeof clean.gymName === 'string' ? clean.gymName.trim().slice(0, 120) : '';
+  clean.location = typeof clean.location === 'string' ? clean.location.trim().slice(0, 160) : '';
+  if (clean.ownerName !== undefined) {
+    clean.ownerName =
+      typeof clean.ownerName === 'string' ? clean.ownerName.trim().slice(0, 120) : '';
   }
-  if (typeof clean.location !== 'string') {
-    clean.location = clean.location != null ? String(clean.location).slice(0, 160) : '';
+  if (clean.phone !== undefined) {
+    clean.phone = typeof clean.phone === 'string' ? clean.phone.trim().slice(0, 24) : '';
+  }
+  if (clean.gymAddress !== undefined) {
+    clean.gymAddress =
+      typeof clean.gymAddress === 'string' ? clean.gymAddress.trim().slice(0, 200) : '';
+  }
+  if (clean.whatsAppTemplate !== undefined) {
+    clean.whatsAppTemplate =
+      typeof clean.whatsAppTemplate === 'string' ? clean.whatsAppTemplate.slice(0, 1000) : '';
+  }
+  if (clean.dailySummaryTime !== undefined) {
+    clean.dailySummaryTime =
+      typeof clean.dailySummaryTime === 'string' && clean.dailySummaryTime.trim()
+        ? clean.dailySummaryTime.trim().slice(0, 20)
+        : '08:00 AM';
+  }
+  if (clean.dueDatePolicy !== undefined) {
+    clean.dueDatePolicy =
+      clean.dueDatePolicy === '1st of every month'
+        ? '1st of every month'
+        : 'Same day as joining date';
+  }
+  if (clean.absentMonthPolicy !== undefined) {
+    clean.absentMonthPolicy =
+      typeof clean.absentMonthPolicy === 'boolean' ? clean.absentMonthPolicy : true;
+  }
+  if (clean.notificationReminders !== undefined) {
+    clean.notificationReminders =
+      typeof clean.notificationReminders === 'boolean' ? clean.notificationReminders : true;
   }
 
   for (const feeKey of ['monthlyFee', 'quarterlyFee', 'admissionFee'] as const) {
@@ -190,6 +238,14 @@ export function normalizeBackupPayload(raw: unknown): GymBackupData {
     throw new Error('Invalid Royal Gym backup file structure (missing members list).');
   }
 
+  // Reject unknown objects that lack BOTH an app/version marker and any actual data
+  const hasAppOrVersionTag =
+    (typeof candidate.app === 'string' && candidate.app.trim().length > 0) ||
+    (candidate.version !== undefined && candidate.version !== null && candidate.version !== '');
+  if (!hasAppOrVersionTag && candidate.members.length === 0) {
+    throw new Error('Unrecognized or empty backup object (missing Royal Gym metadata).');
+  }
+
   // If `app` tag is present, allow RoyalGym / Royal Gym (case-insensitive)
   if (typeof candidate.app === 'string' && candidate.app.trim().length > 0) {
     const normalizedApp = candidate.app.replace(/\s+/g, '').toLowerCase();
@@ -200,21 +256,43 @@ export function normalizeBackupPayload(raw: unknown): GymBackupData {
 
   const version = validateBackupVersionTag(candidate.version);
 
-  const safeMembers = candidate.members.filter(
-    (m): m is Record<string, unknown> =>
-      isRecord(m) &&
-      (typeof m.id === 'string' ||
-        typeof m.fullName === 'string' ||
-        typeof m.name === 'string')
-  ) as unknown as Member[];
+  const seenMemberIds = new Set<string>();
+  const safeMembers: Member[] = [];
+  for (const m of candidate.members) {
+    if (
+      !isRecord(m) ||
+      (typeof m.id !== 'string' && typeof m.fullName !== 'string' && typeof m.name !== 'string')
+    ) {
+      continue;
+    }
+    const idKey = typeof m.id === 'string' && m.id.trim() ? m.id.trim() : '';
+    if (idKey) {
+      if (seenMemberIds.has(idKey)) continue;
+      seenMemberIds.add(idKey);
+    }
+    safeMembers.push(m as unknown as Member);
+  }
 
-  const safePayments = Array.isArray(candidate.payments)
-    ? (candidate.payments.filter(
-        (p): p is Record<string, unknown> =>
-          isRecord(p) &&
-          (typeof p.amount !== 'number' || (Number.isFinite(p.amount) && p.amount >= 0))
-      ) as unknown as PaymentTransaction[])
-    : [];
+  const seenPaymentIds = new Set<string>();
+  const safePayments: PaymentTransaction[] = [];
+  if (Array.isArray(candidate.payments)) {
+    for (const p of candidate.payments) {
+      if (
+        !isRecord(p) ||
+        typeof p.amount !== 'number' ||
+        !Number.isFinite(p.amount) ||
+        p.amount < 0
+      ) {
+        continue;
+      }
+      const idKey = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : '';
+      if (idKey) {
+        if (seenPaymentIds.has(idKey)) continue;
+        seenPaymentIds.add(idKey);
+      }
+      safePayments.push(p as unknown as PaymentTransaction);
+    }
+  }
 
   if (
     typeof candidate.memberCount === 'number' &&

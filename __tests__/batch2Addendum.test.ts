@@ -48,15 +48,15 @@ function readSrc(relPath: string): string {
 }
 
 describe('Batch 2 Addendum — Bug #1: Monthly Waiver / Wipe Preserves Pending Admission Status', () => {
-  it('waiveMemberFee and wipeMemberDue keep admissionStatus Pending when waiving/wiping monthly fee', () => {
+  it('waiveMemberFee and wipeMemberDue keep admissionStatus Pending and preserve unpaid admission balance when waiving/wiping monthly fee', () => {
     const memberWithPendingAdmission: Member = {
       id: 'M-ADM-PEND',
       fullName: 'Raju Kumar',
       phone: '9876543210',
       initials: 'RK',
       status: 'PENDING',
-      dueAmount: 500,
-      dueStatusText: 'Due ₹500',
+      dueAmount: 800,
+      dueStatusText: 'Due ₹800',
       plan: '1 Month Plan',
       planFee: 500,
       totalPaid: 0,
@@ -77,11 +77,13 @@ describe('Batch 2 Addendum — Bug #1: Monthly Waiver / Wipe Preserves Pending A
     expect(typeof applyWipe).toBe('function');
 
     const waived = applyWaive(memberWithPendingAdmission, 'December waived', TEST_SETTINGS, refDate);
-    expect(waived.dueAmount).toBe(0);
+    expect(waived.dueAmount).toBe(300);
+    expect(waived.status).toBe('PENDING');
     expect(waived.admissionStatus).toBe('Pending');
 
     const wiped = applyWipe(memberWithPendingAdmission, TEST_SETTINGS, refDate);
-    expect(wiped.dueAmount).toBe(0);
+    expect(wiped.dueAmount).toBe(300);
+    expect(wiped.status).toBe('PENDING');
     expect(wiped.admissionStatus).toBe('Pending');
 
     const contextSrc = readSrc('context/GymContext.tsx');

@@ -731,8 +731,8 @@ export default function MembersScreen() {
         <AddMemberModal
           visible={isAddOpen}
           onClose={() => setIsAddOpen(false)}
-          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, paidUpToToday) => {
+            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
             if (receipt && initPaid > 0) {
               setQueuedReceiptSlip(receipt);
             }

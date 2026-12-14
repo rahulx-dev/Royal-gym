@@ -68,6 +68,8 @@ import {
   isValidIndianPhone,
   getStandardIndian10Digit,
   toLocalISODate,
+  parseMoneyInput,
+  sanitizeMoneyInputText,
 } from '../../utils/format';
 import {
   parseFlexibleDate,
@@ -78,6 +80,8 @@ import {
   rewindDueDate,
   formatCycleValidityPeriod,
   buildReceiptFromHistoryItem,
+  resolveEffectivePlanFee,
+  findDuplicatePhoneMember,
   buildEditablePlanOptions,
 } from '../../utils/billing';
 import { playTaptic } from '../../utils/haptics';
@@ -105,7 +109,7 @@ export default function MemberDetailScreen() {
 
   // Route security guard: prevent direct deep link access without verified device activation
   useEffect(() => {
-    if (isHydrated && !isSessionUnlocked && Platform.OS !== 'web') {
+    if (isHydrated && !isSessionUnlocked) {
       router.replace('/');
     }
   }, [isHydrated, isSessionUnlocked]);
@@ -263,7 +267,7 @@ export default function MemberDetailScreen() {
     };
   }, [member, settings]);
 
-  if (!isHydrated || (!isSessionUnlocked && Platform.OS !== 'web')) {
+  if (!isHydrated || !isSessionUnlocked) {
     return null;
   }
 
@@ -294,7 +298,10 @@ export default function MemberDetailScreen() {
   }
 
   const hasDue = member.dueAmount > 0;
-  const netPlanFee = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+  const netPlanFee = Math.max(
+    0,
+    resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0)
+  );
 
   const handleCall = () => {
     if (!member.phone) {
@@ -351,7 +358,7 @@ export default function MemberDetailScreen() {
     setEditPhone(member.phone || '');
     const matchedPlan = editPlanOptions.find((p) => p.name === member.plan);
     setEditPlanId(matchedPlan?.id || editPlanOptions[0]?.id || 'plan_1');
-    setEditPlanFee(String(member.planFee || 500));
+    setEditPlanFee(String(resolveEffectivePlanFee(member.planFee, settings.monthlyFee)));
     setEditAdmissionFee(
       member.admissionFee !== undefined ? String(member.admissionFee) : String(settings.admissionFee ?? 0)
     );
@@ -381,10 +388,32 @@ export default function MemberDetailScreen() {
     }
 
     const selectedPlan = editPlanOptions.find((p) => p.id === editPlanId) || editPlanOptions[0];
-    const parsedPlanFee = parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10);
-    const feeNum = Number.isNaN(parsedPlanFee) ? (selectedPlan.fee || 500) : Math.max(0, parsedPlanFee);
-    const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
-    const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
+    const parsedPlanFee = editPlanFee.trim()
+      ? parseMoneyInput(editPlanFee, { allowZero: true })
+      : resolveEffectivePlanFee(selectedPlan?.fee, settings.monthlyFee);
+    if (parsedPlanFee === null) {
+      setEditDialog({
+        visible: true,
+        title: 'Invalid Plan Fee',
+        message: 'Plan fee must be between ₹0 and ₹1,00,00,000.',
+      });
+      return;
+    }
+    const feeNum = parsedPlanFee;
+    const admFeeNum = editAdmissionFee.trim()
+      ? parseMoneyInput(editAdmissionFee, { allowZero: true })
+      : 0;
+    const discountNum = editDiscount.trim()
+      ? parseMoneyInput(editDiscount, { allowZero: true })
+      : 0;
+    if (admFeeNum === null || discountNum === null) {
+      setEditDialog({
+        visible: true,
+        title: 'Invalid Amount',
+        message: 'Admission fee and discount must be valid amounts between ₹0 and ₹1,00,00,000.',
+      });
+      return;
+    }
 
     if (feeNum > 0 && discountNum >= feeNum) {
       setEditDialog({
@@ -396,6 +425,17 @@ export default function MemberDetailScreen() {
     }
 
     const normalizedPhone = editPhone.trim() ? getStandardIndian10Digit(editPhone.trim()) : '';
+    if (normalizedPhone) {
+      const duplicate = findDuplicatePhoneMember(members, normalizedPhone, member.id);
+      if (duplicate) {
+        setEditDialog({
+          visible: true,
+          title: 'Duplicate Phone Number',
+          message: `An active member (${duplicate.fullName}) already uses +91 ${normalizedPhone}.`,
+        });
+        return;
+      }
+    }
 
     const success = updateMember(member.id, {
       fullName: trimmed,
@@ -957,7 +997,7 @@ export default function MemberDetailScreen() {
               <Text style={styles.detailLabel}>Plan Fee</Text>
             </View>
             <Text style={styles.detailValue}>
-              {formatRupees(member.planFee || 500)}
+              {formatRupees(resolveEffectivePlanFee(member.planFee, settings.monthlyFee))}
               {member.discount ? ` (-₹${member.discount} discount)` : ''}
             </Text>
           </View>
@@ -1231,7 +1271,7 @@ export default function MemberDetailScreen() {
                       placeholder="Enter 10-digit mobile number"
                       placeholderTextColor="#94A3B8"
                       keyboardType="phone-pad"
-                      maxLength={10}
+                      maxLength={16}
                     />
                   </View>
                 </View>
@@ -1267,10 +1307,10 @@ export default function MemberDetailScreen() {
                   <TextInput
                     style={styles.editTextInput}
                     value={editPlanFee}
-                    onChangeText={(v) => setEditPlanFee(v.replace(/[^0-9]/g, ''))}
+                    onChangeText={(v) => setEditPlanFee(sanitizeMoneyInputText(v))}
                     placeholder="Enter plan fee in ₹"
                     placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
+                    keyboardType="decimal-pad"
                   />
                 </View>
 
@@ -1280,10 +1320,10 @@ export default function MemberDetailScreen() {
                   <TextInput
                     style={styles.editTextInput}
                     value={editAdmissionFee}
-                    onChangeText={(v) => setEditAdmissionFee(v.replace(/[^0-9]/g, ''))}
+                    onChangeText={(v) => setEditAdmissionFee(sanitizeMoneyInputText(v))}
                     placeholder="Enter admission fee in ₹"
                     placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
+                    keyboardType="decimal-pad"
                   />
                 </View>
 
@@ -1293,10 +1333,10 @@ export default function MemberDetailScreen() {
                   <TextInput
                     style={styles.editTextInput}
                     value={editDiscount}
-                    onChangeText={(v) => setEditDiscount(v.replace(/[^0-9]/g, ''))}
+                    onChangeText={(v) => setEditDiscount(sanitizeMoneyInputText(v))}
                     placeholder="Enter discount in ₹ (optional)"
                     placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
+                    keyboardType="decimal-pad"
                   />
                 </View>
 

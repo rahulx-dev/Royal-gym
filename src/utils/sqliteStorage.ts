@@ -45,7 +45,7 @@ async function getSqliteDb(): Promise<SQLite.SQLiteDatabase> {
     const db = await SQLite.openDatabaseAsync(SQLITE_DB_NAME);
     await db.execAsync(`
       PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = NORMAL;
+      PRAGMA synchronous = FULL;
       PRAGMA temp_store = MEMORY;
       CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY NOT NULL,
@@ -225,6 +225,7 @@ export interface SqliteReadResult {
   skippedMemberRows: number;
   skippedPaymentRows: number;
   settingsCorrupt?: boolean;
+  corruptSettingsRaw?: string;
   errorMessage?: string;
 }
 
@@ -275,18 +276,34 @@ export async function readDatabaseEnvelopeFromSqlite(): Promise<SqliteReadResult
       }
     }
 
-    const settingsJson = metaMap.get('settings') || '{}';
+    const rawSettingsVal = metaMap.get('settings');
+    const settingsJson = rawSettingsVal || '{}';
     let settings = {} as GymSettings;
     let settingsCorrupt = false;
+    let corruptSettingsRaw: string | undefined;
     try {
       const parsedSettings = JSON.parse(settingsJson);
       if (parsedSettings && typeof parsedSettings === 'object' && !Array.isArray(parsedSettings)) {
         settings = parsedSettings as GymSettings;
       } else {
-        settingsCorrupt = Boolean(metaMap.get('settings'));
+        settingsCorrupt = Boolean(rawSettingsVal);
       }
     } catch {
-      settingsCorrupt = Boolean(metaMap.get('settings'));
+      settingsCorrupt = Boolean(rawSettingsVal);
+    }
+
+    if (settingsCorrupt && rawSettingsVal) {
+      corruptSettingsRaw = rawSettingsVal;
+      if (typeof db.runAsync === 'function') {
+        try {
+          await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [
+            'settings_corrupt_backup',
+            rawSettingsVal,
+          ]);
+        } catch {
+          // Best-effort backup; do not fail recovery read if meta write fails
+        }
+      }
     }
 
     const receiptSeq = Number(metaMap.get('receiptSeq') || 1001) || 1001;
@@ -378,6 +395,7 @@ export async function readDatabaseEnvelopeFromSqlite(): Promise<SqliteReadResult
       skippedMemberRows,
       skippedPaymentRows,
       settingsCorrupt,
+      ...(corruptSettingsRaw ? { corruptSettingsRaw } : {}),
     };
   } catch (err) {
     console.warn('SQLite read failed:', err);

@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { Tabs, useRouter } from 'expo-router';
-import { Platform } from 'react-native';
 import { Home, Users, CreditCard, Settings } from 'lucide-react-native';
 import { playTaptic } from '../../utils/haptics';
 import { useGym } from '../../context/GymContext';
@@ -14,12 +13,12 @@ export default function TabsLayout() {
 
   // Route security guard: prevent direct deep link access without verified device activation
   useEffect(() => {
-    if (isHydrated && !isSessionUnlocked && Platform.OS !== 'web') {
+    if (isHydrated && !isSessionUnlocked) {
       router.replace('/');
     }
   }, [isHydrated, isSessionUnlocked, router]);
 
-  if (isHydrated && !isSessionUnlocked && Platform.OS !== 'web') {
+  if (isHydrated && !isSessionUnlocked) {
     return null;
   }
 

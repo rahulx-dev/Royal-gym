@@ -127,6 +127,7 @@ export default function OverviewScreen() {
       }
     }
 
+    pending.sort((a, b) => (b.dueAmount || 0) - (a.dueAmount || 0));
     return {
       activeMembers: active,
       pendingMembers: pending,
@@ -752,8 +753,8 @@ export default function OverviewScreen() {
         <AddMemberModal
           visible={isAddOpen}
           onClose={() => setIsAddOpen(false)}
-          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount) => {
-            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount);
+          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, paidUpToToday) => {
+            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
             setCelebration({
               visible: true,
               amount: receipt?.amount,

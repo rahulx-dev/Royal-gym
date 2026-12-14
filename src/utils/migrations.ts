@@ -347,7 +347,12 @@ export const migrateToV3 = (raw: {
       const normalizedPlanFee =
         typeof m.planFee === 'number' && Number.isFinite(m.planFee)
           ? Math.max(0, m.planFee)
-          : toFiniteNumber(m.planFee, raw.settings?.monthlyFee || 500);
+          : toFiniteNumber(
+              m.planFee,
+              typeof raw.settings?.monthlyFee === 'number' && Number.isFinite(raw.settings.monthlyFee) && raw.settings.monthlyFee >= 0
+                ? raw.settings.monthlyFee
+                : 500
+            );
       const normalizedTotalPaid = Math.max(0, toFiniteNumber(m.totalPaid, 0));
       const normalizedAdmissionFee = Math.max(0, toFiniteNumber(m.admissionFee, 0));
       const rawDiscount = Math.max(0, toFiniteNumber(m.discount, 0));

@@ -18,6 +18,7 @@ import { GymProvider, useGym } from '../context/GymContext';
 import { AlertProvider, useRoyalAlert } from '../context/AlertContext';
 import { AppLaunchSplash } from '../components/animated/AppLaunchSplash';
 import { Fonts } from '../constants/typography';
+import { scrubSentryEvent } from '../utils/sentryScrubber';
 
 // Enforce max font scaling limit globally to prevent high system font sizes on devices like S23 Ultra from distorting UI
 if ((Text as any).defaultProps == null) {
@@ -40,6 +41,7 @@ if (sentryDsn && typeof sentryDsn === 'string' && sentryDsn.trim().length > 0) {
     dsn: sentryDsn,
     debug: false,
     tracesSampleRate: 0.2,
+    beforeSend: (event) => scrubSentryEvent(event as Record<string, any>) as any,
   });
 }
 

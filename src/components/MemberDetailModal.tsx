@@ -30,7 +30,13 @@ import {
   Check,
 } from 'lucide-react-native';
 import { Member, MemberHistoryItem, PaymentReceipt } from '../types';
-import { formatRupees, isValidIndianPhone, getStandardIndian10Digit } from '../utils/format';
+import {
+  formatRupees,
+  isValidIndianPhone,
+  getStandardIndian10Digit,
+  parseMoneyInput,
+  sanitizeMoneyInputText,
+} from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { ReceiptSlipModal } from './ReceiptSlipModal';
@@ -43,7 +49,12 @@ import {
   deleteLocalAvatarFile,
 } from '../utils/avatarStorage';
 import { Fonts } from '../constants/typography';
-import { buildReceiptFromHistoryItem, buildEditablePlanOptions } from '../utils/billing';
+import {
+  buildReceiptFromHistoryItem,
+  buildEditablePlanOptions,
+  resolveEffectivePlanFee,
+  findDuplicatePhoneMember,
+} from '../utils/billing';
 import { styles } from './MemberDetailModal.styles';
 
 interface MemberDetailModalProps {
@@ -67,7 +78,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onWaiveFee,
   onToggleAbsent,
 }) => {
-  const { settings, payments, updateMemberPhoto, updateMember } = useGym();
+  const { settings, payments, members, updateMemberPhoto, updateMember } = useGym();
   const plans = settings.plans && settings.plans.length > 0 ? settings.plans : DEFAULT_PLANS;
   const editPlanOptions = useMemo(
     () => buildEditablePlanOptions(member, plans, settings),
@@ -228,7 +239,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     setEditPhone(member.phone || '');
     const matchedPlan = editPlanOptions.find((p) => p.name === member.plan);
     setEditPlanId(matchedPlan?.id || editPlanOptions[0]?.id || 'plan_1');
-    setEditPlanFee(String(member.planFee || 500));
+    setEditPlanFee(String(resolveEffectivePlanFee(member.planFee, settings.monthlyFee)));
     setEditAdmissionFee(
       member.admissionFee !== undefined ? String(member.admissionFee) : String(settings.admissionFee ?? 0)
     );
@@ -258,10 +269,26 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
 
     const selectedPlan = editPlanOptions.find((p) => p.id === editPlanId) || editPlanOptions[0];
-    const parsedPlanFee = parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10);
-    const feeNum = Number.isNaN(parsedPlanFee) ? (selectedPlan.fee || 500) : Math.max(0, parsedPlanFee);
-    const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
-    const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
+    const parsedPlanFee = editPlanFee.trim()
+      ? parseMoneyInput(editPlanFee, { allowZero: true })
+      : resolveEffectivePlanFee(selectedPlan?.fee, settings.monthlyFee);
+    const parsedAdmFee = editAdmissionFee.trim()
+      ? parseMoneyInput(editAdmissionFee, { allowZero: true })
+      : 0;
+    const parsedDiscount = editDiscount.trim()
+      ? parseMoneyInput(editDiscount, { allowZero: true })
+      : 0;
+    if (parsedPlanFee === null || parsedAdmFee === null || parsedDiscount === null) {
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Amount',
+        message: 'Fees and discounts must be valid amounts between ₹0 and ₹1,00,00,000.',
+      });
+      return;
+    }
+    const feeNum = parsedPlanFee;
+    const admFeeNum = parsedAdmFee;
+    const discountNum = parsedDiscount;
 
     if (feeNum > 0 && discountNum >= feeNum) {
       setAlertDialog({
@@ -273,6 +300,17 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
 
     const normalizedPhone = editPhone.trim() ? getStandardIndian10Digit(editPhone.trim()) : '';
+    if (normalizedPhone) {
+      const duplicate = findDuplicatePhoneMember(members, normalizedPhone, member.id);
+      if (duplicate) {
+        setAlertDialog({
+          visible: true,
+          title: 'Duplicate Phone Number',
+          message: `An active member (${duplicate.fullName}) already uses +91 ${normalizedPhone}.`,
+        });
+        return;
+      }
+    }
 
     const success = updateMember(member.id, {
       fullName: trimmed,
@@ -426,7 +464,13 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.primaryRecordText}>
                   {hasDue
                     ? `Clear Due (${formatRupees(member.dueAmount)})`
-                    : `Pay Advance (${formatRupees(Math.max(0, (member.planFee || 500) - (member.discount || 0)))})`}
+                    : `Pay Advance (${formatRupees(
+                        Math.max(
+                          0,
+                          resolveEffectivePlanFee(member.planFee, settings.monthlyFee) -
+                            (member.discount || 0)
+                        )
+                      )})`}
                 </Text>
               </ScalePressable>
 
@@ -757,7 +801,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                       placeholder="Enter 10-digit mobile number"
                       placeholderTextColor="#94A3B8"
                       keyboardType="phone-pad"
-                      maxLength={10}
+                      maxLength={16}
                     />
                   </View>
                 </View>
@@ -793,10 +837,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   <TextInput
                     style={styles.editTextInput}
                     value={editPlanFee}
-                    onChangeText={setEditPlanFee}
+                    onChangeText={(v) => setEditPlanFee(sanitizeMoneyInputText(v))}
                     placeholder="Enter plan fee in ₹"
                     placeholderTextColor="#94A3B8"
-                    keyboardType="numeric"
+                    keyboardType="decimal-pad"
                   />
                 </View>
 
@@ -806,7 +850,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   <TextInput
                     style={styles.editTextInput}
                     value={editAdmissionFee}
-                    onChangeText={setEditAdmissionFee}
+                    onChangeText={(v) => setEditAdmissionFee(sanitizeMoneyInputText(v))}
                     placeholder="Enter admission fee in ₹"
                     placeholderTextColor="#94A3B8"
                     keyboardType="numeric"

@@ -36,7 +36,14 @@ import {
   Trash2,
   AlertTriangle,
 } from 'lucide-react-native';
-import { isValidIndianPhone, getStandardIndian10Digit, formatRupees, formatDate } from '../utils/format';
+import {
+  isValidIndianPhone,
+  getStandardIndian10Digit,
+  formatRupees,
+  formatDate,
+  parseMoneyInput,
+  sanitizeMoneyInputText,
+} from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import {
   pickAvatarFromCamera,
@@ -65,7 +72,8 @@ interface AddMemberModalProps {
     mode?: PaymentMode,
     joiningDate?: string,
     photoUri?: string,
-    discount?: number
+    discount?: number,
+    paidUpToToday?: boolean
   ) => void;
 }
 
@@ -118,10 +126,13 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [selectedJoiningDate, setSelectedJoiningDate] = useState<Date>(new Date());
   const [isCustomDate, setIsCustomDate] = useState(false);
+  const [paidUpToToday, setPaidUpToToday] = useState(true);
+  const [partialInitialPaidStr, setPartialInitialPaidStr] = useState('');
 
   const resetJoiningDate = () => {
     setSelectedJoiningDate(new Date());
     setIsCustomDate(false);
+    setPaidUpToToday(true);
   };
 
   const resetForm = () => {
@@ -131,6 +142,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     setCustomPlanFee(null);
     setOverrideAdmissionFee(null);
     setDiscountStr('');
+    setPartialInitialPaidStr('');
     setIsPayLater(false);
     setSelectedPhotoUri(null);
     resetJoiningDate();
@@ -168,21 +180,30 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       setCustomPlanFee(null);
       setOverrideAdmissionFee(null);
       setDiscountStr('');
+      setPartialInitialPaidStr('');
       setIsPayLater(false);
       setSelectedPhotoUri(null);
       setSelectedJoiningDate(new Date());
       setIsCustomDate(false);
+      setPaidUpToToday(true);
       setInputAdmissionFee(String(settings.admissionFee ?? 0));
       setInputPlanFee(String(plans[0]?.fee ?? settings.monthlyFee ?? 500));
     }
   }
 
-  // Calculations with Discount
-  const discountAmount = Math.max(0, Math.floor(Number(discountStr) || 0));
+  // Calculations with Discount & Optional Partial Initial Payment
+  const discountAmount = parseMoneyInput(discountStr, { allowZero: true }) ?? 0;
   const grossTotal = customAdmissionFee + currentPlanFee;
   const finalDiscount = Math.min(grossTotal, discountAmount);
   const netTotal = Math.max(0, grossTotal - finalDiscount);
-  const payableNow = isPayLater ? 0 : netTotal;
+  const parsedCustomInitialPaid = partialInitialPaidStr.trim()
+    ? parseMoneyInput(partialInitialPaidStr, { allowZero: true })
+    : null;
+  const payableNow = isPayLater
+    ? 0
+    : parsedCustomInitialPaid !== null
+    ? parsedCustomInitialPaid
+    : netTotal;
 
   const [isPhotoSheetOpen, setIsPhotoSheetOpen] = useState(false);
 
@@ -250,9 +271,20 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   };
 
   const handleApplyCustomRate = () => {
+    const pFee = parseMoneyInput(inputPlanFee, { allowZero: true });
+    const aFee = parseMoneyInput(inputAdmissionFee, { allowZero: true });
+    if (pFee === null || aFee === null) {
+      playTaptic('warning');
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Fee Amount',
+        message: 'Please enter valid fee amounts between ₹0 and ₹1,00,00,000.',
+        icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+        iconBgColor: '#FF9500',
+      });
+      return;
+    }
     playTaptic('success');
-    const pFee = Math.max(0, Math.floor(Number(inputPlanFee.replace(/[^0-9]/g, '')) || 0));
-    const aFee = Math.max(0, Math.floor(Number(inputAdmissionFee.replace(/[^0-9]/g, '')) || 0));
 
     setCustomPlanFee(pFee);
     setOverrideAdmissionFee(aFee);
@@ -306,7 +338,11 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
     isSubmittingRef.current = true;
     playTaptic('success');
-    const initialPaid = finalPayLater ? 0 : netTotal;
+    const initialPaid = finalPayLater
+      ? 0
+      : parsedCustomInitialPaid !== null
+      ? parsedCustomInitialPaid
+      : netTotal;
 
     try {
       onAdd(
@@ -319,7 +355,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         paymentMode,
         joiningDateStr,
         selectedPhotoUri || undefined,
-        finalDiscount
+        finalDiscount,
+        isCustomDate ? paidUpToToday : false
       );
     } finally {
       // Reset fields
@@ -329,10 +366,12 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       setCustomPlanFee(null);
       setOverrideAdmissionFee(null);
       setDiscountStr('');
+      setPartialInitialPaidStr('');
       setIsPayLater(false);
       setSelectedPhotoUri(null);
       setSelectedJoiningDate(new Date());
       setIsCustomDate(false);
+      setPaidUpToToday(true);
       onClose();
       setTimeout(() => {
         isSubmittingRef.current = false;
@@ -439,7 +478,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                     placeholder="Enter 10-digit mobile number"
                     placeholderTextColor="#8E8E93"
                     keyboardType="phone-pad"
-                    maxLength={10}
+                    maxLength={16}
                     value={phone}
                     onChangeText={setPhone}
                   />
@@ -476,6 +515,34 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                 </Text>
               </View>
             </TouchableOpacity>
+
+            {isCustomDate && (
+              <>
+                <View style={styles.hairlineDivider} />
+                <View style={styles.detailRow}>
+                  <View style={styles.rowIconBox}>
+                    <Check size={18} color="#16A34A" strokeWidth={2.2} />
+                  </View>
+                  <View style={styles.rowContent}>
+                    <Text style={styles.microLabel}>OFFLINE STATUS</Text>
+                    <Text style={styles.dateDisplayText}>Already paid up to current cycle</Text>
+                    <Text style={styles.dateSubtext}>
+                      Skip past-month arrears for existing offline members
+                    </Text>
+                  </View>
+                  <Switch
+                    value={paidUpToToday}
+                    onValueChange={(val) => {
+                      playTaptic('selection');
+                      setPaidUpToToday(val);
+                    }}
+                    trackColor={{ false: '#E5E5EA', true: '#16A34A' }}
+                    thumbColor="#FFFFFF"
+                    ios_backgroundColor="#E5E5EA"
+                  />
+                </View>
+              </>
+            )}
           </View>
 
           {/* ========================================================
@@ -583,11 +650,11 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               <Text style={styles.discountLabel}>DISCOUNT AMOUNT (₹)</Text>
               <TextInput
                 style={styles.discountInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder="Discount in ₹ (optional)"
                 placeholderTextColor="#94A3B8"
                 value={discountStr}
-                onChangeText={(val) => setDiscountStr(val.replace(/[^0-9]/g, ''))}
+                onChangeText={(val) => setDiscountStr(sanitizeMoneyInputText(val))}
               />
             </View>
             {discountAmount > 0 && (
@@ -665,6 +732,31 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                 layout={reducedMotion ? undefined : LinearTransition.duration(180)}
                 style={styles.paymentModeSection}
               >
+                <Text style={styles.paymentModeHeader}>
+                  COLLECTING NOW (₹) — LEAVE BLANK FOR FULL {formatRupees(netTotal)}
+                </Text>
+                <View style={[styles.discountCard, { marginBottom: 12 }]}>
+                  <View style={styles.discountInputBox}>
+                    <TextInput
+                      style={styles.discountInput}
+                      keyboardType="decimal-pad"
+                      placeholder={`Full amount (${netTotal}) or partial e.g. 500`}
+                      placeholderTextColor="#94A3B8"
+                      value={partialInitialPaidStr}
+                      onChangeText={(val) => setPartialInitialPaidStr(sanitizeMoneyInputText(val))}
+                    />
+                  </View>
+                  {partialInitialPaidStr.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setPartialInitialPaidStr('')}
+                      style={styles.clearDiscountBtn}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <X size={16} color="#8E8E93" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+
                 <Text style={styles.paymentModeHeader}>PAYMENT MODE</Text>
                 <SlidingSegmentedControl
                   tabs={[
@@ -759,17 +851,17 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               <Text style={styles.microLabel}>PLAN MEMBERSHIP FEE (₹)</Text>
               <TextInput
                 style={styles.dialogInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 value={inputPlanFee}
-                onChangeText={setInputPlanFee}
+                onChangeText={(v) => setInputPlanFee(sanitizeMoneyInputText(v))}
               />
 
               <Text style={[styles.microLabel, { marginTop: 12 }]}>ADMISSION / REGISTRATION (₹)</Text>
               <TextInput
                 style={styles.dialogInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 value={inputAdmissionFee}
-                onChangeText={setInputAdmissionFee}
+                onChangeText={(v) => setInputAdmissionFee(sanitizeMoneyInputText(v))}
               />
 
               <View style={styles.dialogButtonsRow}>

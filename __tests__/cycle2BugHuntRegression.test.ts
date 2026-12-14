@@ -36,7 +36,7 @@ describe('Cycle 2 Bug Hunt Reproduction', () => {
   it('Bug 2A: cross-year rewind in migrateToV3 rewinds 2027-01-27 back to 2026-12-27 for M-212', () => {
     const member: Member = {
       id: 'M-212',
-      fullName: 'Bhim kr Dutta',
+      fullName: 'Sample Member 5',
       phone: '9693264331',
       initials: 'BK',
       status: 'PAID',
@@ -89,7 +89,7 @@ describe('Cycle 2 Bug Hunt Reproduction', () => {
         id: 'TXN-DEC-212',
         receiptNumber: 'RG-2026-1229',
         memberId: 'M-212',
-        memberName: 'Bhim kr Dutta',
+        memberName: 'Sample Member 5',
         memberPhone: '9693264331',
         memberInitials: 'BK',
         amount: 500,
@@ -108,7 +108,7 @@ describe('Cycle 2 Bug Hunt Reproduction', () => {
         id: 'TXN-NOV-212',
         receiptNumber: 'RG-2026-1112',
         memberId: 'M-212',
-        memberName: 'Bhim kr Dutta',
+        memberName: 'Sample Member 5',
         memberPhone: '9693264331',
         memberInitials: 'BK',
         amount: 500,

@@ -23,7 +23,13 @@ import {
   AlertCircle,
 } from 'lucide-react-native';
 import { Member, PaymentMode } from '../types';
-import { formatRupees, formatDate } from '../utils/format';
+import {
+  formatRupees,
+  formatDate,
+  parseMoneyInput,
+  sanitizeMoneyInputText,
+} from '../utils/format';
+import { resolveEffectivePlanFee, shouldConfirmPaymentAmount } from '../utils/billing';
 import { parseFlexibleDate } from '../utils/migrations';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
@@ -145,7 +151,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (m && m.dueAmount > 0) {
       setAmountStr(m.dueAmount.toString());
     } else if (m) {
-      const netPlan = Math.max(0, (m.planFee || 500) - (m.discount || 0));
+      const netPlan = Math.max(0, resolveEffectivePlanFee(m.planFee, 500) - (m.discount || 0));
       setAmountStr(String(netPlan));
     } else {
       setAmountStr('');
@@ -156,6 +162,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   }, [preSelectedMemberId, activeMembers]);
 
   const prevVisibleRef = useRef(false);
+  const isSubmittingRef = useRef(false);
   const submitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -191,7 +198,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (member.dueAmount > 0) {
       setAmountStr(member.dueAmount.toString());
     } else {
-      const netPlan = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+      const netPlan = Math.max(0, resolveEffectivePlanFee(member.planFee, 500) - (member.discount || 0));
       setAmountStr(String(netPlan));
     }
     setIsPickerOpen(false);
@@ -199,7 +206,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   }, []);
 
   const proceedRecord = (amount: number) => {
-    if (!selectedMember || isSubmitting) return;
+    if (!selectedMember || isSubmitting || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     playTaptic('success');
     try {
@@ -209,13 +217,15 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       setAmountStr('');
       setNote('');
       if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
-      submitTimerRef.current = setTimeout(() => setIsSubmitting(false), 600);
+      submitTimerRef.current = setTimeout(() => {
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
+      }, 600);
     }
   };
 
   const handleSubmit = () => {
-    if (isSubmitting) return;
-    const amount = Number(amountStr);
+    if (isSubmitting || isSubmittingRef.current) return;
     if (!selectedMember) {
       setAlertDialog({
         visible: true,
@@ -225,24 +235,34 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       });
       return;
     }
-    if (isNaN(amount) || amount <= 0) {
+    const amount = parseMoneyInput(amountStr, { allowZero: false });
+    if (amount === null) {
       setAlertDialog({
         visible: true,
         title: 'Invalid Amount',
-        message: 'Please enter a valid payment amount greater than ₹0.',
+        message: 'Please enter a valid payment amount between ₹1 and ₹1,00,00,000.',
         onConfirm: () => setAlertDialog((prev) => ({ ...prev, visible: false })),
       });
       return;
     }
 
     const memberDue = selectedMember.dueAmount ?? 0;
-    if (memberDue > 0 && amount > memberDue) {
+    const netPlanFee = Math.max(
+      0,
+      resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0)
+    );
+    if (shouldConfirmPaymentAmount({ amount, memberDue, netPlanFee })) {
       setAlertDialog({
         visible: true,
-        title: 'Overpayment Confirmation',
-        message: `Entered amount (${formatRupees(amount)}) exceeds the current pending due (${formatRupees(
-          memberDue
-        )}). The extra ${formatRupees(amount - memberDue)} will be recorded as advance payment.\n\nDo you want to proceed?`,
+        title: memberDue > 0 ? 'Overpayment Confirmation' : 'Large Advance Confirmation',
+        message:
+          memberDue > 0
+            ? `Entered amount (${formatRupees(amount)}) exceeds the current pending due (${formatRupees(
+                memberDue
+              )}). The extra ${formatRupees(amount - memberDue)} will be recorded as advance payment.\n\nDo you want to proceed?`
+            : `You are about to record ${formatRupees(amount)} as advance payment for ${selectedMember.fullName} (regular fee is ${formatRupees(
+                netPlanFee
+              )}).\n\nDo you want to proceed?`,
         confirmText: 'Confirm & Record',
         cancelText: 'Cancel',
         onConfirm: () => {
@@ -516,7 +536,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         style={styles.fillAdvanceBtn}
                         onPress={() => {
                           playTaptic('light');
-                          const netFee = Math.max(0, (selectedMember.planFee || 500) - (selectedMember.discount || 0));
+                          const netFee = Math.max(0, resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0));
                           setAmountStr(netFee.toString());
                         }}
                         haptic="light"
@@ -532,18 +552,18 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     <Text style={styles.rupeePrefix}>₹</Text>
                     <TextInput
                       style={styles.amountInput}
-                      keyboardType="numeric"
+                      keyboardType="decimal-pad"
                       placeholder="Enter amount received in ₹"
                       placeholderTextColor="#94A3B8"
                       value={amountStr}
-                      onChangeText={(val) => setAmountStr(val.replace(/[^0-9]/g, ''))}
+                      onChangeText={(val) => setAmountStr(sanitizeMoneyInputText(val))}
                     />
                   </View>
 
                   {/* Quick Amount Suggestion Chips */}
                   <View style={styles.amountChipsRow}>
                     {(() => {
-                      const baseFee = selectedMember?.planFee || 500;
+                      const baseFee = resolveEffectivePlanFee(selectedMember?.planFee, 500);
                       const chips = [
                         Math.round(baseFee / 2),
                         baseFee,
@@ -577,12 +597,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         style={[styles.amtChip, styles.amtChipAdvance]}
                         onPress={() => {
                           playTaptic('light');
-                          const netFee = Math.max(0, (selectedMember.planFee || 500) - (selectedMember.discount || 0));
+                          const netFee = Math.max(0, resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0));
                           setAmountStr(netFee.toString());
                         }}
                       >
                         <Text style={styles.amtChipAdvanceText}>
-                          Pay Advance (₹{Math.max(0, (selectedMember.planFee || 500) - (selectedMember.discount || 0))})
+                          Pay Advance (₹{Math.max(0, resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0))})
                         </Text>
                       </TouchableOpacity>
                     ) : null}

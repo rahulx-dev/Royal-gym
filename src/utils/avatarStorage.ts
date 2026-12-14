@@ -2,11 +2,37 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
-import { SAFE_RASTER_DATA_URI_REGEX, sanitizeAvatarUri } from './format';
+import {
+  MAX_AVATAR_BASE64_LENGTH,
+  SAFE_RASTER_DATA_URI_REGEX,
+  sanitizeAvatarUri,
+} from './format';
 
 export { SAFE_RASTER_DATA_URI_REGEX, sanitizeAvatarUri };
 
 const AVATAR_DIR = `${FileSystem.documentDirectory || ''}avatars/`;
+
+function isSafeAppScopedUri(uri: string, includeAppCache = false): boolean {
+  if (!uri || uri.includes('..')) return false;
+  if (AVATAR_DIR && uri.startsWith(AVATAR_DIR)) return true;
+  if (!includeAppCache) return false;
+
+  const docDir = FileSystem.documentDirectory || '';
+  if (docDir && uri.startsWith(docDir)) return true;
+
+  let cacheDir = docDir ? docDir.replace(/files\/?$/, 'cache/') : '';
+  try {
+    const explicitCache = (FileSystem as { cacheDirectory?: string | null }).cacheDirectory;
+    if (explicitCache) {
+      cacheDir = explicitCache;
+    }
+  } catch {
+    // Fallback to derived app cache directory if mock/runtime omits cacheDirectory
+  }
+  if (cacheDir && uri.startsWith(cacheDir)) return true;
+
+  return false;
+}
 
 /**
  * Ensures the local persistent `avatars/` directory exists inside FileSystem.documentDirectory.
@@ -95,18 +121,18 @@ export async function compressAndSaveAvatar(
 export async function readAvatarAsBase64DataUri(localUri?: string | null): Promise<string | null> {
   if (!localUri) return null;
   if (SAFE_RASTER_DATA_URI_REGEX.test(localUri)) {
-    return localUri;
-  }
-  if (localUri.startsWith('http://') || localUri.startsWith('https://')) {
-    return localUri;
+    return localUri.length <= MAX_AVATAR_BASE64_LENGTH + 64 ? localUri : null;
   }
 
   try {
     if (Platform.OS !== 'web' && FileSystem.documentDirectory) {
+      if (!isSafeAppScopedUri(localUri, false)) {
+        return null;
+      }
       const base64 = await FileSystem.readAsStringAsync(localUri, {
         encoding: FileSystem.EncodingType.Base64,
       });
-      if (base64) {
+      if (base64 && base64.length <= MAX_AVATAR_BASE64_LENGTH) {
         return `data:image/jpeg;base64,${base64}`;
       }
     }
@@ -120,6 +146,7 @@ export async function readAvatarAsBase64DataUri(localUri?: string | null): Promi
  * Writes an embedded `data:image/...;base64,...` URI (e.g., from a restored JSON backup)
  * into `FileSystem.documentDirectory + 'avatars/'` on native mobile so AsyncStorage
  * stays compact and never hits Android SQLite CursorWindow row limits.
+ * Never returns giant raw base64 strings into DB rows if disk persistence fails.
  */
 export async function persistBase64AvatarToFile(uri?: string | null): Promise<string | undefined> {
   const safeUri = sanitizeAvatarUri(uri);
@@ -129,7 +156,10 @@ export async function persistBase64AvatarToFile(uri?: string | null): Promise<st
   }
   const match = safeUri.match(SAFE_RASTER_DATA_URI_REGEX);
   if (!match || !match[1]) {
-    return safeUri;
+    return isSafeAppScopedUri(safeUri, false) ? safeUri : undefined;
+  }
+  if (match[1].length > MAX_AVATAR_BASE64_LENGTH) {
+    return undefined;
   }
 
   try {
@@ -139,7 +169,7 @@ export async function persistBase64AvatarToFile(uri?: string | null): Promise<st
     });
     return destUri;
   } catch {
-    return safeUri;
+    return undefined;
   }
 }
 
@@ -156,11 +186,14 @@ export async function migrateLegacyAvatarToPersistentFile(
   if (Platform.OS === 'web' || !FileSystem.documentDirectory) {
     return safeUri;
   }
-  if (safeUri.startsWith(AVATAR_DIR) || /^https?:\/\//i.test(safeUri)) {
+  if (safeUri.startsWith(AVATAR_DIR)) {
     return safeUri;
   }
   if (SAFE_RASTER_DATA_URI_REGEX.test(safeUri)) {
     return await persistBase64AvatarToFile(safeUri);
+  }
+  if (!isSafeAppScopedUri(safeUri, true)) {
+    return undefined;
   }
 
   try {

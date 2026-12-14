@@ -1,6 +1,11 @@
 import { Member, PaymentTransaction, FinancialStats } from '../types';
-import { escapeCsvCell, toLocalISODate } from './format';
-import { parsePaymentDate } from './billing';
+import {
+  cleanPhoneNumber,
+  escapeCsvCell,
+  getStandardIndian10Digit,
+  toLocalISODate,
+} from './format';
+import { parsePaymentDate, resolveEffectivePlanFee } from './billing';
 import { parseFlexibleDate } from './migrations';
 
 /**
@@ -153,9 +158,14 @@ export const filterMonthTransactionsForTab = (
       return false;
     }
     if (!q) return true;
+    const rawDigits = cleanPhoneNumber(q);
+    const stdQueryPhone = rawDigits.length >= 6 ? getStandardIndian10Digit(rawDigits) : '';
+    const memberStdPhone = p.memberPhone ? getStandardIndian10Digit(p.memberPhone) : '';
     return Boolean(
       (p.memberName && p.memberName.toLowerCase().includes(q)) ||
         (p.memberPhone && p.memberPhone.includes(q)) ||
+        (rawDigits && p.memberPhone && cleanPhoneNumber(p.memberPhone).includes(rawDigits)) ||
+        (stdQueryPhone && memberStdPhone && memberStdPhone.includes(stdQueryPhone)) ||
         (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q))
     );
   });
@@ -241,7 +251,10 @@ export const computeDueMembersForStatementMonth = (params: {
       const wasDueThisMonth = Boolean(m.nextDueDate && m.nextDueDate.slice(0, 7) <= targetMonthIso);
       if (durationMonths > 1 && !wasDueThisMonth) continue;
 
-      const expectedFee = Math.max(0, (m.planFee || 500) - (m.discount || 0));
+      const expectedFee = Math.max(
+        0,
+        resolveEffectivePlanFee(m.planFee, 500) - (m.discount || 0)
+      );
       if (m.advanceCredit && m.advanceCredit >= expectedFee) continue;
       dueAmount = Math.max(0, expectedFee - paidThisMonth);
       if (dueAmount <= 0) continue;

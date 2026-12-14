@@ -91,21 +91,23 @@ export const cancelAllDueNotifications = async (): Promise<void> => {
 /**
  * Scans active members for due/overdue fees and schedules daily reminder on phone
  */
-export const syncDueNotifications = async (
+let syncQueuePromise: Promise<boolean> = Promise.resolve(true);
+
+const runSerializedNotificationSync = async (
   members: Member[],
   isEnabled = true,
   summaryTimeStr = '08:00 AM',
   gymName = 'Gym',
   absentMonthPolicy = true
-): Promise<void> => {
-  if (Platform.OS === 'web') return;
+): Promise<boolean> => {
+  if (Platform.OS === 'web') return false;
   if (!isEnabled) {
     await cancelAllDueNotifications();
-    return;
+    return false;
   }
 
   const hasPermission = await requestNotificationPermission();
-  if (!hasPermission) return;
+  if (!hasPermission) return false;
 
   await cancelAllDueNotifications();
 
@@ -117,7 +119,7 @@ export const syncDueNotifications = async (
       m.dueAmount > 0
   );
 
-  if (dueOrOverdue.length === 0) return;
+  if (dueOrOverdue.length === 0) return true;
 
   const { hour, minute } = parseSummaryTime(summaryTimeStr);
 
@@ -145,9 +147,40 @@ export const syncDueNotifications = async (
         minute,
       },
     });
+    return true;
   } catch (err) {
     console.warn('Failed to schedule daily due notification:', err);
+    return false;
   }
+};
+
+export const syncDueNotifications = (
+  members: Member[],
+  isEnabled = true,
+  summaryTimeStr = '08:00 AM',
+  gymName = 'Gym',
+  absentMonthPolicy = true
+): Promise<boolean> => {
+  const next = syncQueuePromise.then(
+    () =>
+      runSerializedNotificationSync(
+        members,
+        isEnabled,
+        summaryTimeStr,
+        gymName,
+        absentMonthPolicy
+      ),
+    () =>
+      runSerializedNotificationSync(
+        members,
+        isEnabled,
+        summaryTimeStr,
+        gymName,
+        absentMonthPolicy
+      )
+  );
+  syncQueuePromise = next.catch(() => false);
+  return next;
 };
 
 /**

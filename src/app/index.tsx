@@ -48,8 +48,7 @@ export default function RootIndex() {
 
     (async () => {
       try {
-        const isWeb = Platform.OS === 'web';
-        const activated = isWeb || (await isDeviceActivated());
+        const activated = await isDeviceActivated();
         if (activated) {
           if (isMounted) {
             setSessionUnlocked(true);

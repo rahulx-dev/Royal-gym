@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useGym } from '../context/GymContext';
 import { AddMemberModal } from '../components/AddMemberModal';
@@ -9,12 +8,12 @@ export default function AddMemberScreen() {
 
   // Route security guard: prevent direct deep link access without verified device activation
   useEffect(() => {
-    if (isHydrated && !isSessionUnlocked && Platform.OS !== 'web') {
+    if (isHydrated && !isSessionUnlocked) {
       router.replace('/');
     }
   }, [isHydrated, isSessionUnlocked]);
 
-  if (!isHydrated || (!isSessionUnlocked && Platform.OS !== 'web')) {
+  if (!isHydrated || !isSessionUnlocked) {
     return null;
   }
 

@@ -14,7 +14,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Dumbbell, MapPin, Phone, IndianRupee, Sparkles, Check } from 'lucide-react-native';
 import { Colors } from '../constants/colors';
 import { useGym } from '../context/GymContext';
-import { cleanPhoneNumber, getStandardIndian10Digit, isValidIndianPhone } from '../utils/format';
+import {
+  cleanPhoneNumber,
+  getStandardIndian10Digit,
+  isValidIndianPhone,
+  parseMoneyInput,
+  sanitizeMoneyInputText,
+} from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { RoyalAlertDialog } from './RoyalActionSheet';
 import { Fonts } from '../constants/typography';
@@ -61,12 +67,37 @@ export const FirstRunSetupModal: React.FC = () => {
   }, [isHydrated, members.length, settings.gymName]);
 
   const handleSave = async () => {
+    const trimmedMonthly = monthlyFee.trim();
+    const parsedMonthly =
+      trimmedMonthly === ''
+        ? 500
+        : parseMoneyInput(trimmedMonthly, { allowZero: true });
+    if (parsedMonthly === null) {
+      playTaptic('warning');
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Monthly Fee',
+        message: 'Enter a valid monthly fee between ₹0 and ₹1,00,00,000.',
+      });
+      return;
+    }
+    const trimmedAdm = admissionFee.trim();
+    const parsedAdm =
+      trimmedAdm === ''
+        ? 0
+        : parseMoneyInput(trimmedAdm, { allowZero: true });
+    if (parsedAdm === null) {
+      playTaptic('warning');
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Admission Fee',
+        message: 'Enter a valid admission fee between ₹0 and ₹1,00,00,000.',
+      });
+      return;
+    }
+    const parsedFee = parsedMonthly;
+    const parsedAdmissionFee = parsedAdm;
     playTaptic('success');
-    const rawDigits = monthlyFee.replace(/[^0-9]/g, '');
-    const rawNum = rawDigits ? parseInt(rawDigits, 10) : 500;
-    const parsedFee = rawNum > 0 ? rawNum : 500;
-    const rawAdmDigits = admissionFee.replace(/[^0-9]/g, '');
-    const parsedAdmissionFee = rawAdmDigits !== '' ? Math.max(0, parseInt(rawAdmDigits, 10)) : 0;
     const trimmedName = gymName.trim();
     if (!trimmedName) {
       setAlertDialog({
@@ -165,7 +196,7 @@ export const FirstRunSetupModal: React.FC = () => {
                   onChangeText={setPhone}
                   placeholder="Enter 10-digit mobile number"
                   keyboardType="phone-pad"
-                  maxLength={10}
+                  maxLength={16}
                   placeholderTextColor={Colors.text.tertiary}
                 />
               </View>
@@ -194,9 +225,9 @@ export const FirstRunSetupModal: React.FC = () => {
                 <TextInput
                   style={styles.input}
                   value={monthlyFee}
-                  onChangeText={setMonthlyFee}
+                  onChangeText={(t) => setMonthlyFee(sanitizeMoneyInputText(t))}
                   placeholder="Enter monthly fee in ₹"
-                  keyboardType="number-pad"
+                  keyboardType="decimal-pad"
                   placeholderTextColor={Colors.text.tertiary}
                 />
               </View>
@@ -215,9 +246,9 @@ export const FirstRunSetupModal: React.FC = () => {
                 <TextInput
                   style={styles.input}
                   value={admissionFee}
-                  onChangeText={setAdmissionFee}
+                  onChangeText={(t) => setAdmissionFee(sanitizeMoneyInputText(t))}
                   placeholder="Enter admission fee in ₹"
-                  keyboardType="number-pad"
+                  keyboardType="decimal-pad"
                   placeholderTextColor={Colors.text.tertiary}
                 />
               </View>

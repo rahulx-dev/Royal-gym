@@ -15,6 +15,7 @@ import {
   formatShortMonthYear,
   toLocalISODate,
   generateUniqueId,
+  getStandardIndian10Digit,
 } from './format';
 import {
   calculateNextDueDate,
@@ -36,6 +37,43 @@ interface CachedMemberDueEntry {
 }
 
 const memberDueStatusCache = new WeakMap<Member, CachedMemberDueEntry>();
+
+/**
+ * Resolves a member or plan fee while strictly honoring an explicit `₹0` (free) rate
+ * instead of clobbering `0` with `500` via falsy `||` coercion.
+ */
+export const resolveEffectivePlanFee = (
+  planFee: unknown,
+  fallbackMonthlyFee?: unknown
+): number => {
+  if (typeof planFee === 'number' && Number.isFinite(planFee) && planFee >= 0) {
+    return planFee;
+  }
+  if (
+    typeof fallbackMonthlyFee === 'number' &&
+    Number.isFinite(fallbackMonthlyFee) &&
+    fallbackMonthlyFee >= 0
+  ) {
+    return fallbackMonthlyFee;
+  }
+  return 500;
+};
+
+/**
+ * Flags payment entries that should prompt confirmation before recording:
+ * - any overpayment exceeding `memberDue` when due > 0
+ * - any payment exceeding the member's regular `netPlanFee` when due is ₹0 (typo guard)
+ */
+export const shouldConfirmPaymentAmount = (params: {
+  amount: number;
+  memberDue: number;
+  netPlanFee: number;
+}): boolean => {
+  const { amount, memberDue, netPlanFee } = params;
+  if (!Number.isFinite(amount) || amount <= 0) return false;
+  if (memberDue > 0) return amount > memberDue;
+  return amount > Math.max(0, netPlanFee);
+};
 
 /**
  * Computes live due status, overdue days, and remaining amount for a member.
@@ -173,7 +211,7 @@ export const computeMemberDueStatus = (
   }
 
   if (diffDays > 0) {
-    const netPlanFee = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+    const netPlanFee = Math.max(0, resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0));
     const effectiveDue = Math.max(0, netPlanFee - (member.advanceCredit || 0));
     if (effectiveDue > 0) {
       return finish({
@@ -193,7 +231,7 @@ export const computeMemberDueStatus = (
       });
     }
   } else if (diffDays === 0) {
-    const netPlanFee = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+    const netPlanFee = Math.max(0, resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0));
     const effectiveDue = Math.max(0, netPlanFee - (member.advanceCredit || 0));
     if (effectiveDue > 0) {
       return finish({
@@ -261,7 +299,7 @@ export const isMemberDueSoon = (
   if (settings.absentMonthPolicy && member.isAbsent) return false;
   if (member.dueAmount > 0 || member.status !== 'PAID') return false;
 
-  const netPlanFee = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+  const netPlanFee = Math.max(0, resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0));
   if (netPlanFee > 0 && (member.advanceCredit || 0) >= netPlanFee) {
     return false;
   }
@@ -376,14 +414,11 @@ export const processRecurringBilling = (
 
   const updatedMembers = currentMembers.map((m) => {
     if (m.isArchived) return m;
-    if (currentSettings.absentMonthPolicy && m.isAbsent) return m;
+    if (m.isAbsent && (currentSettings.absentMonthPolicy || Boolean(m.absentFrom))) return m;
     if (!m.nextDueDate || m.nextDueDate > todayStr) return m;
     if (m.lastBilledPeriod === currentPeriod || m.lastBilledPeriod === currentIsoPeriod) return m;
 
-    const basePlanFee =
-      typeof m.planFee === 'number' && m.planFee > 0
-        ? m.planFee
-        : currentSettings.monthlyFee || 500;
+    const basePlanFee = resolveEffectivePlanFee(m.planFee, currentSettings.monthlyFee);
     const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
     const planFee = Math.max(0, basePlanFee - discount);
     const durationMonths = resolvePlanDurationMonths(
@@ -398,8 +433,7 @@ export const processRecurringBilling = (
     // Step forward cycle-by-cycle to count un-waived elapsed billing cycles until current date
     // Cap accrual at 12 cycles (1 year of arrears) to prevent runaway charges on stale anchors
     const MAX_ACCRUAL_CYCLES = 12;
-    let cyclesToCharge = 0;
-    let skippedCappedCycles = 0;
+    const elapsedCycles: { iso: string; periodLabel: string }[] = [];
     let cursorDueDate = m.nextDueDate;
     while (cursorDueDate <= todayStr) {
       const parsedCursor = parseFlexibleDate(cursorDueDate);
@@ -412,11 +446,10 @@ export const processRecurringBilling = (
       );
 
       if (!isCycleWaived) {
-        if (cyclesToCharge < MAX_ACCRUAL_CYCLES) {
-          cyclesToCharge++;
-        } else {
-          skippedCappedCycles++;
-        }
+        elapsedCycles.push({
+          iso: cursorDueDate,
+          periodLabel: !isNaN(parsedCursor.getTime()) ? formatShortMonthYear(parsedCursor) : cursorDueDate,
+        });
       }
 
       const nextCandidate = calculateNextDueDate(
@@ -428,6 +461,17 @@ export const processRecurringBilling = (
       if (nextCandidate <= cursorDueDate) break;
       cursorDueDate = nextCandidate;
     }
+
+    const chargedCycles =
+      elapsedCycles.length > MAX_ACCRUAL_CYCLES
+        ? elapsedCycles.slice(-MAX_ACCRUAL_CYCLES)
+        : elapsedCycles;
+    const writtenOffCycles =
+      elapsedCycles.length > MAX_ACCRUAL_CYCLES
+        ? elapsedCycles.slice(0, elapsedCycles.length - MAX_ACCRUAL_CYCLES)
+        : [];
+    const cyclesToCharge = chargedCycles.length;
+    const skippedCappedCycles = writtenOffCycles.length;
 
     // If all elapsed cycles were waived, advance the anchor without charging
     if (cyclesToCharge === 0) {
@@ -449,6 +493,12 @@ export const processRecurringBilling = (
     const totalCycleCharge = planFee * cyclesToCharge;
     const skippedWriteOffAmount = skippedCappedCycles * planFee;
     const fullNowStr = `${formatDate(now)} ${now.getFullYear()}`;
+    const writeOffSpanLabel =
+      writtenOffCycles.length > 1
+        ? ` (${writtenOffCycles[0].periodLabel} – ${writtenOffCycles[writtenOffCycles.length - 1].periodLabel})`
+        : writtenOffCycles.length === 1
+        ? ` (${writtenOffCycles[0].periodLabel})`
+        : '';
     const writeOffHistoryItem: MemberHistoryItem | null =
       skippedCappedCycles > 0 && skippedWriteOffAmount > 0
         ? {
@@ -458,7 +508,7 @@ export const processRecurringBilling = (
             status: 'Waived',
             details: `Arrears cap write-off: ${skippedCappedCycles} older unpaid cycle${
               skippedCappedCycles > 1 ? 's' : ''
-            } (₹${skippedWriteOffAmount}) exceeded the ${MAX_ACCRUAL_CYCLES}-cycle accrual cap`,
+            }${writeOffSpanLabel} (₹${skippedWriteOffAmount}) exceeded the ${MAX_ACCRUAL_CYCLES}-cycle accrual cap`,
             amount: 0,
             totalFee: skippedWriteOffAmount,
             remainingBalance: 0,
@@ -469,19 +519,24 @@ export const processRecurringBilling = (
       typeof m.advanceCredit === 'number' && m.advanceCredit > 0 ? m.advanceCredit : 0;
 
     if (totalCycleCharge === 0) {
+      const priorDue = Math.max(0, Number(m.dueAmount || 0));
+      const absorbed = priorDue > 0 && advance > 0 ? Math.min(priorDue, advance) : 0;
+      const nextDueAfterAdvance = Math.max(0, priorDue - absorbed);
+      const nextAdvance = Math.max(0, advance - absorbed);
       return {
         ...m,
-        dueAmount: m.dueAmount,
+        dueAmount: nextDueAfterAdvance,
+        advanceCredit: nextAdvance > 0 ? nextAdvance : undefined,
         nextDueDate: newNextDueDate,
         lastBilledPeriod: currentPeriod,
         billingStartDate: m.billingStartDate || todayStr,
         updatedAt: now.toISOString(),
-        status: m.dueAmount > 0 ? m.status : ('PAID' as const),
+        status: nextDueAfterAdvance > 0 ? m.status : ('PAID' as const),
         dueStatusText:
-          m.dueAmount > 0
-            ? m.dueStatusText
-            : advance > 0
-            ? `Advance: ₹${advance}`
+          nextDueAfterAdvance > 0
+            ? `Due ₹${nextDueAfterAdvance}`
+            : nextAdvance > 0
+            ? `Advance: ₹${nextAdvance}`
             : 'Fees Cleared',
       };
     }
@@ -529,6 +584,7 @@ export const processRecurringBilling = (
         dateConfidence: 'exact',
         previousNextDueDate: m.nextDueDate,
         previousLastBilledPeriod: m.lastBilledPeriod,
+        ...(priorDueSettled > 0 ? { settledPriorDue: priorDueSettled } : {}),
       };
       newTxns.push(autoTxn);
 
@@ -599,7 +655,11 @@ export const processRecurringBilling = (
  * `new Date(2026, 2, 31).setMonth(1)` would roll into 3 March; this clamps to
  * 28 Feb instead, matching the clamping used by `calculateNextDueDate`.
  */
-export const rewindDueDate = (isoDate: string, months: number): string | undefined => {
+export const rewindDueDate = (
+  isoDate: string,
+  months: number,
+  preferredDay?: number
+): string | undefined => {
   const parsed = parseFlexibleDate(isoDate);
   if (isNaN(parsed.getTime())) return undefined;
 
@@ -610,10 +670,14 @@ export const rewindDueDate = (isoDate: string, months: number): string | undefin
     targetMonthStart.getMonth() + 1,
     0
   ).getDate();
+  const anchorDay =
+    typeof preferredDay === 'number' && Number.isFinite(preferredDay) && preferredDay > 0
+      ? preferredDay
+      : parsed.getDate();
   const clamped = new Date(
     targetMonthStart.getFullYear(),
     targetMonthStart.getMonth(),
-    Math.min(parsed.getDate(), daysInTargetMonth)
+    Math.min(anchorDay, daysInTargetMonth)
   );
   return toLocalISODate(clamped);
 };
@@ -928,9 +992,20 @@ export const applyRefundToMember = (
     ? Math.max(0, Number(m.totalPaid || 0))
     : Math.max(0, Number(m.totalPaid || 0) - refundAmount);
 
-  const planFee = Number(m.planFee || settings.monthlyFee || 500);
+  const planFee = resolveEffectivePlanFee(m.planFee, settings.monthlyFee);
   const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
   const netCharge = Math.max(0, planFee - discount);
+  const refundRate =
+    typeof targetTxn.cycleUnitFee === 'number' &&
+    Number.isFinite(targetTxn.cycleUnitFee) &&
+    targetTxn.cycleUnitFee >= 0
+      ? targetTxn.cycleUnitFee
+      : netCharge;
+  const parsedAnchorBase = parseFlexibleDate(m.joinedDate || m.billingStartDate);
+  const preferredDay =
+    !isNaN(parsedAnchorBase.getTime()) && parsedAnchorBase.getDate() > 0
+      ? parsedAnchorBase.getDate()
+      : undefined;
   const durationMonths = resolvePlanDurationMonths(
     targetTxn.planName || m.plan,
     settings,
@@ -944,15 +1019,19 @@ export const applyRefundToMember = (
 
   if (isAdvanceCreditAutoRenewal) {
     // Cancelling an auto-renewal via advance credit:
-    // Restore the consumed prepaid credit back to advanceCredit!
-    // Do NOT invent debt in dueAmount.
+    // Restore consumed prepaid credit AND any prior unsettled due it absorbed so
+    // debt is never silently converted into free advance credit.
+    const restoredPriorDue =
+      typeof targetTxn.settledPriorDue === 'number' && targetTxn.settledPriorDue > 0
+        ? targetTxn.settledPriorDue
+        : 0;
     newAdvance = existingAdvance + refundAmount;
-    newDue = m.dueAmount;
+    newDue = m.dueAmount + restoredPriorDue;
 
     // Rewind nextDueDate back to the anchor before this auto-renewal
     restoredNextDueDate =
       targetTxn.previousNextDueDate ||
-      (m.nextDueDate ? rewindDueDate(m.nextDueDate, durationMonths) : m.nextDueDate) ||
+      (m.nextDueDate ? rewindDueDate(m.nextDueDate, durationMonths, preferredDay) : m.nextDueDate) ||
       m.nextDueDate;
 
     if (targetTxn.previousLastBilledPeriod) {
@@ -983,14 +1062,14 @@ export const applyRefundToMember = (
     if (wasAdvancePayment) {
       if (existingAdvance >= refundAmount) {
         newAdvance = existingAdvance - refundAmount;
-      } else if (netCharge > 0 && m.nextDueDate) {
+      } else if (refundRate > 0 && m.nextDueDate) {
         const shortfall = refundAmount - existingAdvance;
-        const cyclesToRewind = Math.ceil(shortfall / netCharge);
-        newAdvance = cyclesToRewind * netCharge - shortfall;
+        const cyclesToRewind = Math.ceil(shortfall / refundRate);
+        newAdvance = cyclesToRewind * refundRate - shortfall;
 
         if (cyclesToRewind > 0) {
           const monthsToRewind = cyclesToRewind * durationMonths;
-          const rewoundAnchor = rewindDueDate(m.nextDueDate, monthsToRewind);
+          const rewoundAnchor = rewindDueDate(m.nextDueDate, monthsToRewind, preferredDay);
           const canRestoreExactPrevAnchor = Boolean(
             cyclesToRewind === 1 &&
               targetTxn.previousNextDueDate &&
@@ -1025,17 +1104,17 @@ export const applyRefundToMember = (
 
         // If an overdue/due-date payment also overpaid into extra future cycles beyond txnLocalDate,
         // rewind those un-elapsed future cycles instead of turning future validity into immediate debt.
-        if (netCharge > 0 && restoredNextDueDate && remainingRefund >= netCharge) {
+        if (refundRate > 0 && restoredNextDueDate && remainingRefund >= refundRate) {
           let cyclesRewound = 0;
           let cursor = restoredNextDueDate;
-          for (let step = 0; step < 120 && remainingRefund >= netCharge; step++) {
-            const candidatePrev = rewindDueDate(cursor, durationMonths);
+          for (let step = 0; step < 120 && remainingRefund >= refundRate; step++) {
+            const candidatePrev = rewindDueDate(cursor, durationMonths, preferredDay);
             if (!candidatePrev || candidatePrev <= txnLocalDate) break;
             if (targetTxn.previousNextDueDate && candidatePrev < targetTxn.previousNextDueDate) {
               break;
             }
             cursor = candidatePrev;
-            remainingRefund -= netCharge;
+            remainingRefund -= refundRate;
             cyclesRewound++;
           }
           if (cyclesRewound > 0) {
@@ -1152,7 +1231,7 @@ export const buildReceiptFromHistoryItem = (params: {
       : item.status === 'Partial'
       ? Math.max(
           0,
-          Math.max(0, (member.planFee || 500) - (member.discount || 0)) - (item.amount || 0)
+          Math.max(0, resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0)) - (item.amount || 0)
         )
       : 0;
 
@@ -1162,7 +1241,7 @@ export const buildReceiptFromHistoryItem = (params: {
       ? item.totalFee
       : typeof matchedTxn?.totalFee === 'number' && matchedTxn.totalFee > 0
       ? matchedTxn.totalFee
-      : amount + remainingDue || Math.max(0, member.planFee || 500);
+      : amount + remainingDue || Math.max(0, resolveEffectivePlanFee(member.planFee, settings.monthlyFee));
 
   const durationMonths = resolvePlanDurationMonths(
     item.planName || member.plan,
@@ -1217,7 +1296,7 @@ export const buildEditablePlanOptions = (
       id: '__legacy_member_plan__',
       name: member.plan,
       durationMonths: legacyDuration,
-      fee: member.planFee || 500,
+      fee: resolveEffectivePlanFee(member.planFee, settings.monthlyFee),
       badge: 'Current',
     },
     ...plans,
@@ -1307,12 +1386,26 @@ export const applyWaiveToMember = (
   const currentPeriod = formatMonthYearPeriod(now);
   const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
   const computed = computeMemberDueStatus(m, settings, now);
-  const waivedAmount = computed.dueAmount > 0 ? computed.dueAmount : m.dueAmount;
+  const existingAdvance = Math.max(0, Number(m.advanceCredit || 0));
+  const rawOutstanding =
+    m.dueAmount > 0 ? m.dueAmount : Math.max(0, computed.dueAmount + existingAdvance);
+  const unpaidAdmissionDue =
+    m.admissionStatus === 'Pending' && (m.admissionFee || 0) > 0
+      ? Math.max(
+          0,
+          Math.min(
+            rawOutstanding,
+            Math.max(0, m.admissionFee - Math.max(0, Number(m.totalPaid || 0)))
+          )
+        )
+      : 0;
+  const waivableMonthlyCap = Math.max(0, rawOutstanding - unpaidAdmissionDue);
+  const advanceAppliedToDue =
+    existingAdvance > 0 ? Math.min(existingAdvance, waivableMonthlyCap) : 0;
+  const remainingAdvance = Math.max(0, existingAdvance - advanceAppliedToDue);
+  const waivedAmount = Math.max(0, waivableMonthlyCap - advanceAppliedToDue);
 
-  const basePlanFee =
-    typeof m.planFee === 'number' && Number.isFinite(m.planFee)
-      ? Math.max(0, m.planFee)
-      : settings.monthlyFee || 500;
+  const basePlanFee = resolveEffectivePlanFee(m.planFee, settings.monthlyFee);
   const discount = typeof m.discount === 'number' && m.discount > 0 ? m.discount : 0;
   const netPlanFee = Math.max(0, basePlanFee - discount);
   const durationMonths = resolvePlanDurationMonths(m.plan, settings, m.planDurationMonths);
@@ -1375,22 +1468,36 @@ export const applyWaiveToMember = (
     new Set([...(m.waivedPeriods || []), ...waivedPeriodsToRecord, ...orderedPeriodsNewestFirst])
   );
 
+  const remainingStatus: PaymentStatus =
+    unpaidAdmissionDue > 0 ? (Number(m.totalPaid || 0) > 0 ? 'PARTIAL' : 'PENDING') : 'PAID';
+
   return {
     ...m,
-    status: 'PAID',
-    dueAmount: 0,
-    dueStatusText: 'Waived',
+    status: remainingStatus,
+    dueAmount: unpaidAdmissionDue,
+    dueStatusText:
+      unpaidAdmissionDue > 0
+        ? `Due ₹${unpaidAdmissionDue}`
+        : remainingAdvance > 0
+        ? `Advance: ₹${remainingAdvance}`
+        : 'Waived',
     admissionStatus: m.admissionStatus,
+    advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
+    pausedDueAmount: m.isAbsent && unpaidAdmissionDue > 0 ? unpaidAdmissionDue : undefined,
     nextDueDate: nextDueStr,
     lastBilledPeriod: orderedPeriodsNewestFirst[0] || primaryWaivedPeriod,
     waivedPeriods: updatedWaivedPeriods,
     updatedAt: now.toISOString(),
-    history: [...newWaivedRows, ...pruneSettledPendingHistory(m.history, 0, currentPeriod)],
+    history: [
+      ...newWaivedRows,
+      ...pruneSettledPendingHistory(m.history, unpaidAdmissionDue, currentPeriod),
+    ],
   };
 };
 
 /**
- * Silently clears an accidental due without fabricating a waiver or clobbering `admissionStatus`.
+ * Silently clears an accidental monthly due without fabricating a waiver or erasing
+ * an unpaid Pending admission balance or leaving stale advance/paused debt.
  */
 export const applyWipeDueToMember = (
   m: Member,
@@ -1399,6 +1506,25 @@ export const applyWipeDueToMember = (
 ): Member => {
   const now = referenceDate || new Date();
   const todayIso = toLocalISODate(now);
+  const computed = computeMemberDueStatus(m, settings, now);
+  const existingAdvance = Math.max(0, Number(m.advanceCredit || 0));
+  const rawOutstanding =
+    m.dueAmount > 0 ? m.dueAmount : Math.max(0, computed.dueAmount + existingAdvance);
+  const unpaidAdmissionDue =
+    m.admissionStatus === 'Pending' && (m.admissionFee || 0) > 0
+      ? Math.max(
+          0,
+          Math.min(
+            rawOutstanding,
+            Math.max(0, m.admissionFee - Math.max(0, Number(m.totalPaid || 0)))
+          )
+        )
+      : 0;
+  const waivableMonthlyCap = Math.max(0, rawOutstanding - unpaidAdmissionDue);
+  const advanceAppliedToDue =
+    existingAdvance > 0 ? Math.min(existingAdvance, waivableMonthlyCap) : 0;
+  const remainingAdvance = Math.max(0, existingAdvance - advanceAppliedToDue);
+
   const { nextDueStr, primaryPeriod: primaryWaivedPeriod } = advanceDueDatePastToday(
     m,
     settings,
@@ -1406,19 +1532,65 @@ export const applyWipeDueToMember = (
     now
   );
 
-  const cleanedHistory = pruneSettledPendingHistory(m.history, 0);
+  const cleanedHistory = pruneSettledPendingHistory(m.history, unpaidAdmissionDue);
+  const remainingStatus: PaymentStatus =
+    unpaidAdmissionDue > 0 ? (Number(m.totalPaid || 0) > 0 ? 'PARTIAL' : 'PENDING') : 'PAID';
 
   return {
     ...m,
-    status: 'PAID',
-    dueAmount: 0,
+    status: remainingStatus,
+    dueAmount: unpaidAdmissionDue,
     dueStatusText:
-      m.advanceCredit && m.advanceCredit > 0 ? `Advance: ₹${m.advanceCredit}` : 'Fees Cleared',
+      unpaidAdmissionDue > 0
+        ? `Due ₹${unpaidAdmissionDue}`
+        : remainingAdvance > 0
+        ? `Advance: ₹${remainingAdvance}`
+        : 'Fees Cleared',
     admissionStatus: m.admissionStatus,
-    pausedDueAmount: undefined,
+    advanceCredit: remainingAdvance > 0 ? remainingAdvance : undefined,
+    pausedDueAmount: m.isAbsent && unpaidAdmissionDue > 0 ? unpaidAdmissionDue : undefined,
     nextDueDate: nextDueStr,
     lastBilledPeriod: primaryWaivedPeriod,
     history: cleanedHistory,
+    updatedAt: now.toISOString(),
+  };
+};
+
+/**
+ * Restores an archived member without back-billing the months spent archived.
+ * When the due-date anchor is already elapsed, it is stepped forward to the first
+ * future cycle and `lastBilledPeriod` marks the settled cycle, so
+ * `processRecurringBilling` charges nothing for the archived gap.
+ */
+export const restoreArchivedMember = (
+  m: Member,
+  settings: GymSettings,
+  referenceDate?: Date
+): Member => {
+  const now = referenceDate || new Date();
+  const todayIso = toLocalISODate(now);
+  const hasElapsedAnchor = !m.nextDueDate || m.nextDueDate <= todayIso;
+
+  if (!hasElapsedAnchor) {
+    return { ...m, isArchived: false, updatedAt: now.toISOString() };
+  }
+
+  const { nextDueStr, primaryPeriod } = advanceDueDatePastToday(m, settings, todayIso, now);
+  const dueAmount = Math.max(0, Number(m.dueAmount || 0));
+
+  return {
+    ...m,
+    isArchived: false,
+    dueAmount,
+    nextDueDate: nextDueStr,
+    lastBilledPeriod: primaryPeriod,
+    status: dueAmount > 0 ? m.status : 'PAID',
+    dueStatusText:
+      dueAmount > 0
+        ? m.dueStatusText
+        : m.advanceCredit && m.advanceCredit > 0
+        ? `Advance: ₹${m.advanceCredit}`
+        : 'Fees Cleared',
     updatedAt: now.toISOString(),
   };
 };
@@ -1545,4 +1717,357 @@ export const computeMsUntilNextLocalMidnight = (now: Date = new Date()): number 
     0
   );
   return Math.max(1000, nextMidnight.getTime() - now.getTime());
+};
+
+/**
+ * Finds a member sharing the canonical 10-digit Indian phone number (M5).
+ * Defaults to checking active members only; pass `includeArchived: true` to also warn on archived records.
+ */
+export const findDuplicatePhoneMember = (
+  members: Member[],
+  rawPhone: string | undefined | null,
+  excludeMemberId?: string,
+  options?: { includeArchived?: boolean }
+): Member | undefined => {
+  const canonical = rawPhone ? getStandardIndian10Digit(rawPhone.trim()) : '';
+  if (!canonical) return undefined;
+  const includeArchived = Boolean(options?.includeArchived);
+  return members.find((m) => {
+    if (excludeMemberId && m.id === excludeMemberId) return false;
+    if (!includeArchived && m.isArchived) return false;
+    if (!m.phone) return false;
+    return getStandardIndian10Digit(m.phone) === canonical;
+  });
+};
+
+/**
+ * Computes member edits fairly:
+ * - H3: never grants or removes paid cycles when changing duration on a PAID member (`dueAmount === 0`).
+ * - M2: reprices all accrued unpaid cycles proportionally when monthly fee changes,
+ *   and converts excess partial payments to `advanceCredit` instead of swallowing credit.
+ */
+export const computeMemberEditUpdate = (
+  target: Member,
+  updates: {
+    fullName: string;
+    phone: string;
+    plan: string;
+    planFee: number;
+    planDurationMonths?: number;
+    admissionFee?: number;
+    discount?: number;
+  },
+  settings: GymSettings,
+  referenceDate?: Date
+): Member => {
+  const now = referenceDate || new Date();
+  const trimmedName = updates.fullName.trim();
+  const initials =
+    trimmedName
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'RG';
+
+  const cleanedPhone = updates.phone ? getStandardIndian10Digit(updates.phone.trim()) : '';
+  const oldDuration = target.planDurationMonths || 1;
+  const newDuration = updates.planDurationMonths || oldDuration;
+  const clampedDiscount = Math.max(
+    0,
+    Math.min(updates.planFee > 0 ? updates.planFee - 1 : 0, updates.discount || 0)
+  );
+
+  const oldNet = Math.max(
+    0,
+    resolveEffectivePlanFee(target.planFee, settings.monthlyFee) - (target.discount || 0)
+  );
+  const newNet = Math.max(0, updates.planFee - clampedDiscount);
+  const effectiveAdmissionFee =
+    typeof updates.admissionFee === 'number' ? updates.admissionFee : target.admissionFee;
+  const planFeeDiff = newNet - oldNet;
+  let admissionDiff = 0;
+  if (typeof updates.admissionFee === 'number' && target.admissionStatus === 'Pending') {
+    admissionDiff = updates.admissionFee - (target.admissionFee || 0);
+  }
+
+  let newDue = target.dueAmount;
+  let newAdvance = Math.max(0, Number(target.advanceCredit || 0));
+
+  if (target.dueAmount > 0) {
+    const unpaidAdmissionOld =
+      target.admissionStatus === 'Pending' && (target.admissionFee || 0) > 0
+        ? Math.max(
+            0,
+            Math.min(
+              target.dueAmount,
+              Math.max(0, (target.admissionFee || 0) - Math.max(0, Number(target.totalPaid || 0)))
+            )
+          )
+        : 0;
+    const monthlyDuePart = Math.max(0, target.dueAmount - unpaidAdmissionOld);
+
+    let adjustedMonthlyDue: number;
+    if (target.status === 'PARTIAL' && monthlyDuePart > 0) {
+      const rawPartialNext = monthlyDuePart + planFeeDiff;
+      if (rawPartialNext < 0) {
+        newAdvance += Math.abs(rawPartialNext);
+        adjustedMonthlyDue = 0;
+      } else {
+        adjustedMonthlyDue = rawPartialNext;
+      }
+    } else if (monthlyDuePart >= oldNet && oldNet > 0) {
+      const unpaidCycles = Math.max(1, Math.round(monthlyDuePart / oldNet));
+      adjustedMonthlyDue = Math.max(0, monthlyDuePart + planFeeDiff * unpaidCycles);
+    } else {
+      adjustedMonthlyDue = Math.max(0, monthlyDuePart + planFeeDiff);
+    }
+
+    const adjustedAdmissionDue = Math.max(0, unpaidAdmissionOld + admissionDiff);
+    newDue = adjustedMonthlyDue + adjustedAdmissionDue;
+  }
+
+  const oldFullCycle =
+    oldNet + (target.admissionStatus === 'Pending' ? (target.admissionFee || 0) : 0);
+  const newFullCycle =
+    newNet + (target.admissionStatus === 'Pending' ? (effectiveAdmissionFee || 0) : 0);
+  const wasTruePartial =
+    target.status === 'PARTIAL' && target.dueAmount > 0 && target.dueAmount < oldFullCycle;
+  const newStatus = (
+    newDue > 0
+      ? wasTruePartial && newDue < newFullCycle
+        ? 'PARTIAL'
+        : 'PENDING'
+      : 'PAID'
+  ) as PaymentStatus;
+  const newDueStatusText =
+    newDue > 0
+      ? `Due ₹${newDue}`
+      : newAdvance > 0
+      ? `Advance: ₹${newAdvance}`
+      : 'Fees Cleared';
+
+  // H3: Never extend or shorten a settled PAID cycle for free when changing plan duration
+  let updatedNextDueDate = target.nextDueDate;
+  if (newDuration !== oldDuration && target.nextDueDate && target.dueAmount > 0 && newDue > 0) {
+    const parsedBase = parseFlexibleDate(target.joinedDate || target.billingStartDate);
+    const preferredDay =
+      !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
+    const cycleStart = rewindDueDate(target.nextDueDate, oldDuration, preferredDay);
+    if (cycleStart) {
+      updatedNextDueDate = calculateNextDueDate(
+        cycleStart,
+        newDuration,
+        settings.dueDatePolicy,
+        preferredDay
+      );
+    }
+  }
+
+  const admissionFeeIncreased =
+    typeof updates.admissionFee === 'number' &&
+    updates.admissionFee > (target.admissionFee || 0);
+  const newAdmissionStatus = resolveAdmissionStatus({
+    currentStatus: target.admissionStatus,
+    admissionFee: effectiveAdmissionFee,
+    totalPaid: target.totalPaid,
+    remainingDue: newDue,
+    netPlanFee: newNet,
+    preservePaidIfCovered: !admissionFeeIncreased,
+  });
+
+  const updatedHistory =
+    target.dueAmount > 0 && newDue !== target.dueAmount && Array.isArray(target.history)
+      ? target.history.map((h) => {
+          if (
+            h.status === 'Pending' &&
+            h.id?.startsWith('H-ACCRUE') &&
+            (h.totalFee === target.dueAmount || h.remainingBalance === target.dueAmount)
+          ) {
+            return {
+              ...h,
+              totalFee: newDue,
+              remainingBalance: newDue,
+              details: (h.details || '').replace(`₹${target.dueAmount}`, `₹${newDue}`),
+            };
+          }
+          return h;
+        })
+      : target.history;
+
+  return {
+    ...target,
+    fullName: trimmedName,
+    phone: cleanedPhone,
+    initials,
+    plan: updates.plan,
+    planFee: updates.planFee,
+    planDurationMonths: newDuration,
+    admissionFee: effectiveAdmissionFee,
+    admissionStatus: newAdmissionStatus,
+    discount: clampedDiscount,
+    discountExplicit: clampedDiscount > 0 ? true : undefined,
+    nextDueDate: updatedNextDueDate,
+    dueAmount: newDue,
+    advanceCredit: newAdvance > 0 ? newAdvance : undefined,
+    pausedDueAmount: target.isAbsent ? newDue : target.pausedDueAmount,
+    status: newStatus,
+    dueStatusText: target.isAbsent ? 'Absent (Fee Paused by Policy)' : newDueStatusText,
+    history: updatedHistory,
+    updatedAt: now.toISOString(),
+  };
+};
+
+/**
+ * Toggles member absence safely:
+ * - H4: short absences (< 7 days) restore without granting a free full-month cycle extension.
+ * - H5: resuming never lowers live accrued due below pausedDueAmount.
+ */
+export const applyToggleMemberAbsent = (
+  m: Member,
+  settings: GymSettings,
+  referenceDate?: Date
+): Member => {
+  const now = referenceDate || new Date();
+  const todayIso = toLocalISODate(now);
+  const isGoingAbsent = !m.isAbsent;
+
+  if (isGoingAbsent) {
+    const liveDue =
+      m.dueAmount > 0
+        ? m.dueAmount
+        : computeMemberDueStatus({ ...m, isAbsent: false }, settings, now).dueAmount;
+    return {
+      ...m,
+      isAbsent: true,
+      absentFrom: todayIso,
+      absentUntil: undefined,
+      pausedDueAmount: liveDue,
+      dueStatusText: 'Absent (Fee Paused by Policy)',
+      updatedAt: now.toISOString(),
+    };
+  }
+
+  const restoredDue =
+    typeof m.pausedDueAmount === 'number'
+      ? Math.max(m.pausedDueAmount, Number(m.dueAmount || 0))
+      : m.dueAmount;
+
+  let absentDays = 999;
+  if (m.absentFrom) {
+    const parsedFrom = parseFlexibleDate(m.absentFrom);
+    if (!isNaN(parsedFrom.getTime())) {
+      const fromMidnight = new Date(
+        parsedFrom.getFullYear(),
+        parsedFrom.getMonth(),
+        parsedFrom.getDate()
+      );
+      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      absentDays = Math.max(
+        0,
+        Math.round((todayMidnight.getTime() - fromMidnight.getTime()) / (1000 * 60 * 60 * 24))
+      );
+    }
+  }
+
+  let resumedNextDue = m.nextDueDate;
+  const durationMonths = resolvePlanDurationMonths(m.plan, settings, m.planDurationMonths);
+  const parsedBase = parseFlexibleDate(m.joinedDate || m.billingStartDate);
+  const preferredDay =
+    !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
+
+  // Only advance elapsed anchor past today if absence lasted at least 7 days (prevents gifting 30 free days for 2-day pause)
+  if ((!resumedNextDue || resumedNextDue <= todayIso) && absentDays >= 7) {
+    resumedNextDue = calculateNextDueDate(
+      todayIso,
+      durationMonths,
+      settings.dueDatePolicy,
+      preferredDay
+    );
+  }
+
+  const currentPeriod = formatMonthYearPeriod(now);
+
+  return {
+    ...m,
+    isAbsent: false,
+    absentFrom: undefined,
+    absentUntil: todayIso,
+    dueAmount: restoredDue,
+    pausedDueAmount: undefined,
+    billingStartDate: m.billingStartDate || todayIso,
+    lastBilledPeriod: absentDays >= 7 ? currentPeriod : m.lastBilledPeriod,
+    nextDueDate: resumedNextDue,
+    status: restoredDue > 0 ? ('PENDING' as const) : ('PAID' as const),
+    dueStatusText:
+      restoredDue > 0
+        ? `Due ₹${restoredDue}`
+        : m.advanceCredit && m.advanceCredit > 0
+        ? `Advance: ₹${m.advanceCredit}`
+        : 'Fees Cleared',
+    updatedAt: now.toISOString(),
+  };
+};
+
+/**
+ * Un-archives without overwriting interim financial updates (M6).
+ */
+export const applyUndoArchiveMember = (members: Member[], archivedSnapshot: Member): Member[] => {
+  const existingIdx = members.findIndex((m) => m.id === archivedSnapshot.id);
+  if (existingIdx !== -1) {
+    return members.map((m) =>
+      m.id === archivedSnapshot.id ? { ...m, isArchived: false } : m
+    );
+  }
+  return [{ ...archivedSnapshot, isArchived: false }, ...members];
+};
+
+/**
+ * Computes initial `nextDueDate` and `lastBilledPeriod` when enrolling a member,
+ * supporting backdated offline-paid existing members via `paidUpToToday` (H8).
+ */
+export const computeInitialJoinSchedule = (params: {
+  effectiveJoinIso: string;
+  durationMonths: number;
+  dueDatePolicy: string;
+  preferredDay: number;
+  paidUpToToday?: boolean;
+  referenceDate?: Date;
+}): { nextDueDate: string; lastBilledPeriod: string; skipBackdateAccrual: boolean } => {
+  const now = params.referenceDate || new Date();
+  const todayIso = toLocalISODate(now);
+  const parsedJoin = parseFlexibleDate(params.effectiveJoinIso);
+  let nextDue = calculateNextDueDate(
+    params.effectiveJoinIso,
+    params.durationMonths,
+    params.dueDatePolicy,
+    params.preferredDay
+  );
+  let lastBilledPeriod = !isNaN(parsedJoin.getTime())
+    ? formatMonthYearPeriod(parsedJoin)
+    : formatMonthYearPeriod(now);
+
+  if (params.paidUpToToday && params.effectiveJoinIso < todayIso) {
+    while (nextDue <= todayIso) {
+      const candidate = calculateNextDueDate(
+        nextDue,
+        params.durationMonths,
+        params.dueDatePolicy,
+        params.preferredDay
+      );
+      if (candidate <= nextDue) break;
+      nextDue = candidate;
+    }
+    const prevAnchor = rewindDueDate(nextDue, params.durationMonths, params.preferredDay);
+    if (prevAnchor) {
+      const parsedPrev = parseFlexibleDate(prevAnchor);
+      if (!isNaN(parsedPrev.getTime())) {
+        lastBilledPeriod = formatMonthYearPeriod(parsedPrev);
+      }
+    }
+    return { nextDueDate: nextDue, lastBilledPeriod, skipBackdateAccrual: true };
+  }
+
+  return { nextDueDate: nextDue, lastBilledPeriod, skipBackdateAccrual: false };
 };

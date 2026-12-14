@@ -54,7 +54,8 @@ import { RoyalActionSheet } from '../../components/RoyalActionSheet';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { toLocalISODate } from '../../utils/format';
+import { toLocalISODate, parseMoneyInput, sanitizeMoneyInputText, MAX_MONEY_AMOUNT } from '../../utils/format';
+import { resolveEffectivePlanFee } from '../../utils/billing';
 import { buildLedgerCsvContent } from '../../utils/stats';
 import { formatBytesLabel, MAX_BACKUP_FILE_BYTES, parseBackupJsonSafely } from '../../utils/backup';
 import {
@@ -322,6 +323,32 @@ export default function SettingsScreen() {
       playTaptic('warning');
       return;
     }
+    const normalizedNames = new Set<string>();
+    for (const p of editablePlans) {
+      const cleanName = (p.name || '').trim();
+      if (!cleanName) {
+        setModalError('Every plan must have a name.');
+        playTaptic('warning');
+        return;
+      }
+      const key = cleanName.toLowerCase();
+      if (normalizedNames.has(key)) {
+        setModalError(`Duplicate plan name "${cleanName}" is not allowed.`);
+        playTaptic('warning');
+        return;
+      }
+      normalizedNames.add(key);
+      if (!Number.isFinite(p.durationMonths) || p.durationMonths < 1 || p.durationMonths > 60) {
+        setModalError(`"${cleanName}" duration must be between 1 and 60 months.`);
+        playTaptic('warning');
+        return;
+      }
+      if (!Number.isFinite(p.fee) || p.fee < 0 || p.fee > MAX_MONEY_AMOUNT) {
+        setModalError(`"${cleanName}" fee must be between ₹0 and ₹1,00,00,000.`);
+        playTaptic('warning');
+        return;
+      }
+    }
     setModalError('');
     const sanitizedPlans = sanitizePlansList(editablePlans);
     updateSettings({ plans: sanitizedPlans });
@@ -337,11 +364,12 @@ export default function SettingsScreen() {
   const handleAddPlan = () => {
     setModalError('');
     const nextIdx = editablePlans.length + 1;
+    const baseMonthly = resolveEffectivePlanFee(settings.monthlyFee, 500);
     const newPlan: GymPlanConfig = {
       id: `plan_custom_${Date.now()}`,
       name: `${nextIdx * 2} Months Plan`,
       durationMonths: nextIdx * 2,
-      fee: nextIdx * (settings.monthlyFee || 500),
+      fee: Math.min(MAX_MONEY_AMOUNT, nextIdx * baseMonthly),
       badge: 'Custom',
       subtitle: `Valid for ${nextIdx * 2} months`,
     };
@@ -366,9 +394,9 @@ export default function SettingsScreen() {
   };
 
   const handleSaveAdmission = () => {
-    const feeNum = parseInt(admissionFeeInput, 10);
-    if (isNaN(feeNum) || feeNum < 0) {
-      setModalError('Please enter a valid numeric admission fee.');
+    const feeNum = parseMoneyInput(admissionFeeInput, { allowZero: true });
+    if (feeNum === null) {
+      setModalError('Please enter a valid admission fee between ₹0 and ₹1,00,00,000.');
       playTaptic('warning');
       return;
     }
@@ -1336,8 +1364,8 @@ export default function SettingsScreen() {
                           style={styles.textInput}
                           value={plan.durationMonths === 0 ? '' : plan.durationMonths.toString()}
                           onChangeText={(text) => {
-                            const cleaned = text.replace(/[^0-9]/g, '');
-                            const nextVal = cleaned === '' ? 0 : parseInt(cleaned, 10);
+                            const cleaned = text.replace(/[^0-9]/g, '').slice(0, 2);
+                            const nextVal = cleaned === '' ? 0 : Math.min(60, parseInt(cleaned, 10));
                             setEditablePlans((prev) =>
                               prev.map((item, idx) =>
                                 idx === index ? { ...item, durationMonths: nextVal } : item
@@ -1355,15 +1383,16 @@ export default function SettingsScreen() {
                           style={styles.textInput}
                           value={plan.fee === 0 ? '' : plan.fee.toString()}
                           onChangeText={(text) => {
-                            const cleaned = text.replace(/[^0-9]/g, '');
-                            const nextVal = cleaned === '' ? 0 : parseInt(cleaned, 10);
+                            const sanitized = sanitizeMoneyInputText(text);
+                            const parsed = sanitized ? parseMoneyInput(sanitized, { allowZero: true }) : 0;
+                            const nextVal = parsed === null ? MAX_MONEY_AMOUNT : parsed;
                             setEditablePlans((prev) =>
                               prev.map((item, idx) =>
                                 idx === index ? { ...item, fee: nextVal } : item
                               )
                             );
                           }}
-                          keyboardType="numeric"
+                          keyboardType="decimal-pad"
                           placeholder="Plan fee in ₹"
                           placeholderTextColor="#94A3B8"
                         />
@@ -1431,8 +1460,8 @@ export default function SettingsScreen() {
               <TextInput
                 style={styles.textInput}
                 value={admissionFeeInput}
-                onChangeText={(text) => setAdmissionFeeInput(text.replace(/[^0-9]/g, ''))}
-                keyboardType="numeric"
+                onChangeText={(text) => setAdmissionFeeInput(sanitizeMoneyInputText(text))}
+                keyboardType="decimal-pad"
                 placeholder="Enter admission fee in ₹"
                 placeholderTextColor="#94A3B8"
               />
