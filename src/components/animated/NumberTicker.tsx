@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Text, TextStyle, StyleProp } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { formatRupees } from '../../utils/format';
 
 interface NumberTickerProps {
@@ -13,12 +14,13 @@ interface NumberTickerProps {
 
 export const NumberTicker: React.FC<NumberTickerProps> = ({
   value,
-  duration = 900,
+  duration = 280,
   isCurrency = false,
   style,
   prefix = '',
   suffix = '',
 }) => {
+  const reducedMotion = useReducedMotion();
   const [displayValue, setDisplayValue] = useState(value);
   const prevValueRef = useRef(value);
 
@@ -27,36 +29,30 @@ export const NumberTicker: React.FC<NumberTickerProps> = ({
     const endValue = value;
     prevValueRef.current = value;
 
-    if (startValue === endValue) {
+    if (startValue === endValue || reducedMotion) {
       setDisplayValue(endValue);
       return;
     }
 
-    const startTime = Date.now();
-    let animationFrameId: number;
+    const totalSteps = 6;
+    const stepMs = Math.max(32, Math.round(duration / totalSteps));
+    let currentStep = 0;
 
-    const tick = () => {
-      const now = Date.now();
-      const progress = Math.min((now - startTime) / duration, 1);
-      // Ease out cubic
+    const timer = setInterval(() => {
+      currentStep += 1;
+      const progress = Math.min(currentStep / totalSteps, 1);
       const ease = 1 - Math.pow(1 - progress, 3);
-      const current = Math.round(startValue + (endValue - startValue) * ease);
+      const next = Math.round(startValue + (endValue - startValue) * ease);
+      setDisplayValue(next);
 
-      setDisplayValue(current);
-
-      if (progress < 1) {
-        animationFrameId = requestAnimationFrame(tick);
-      } else {
+      if (currentStep >= totalSteps) {
+        clearInterval(timer);
         setDisplayValue(endValue);
       }
-    };
+    }, stepMs);
 
-    animationFrameId = requestAnimationFrame(tick);
-
-    return () => {
-      if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    };
-  }, [value, duration]);
+    return () => clearInterval(timer);
+  }, [value, duration, reducedMotion]);
 
   const formattedText = isCurrency
     ? formatRupees(displayValue)
@@ -64,10 +60,9 @@ export const NumberTicker: React.FC<NumberTickerProps> = ({
 
   return (
     <Text
-      style={style}
+      style={[{ fontVariant: ['tabular-nums'] }, style]}
       numberOfLines={1}
-      adjustsFontSizeToFit={true}
-      minimumFontScale={0.75}
+      ellipsizeMode="clip"
       allowFontScaling={false}
     >
       {formattedText}

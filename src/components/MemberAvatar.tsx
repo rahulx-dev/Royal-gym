@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Image, Text, StyleProp, ImageStyle, TextStyle } from 'react-native';
+import React, { memo, useState } from 'react';
+import { Text, StyleProp, ImageStyle, TextStyle } from 'react-native';
+import { Image } from 'expo-image';
 
 interface MemberAvatarProps {
   photoUri?: string;
@@ -10,10 +11,10 @@ interface MemberAvatarProps {
 }
 
 /**
- * Renders member photo with automatic fallback to initials if the local file
- * is missing, deleted (e.g., OS cache cleanup), or fails to decode.
+ * Renders member photo using expo-image (memory-disk cache + view recycling)
+ * with automatic fallback to initials if the local file is missing or corrupt.
  */
-export const MemberAvatar: React.FC<MemberAvatarProps> = ({
+const MemberAvatarInner: React.FC<MemberAvatarProps> = ({
   photoUri,
   initials,
   imageStyle,
@@ -28,6 +29,10 @@ export const MemberAvatar: React.FC<MemberAvatarProps> = ({
       <Image
         source={{ uri: photoUri }}
         style={imageStyle}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        recyclingKey={photoUri}
+        transition={0}
         onError={() => setFailedUri(photoUri)}
       />
     );
@@ -39,3 +44,5 @@ export const MemberAvatar: React.FC<MemberAvatarProps> = ({
     </Text>
   );
 };
+
+export const MemberAvatar = memo(MemberAvatarInner);

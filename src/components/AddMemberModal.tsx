@@ -14,6 +14,12 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  useReducedMotion,
+} from 'react-native-reanimated';
 import {
   ChevronLeft,
   User,
@@ -23,8 +29,6 @@ import {
   Check,
   Camera,
   Plus,
-  QrCode,
-  Banknote,
   Sparkles,
   X,
   Tag,
@@ -40,10 +44,12 @@ import {
   deleteLocalAvatarFile,
 } from '../utils/avatarStorage';
 import { ScalePressable } from './animated/ScalePressable';
+import { SlidingSegmentedControl } from './animated/SlidingSegmentedControl';
 import { PaymentMode } from '../types';
 import { useGym, DEFAULT_PLANS } from '../context/GymContext';
 import { RoyalAlertDialog } from './RoyalActionSheet';
 import { DatePickerSheet } from './DatePickerSheet';
+import { Fonts } from '../constants/typography';
 import { styles } from './AddMemberModal.styles';
 
 interface AddMemberModalProps {
@@ -68,6 +74,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   onClose,
   onAdd,
 }) => {
+  const reducedMotion = useReducedMotion();
   const { settings, members } = useGym();
   const plans = settings.plans && settings.plans.length > 0 ? settings.plans : DEFAULT_PLANS;
 
@@ -507,7 +514,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
           </View>
 
           {plans.map((plan) => {
-            const isSelected = selectedPlanId === plan.id;
+            const isSelected = activePlan?.id === plan.id;
             const monthlyRate = Math.round(plan.fee / (plan.durationMonths || 1));
             return (
               <ScalePressable
@@ -577,10 +584,10 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               <TextInput
                 style={styles.discountInput}
                 keyboardType="numeric"
-                placeholder="Enter discount in ₹ (optional)"
+                placeholder="Discount in ₹ (optional)"
                 placeholderTextColor="#94A3B8"
                 value={discountStr}
-                onChangeText={setDiscountStr}
+                onChangeText={(val) => setDiscountStr(val.replace(/[^0-9]/g, ''))}
               />
             </View>
             {discountAmount > 0 && (
@@ -622,14 +629,14 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             {finalDiscount > 0 && (
               <View style={styles.calcRow}>
                 <View style={styles.calcLabelWithPill}>
-                  <Text style={[styles.calcLabelText, { color: '#16A34A', fontWeight: '700' }]}>
+                  <Text style={[styles.calcLabelText, { color: '#16A34A', fontFamily: Fonts.bold }]}>
                     Special Discount Applied
                   </Text>
                   <View style={styles.discountPill}>
                     <Text style={styles.discountPillText}>Savings</Text>
                   </View>
                 </View>
-                <Text style={[styles.calcAmountText, { color: '#16A34A', fontWeight: '800' }]}>
+                <Text style={[styles.calcAmountText, { color: '#16A34A', fontFamily: Fonts.extraBold }]}>
                   -{formatRupees(finalDiscount)}
                 </Text>
               </View>
@@ -652,64 +659,22 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
             {/* PAYMENT MODE Segmented Pill Control (Only if not Pay Later) */}
             {!isPayLater && (
-              <View style={styles.paymentModeSection}>
+              <Animated.View
+                entering={reducedMotion ? undefined : FadeIn.duration(180)}
+                exiting={reducedMotion ? undefined : FadeOut.duration(130)}
+                layout={reducedMotion ? undefined : LinearTransition.duration(180)}
+                style={styles.paymentModeSection}
+              >
                 <Text style={styles.paymentModeHeader}>PAYMENT MODE</Text>
-                <View style={styles.modeSegmentTrack}>
-                  {/* UPI / Online Tab */}
-                  <TouchableOpacity
-                    style={[
-                      styles.modeSegmentTab,
-                      paymentMode === 'UPI' && styles.modeSegmentTabActive,
-                    ]}
-                    onPress={() => {
-                      playTaptic('selection');
-                      setPaymentMode('UPI');
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <QrCode
-                      size={16}
-                      color={paymentMode === 'UPI' ? '#0066FF' : '#64748B'}
-                      strokeWidth={2.2}
-                    />
-                    <Text
-                      style={[
-                        styles.modeSegmentText,
-                        paymentMode === 'UPI' && styles.modeSegmentTextActiveBlue,
-                      ]}
-                    >
-                      UPI / Online
-                    </Text>
-                  </TouchableOpacity>
-
-                  {/* Cash Tab */}
-                  <TouchableOpacity
-                    style={[
-                      styles.modeSegmentTab,
-                      paymentMode === 'CASH' && styles.modeSegmentTabActive,
-                    ]}
-                    onPress={() => {
-                      playTaptic('selection');
-                      setPaymentMode('CASH');
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <Banknote
-                      size={16}
-                      color={paymentMode === 'CASH' ? '#16A34A' : '#64748B'}
-                      strokeWidth={2.2}
-                    />
-                    <Text
-                      style={[
-                        styles.modeSegmentText,
-                        paymentMode === 'CASH' && styles.modeSegmentTextActiveGreen,
-                      ]}
-                    >
-                      Cash
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+                <SlidingSegmentedControl
+                  tabs={[
+                    { key: 'UPI', label: 'UPI / Online', dotColor: '#0066FF' },
+                    { key: 'CASH', label: 'Cash', dotColor: '#16A34A' },
+                  ]}
+                  activeKey={paymentMode}
+                  onChange={(key) => setPaymentMode(key as PaymentMode)}
+                />
+              </Animated.View>
             )}
           </View>
 
@@ -779,7 +744,10 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                   <Sparkles size={18} color="#007AFF" />
                 </View>
                 <Text style={styles.dialogTitle}>Custom Rate Override</Text>
-                <TouchableOpacity onPress={() => setIsCustomRateOpen(false)}>
+                <TouchableOpacity
+                  onPress={() => setIsCustomRateOpen(false)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
                   <X size={18} color="#8E8E93" />
                 </TouchableOpacity>
               </View>
@@ -837,7 +805,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               <Text style={styles.photoSheetHeader}>MEMBER PROFILE PHOTO (400×400 JPEG)</Text>
 
               <TouchableOpacity style={styles.photoSheetOption} onPress={handleCameraCapture} activeOpacity={0.7}>
-                <Camera size={20} color="#C5A059" strokeWidth={2.2} />
+                <Camera size={20} color="#0066FF" strokeWidth={2.2} />
                 <Text style={styles.photoSheetOptionText}>Take Photo (Camera)</Text>
               </TouchableOpacity>
 
@@ -870,6 +838,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         )}
         {/* Joining Date Picker Sheet */}
         <DatePickerSheet
+          inline
           visible={isDatePickerOpen}
           initialDate={selectedJoiningDate}
           onClose={() => setIsDatePickerOpen(false)}
@@ -888,6 +857,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
 
         {/* Custom iOS Royal Alert Dialog */}
         <RoyalAlertDialog
+          inline
           visible={alertDialog.visible}
           title={alertDialog.title}
           message={alertDialog.message}

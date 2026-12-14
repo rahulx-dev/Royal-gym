@@ -2,7 +2,7 @@
   "expo": {
     "name": "Royal Gym",
     "slug": "royal-gym",
-    "version": "1.0.0",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "royalgym",
@@ -43,7 +43,11 @@
       ],
       "expo-secure-store",
       "expo-sharing",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,

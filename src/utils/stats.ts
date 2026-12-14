@@ -1,6 +1,7 @@
 import { Member, PaymentTransaction, FinancialStats } from '../types';
 import { toLocalISODate } from './format';
 import { parsePaymentDate } from './billing';
+import { parseFlexibleDate } from './migrations';
 
 /**
  * Calculates derived dynamic financial and membership statistics.
@@ -12,75 +13,87 @@ export const calculateFinancialStats = (
   payments: PaymentTransaction[],
   referenceDate?: Date
 ): FinancialStats => {
-  const activeMembers = computedMembers.filter((m) => !m.isArchived);
-  const completedPayments = payments.filter(
-    (p) => (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit'
-  );
-  const totalCollected = completedPayments.reduce((acc, curr) => acc + curr.amount, 0);
-  const totalPending = activeMembers.reduce((acc, curr) => acc + curr.dueAmount, 0);
-
   const now = referenceDate || new Date();
   const todayIso = toLocalISODate(now);
   const thisMonthIsoPrefix = todayIso.slice(0, 7); // 'YYYY-MM'
-  const activeCount = activeMembers.length;
-
-  // Use computed status (consistent with absentMonthPolicy, advanceCredit & due policies)
-  const paidCount = activeMembers.filter((m) => m.status === 'PAID').length;
-  const pendingCount = activeMembers.filter(
-    (m) => m.status === 'PENDING' || m.status === 'PARTIAL'
-  ).length;
-
-  // Expired / Overdue: only active members whose nextDueDate is strictly past today and not cleared
-  const expiredCount = activeMembers.filter(
-    (m) => m.status !== 'PAID' && Boolean(m.nextDueDate && m.nextDueDate < todayIso)
-  ).length;
-
   const thisMonth = now.getMonth();
   const thisYear = now.getFullYear();
   const prevMonth = thisMonth === 0 ? 11 : thisMonth - 1;
   const prevYear = thisMonth === 0 ? thisYear - 1 : thisYear;
 
-  const thisMonthTotal = completedPayments
-    .filter((p) => {
-      const parsed = parsePaymentDate(p);
-      if (parsed.confidence === 'unknown') return false;
-      return parsed.date.getMonth() === thisMonth && parsed.date.getFullYear() === thisYear;
-    })
-    .reduce((acc, c) => acc + c.amount, 0);
-
   // Week calculation (Monday as start of week)
   const dayOfWeek = now.getDay();
   const diffToMonday = (dayOfWeek + 6) % 7;
-  const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday);
-  startOfWeek.setHours(0, 0, 0, 0);
+  const startOfWeekTime = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - diffToMonday,
+    0,
+    0,
+    0,
+    0
+  ).getTime();
+  const nowTime = now.getTime();
 
-  const thisWeekTotal = completedPayments
-    .filter((p) => {
-      const parsed = parsePaymentDate(p);
-      if (parsed.confidence === 'unknown') return false;
-      return parsed.date.getTime() >= startOfWeek.getTime() && parsed.date.getTime() <= now.getTime();
-    })
-    .reduce((acc, c) => acc + c.amount, 0);
+  // Single pass over computedMembers (O(N) without intermediate array allocations)
+  let activeCount = 0;
+  let paidCount = 0;
+  let pendingCount = 0;
+  let expiredCount = 0;
+  let totalPending = 0;
+  let currentMonthPending = 0;
 
-  const prevMonthTotal = completedPayments
-    .filter((p) => {
-      const parsed = parsePaymentDate(p);
-      if (parsed.confidence === 'unknown') return false;
-      return parsed.date.getMonth() === prevMonth && parsed.date.getFullYear() === prevYear;
-    })
-    .reduce((acc, c) => acc + c.amount, 0);
+  for (let i = 0; i < computedMembers.length; i++) {
+    const m = computedMembers[i];
+    if (m.isArchived) continue;
+    activeCount++;
+    totalPending += m.dueAmount;
 
-  // Monthly Target = collected this month + active dues falling in or prior to this month.
-  // Active members with dueAmount > 0 whose billing started on or before this month are included,
-  // even if recurring billing or initial plan period already stepped nextDueDate into the next cycle.
-  const currentMonthPending = activeMembers
-    .filter(
-      (m) =>
-        m.status !== 'PAID' &&
+    if (m.status === 'PAID') {
+      paidCount++;
+    } else {
+      pendingCount++;
+      if (m.nextDueDate && m.nextDueDate < todayIso) {
+        expiredCount++;
+      }
+      if (
         m.dueAmount > 0 &&
         (!m.billingStartDate || m.billingStartDate.slice(0, 7) <= thisMonthIsoPrefix)
-    )
-    .reduce((acc, curr) => acc + curr.dueAmount, 0);
+      ) {
+        currentMonthPending += m.dueAmount;
+      }
+    }
+  }
+
+  // Single pass over payments (parses each payment date at most once)
+  let totalCollected = 0;
+  let thisMonthTotal = 0;
+  let thisWeekTotal = 0;
+  let prevMonthTotal = 0;
+
+  for (let i = 0; i < payments.length; i++) {
+    const p = payments[i];
+    if ((p.status && p.status !== 'Completed') || p.subMode === 'Advance Credit') {
+      continue;
+    }
+    totalCollected += p.amount;
+    const parsed = parsePaymentDate(p);
+    if (parsed.confidence === 'unknown') continue;
+
+    const pMonth = parsed.date.getMonth();
+    const pYear = parsed.date.getFullYear();
+    const pTime = parsed.date.getTime();
+
+    if (pMonth === thisMonth && pYear === thisYear) {
+      thisMonthTotal += p.amount;
+    } else if (pMonth === prevMonth && pYear === prevYear) {
+      prevMonthTotal += p.amount;
+    }
+
+    if (pTime >= startOfWeekTime && pTime <= nowTime) {
+      thisWeekTotal += p.amount;
+    }
+  }
 
   const monthlyTarget = thisMonthTotal + currentMonthPending;
   const settlementRatio =
@@ -113,4 +126,181 @@ export const calculateFinancialStats = (
     collectionGrowthPct,
     outstandingRatePct,
   };
+};
+
+export type PaymentFilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
+
+/**
+ * Filters a month's payment transactions consistently with tab badge counters:
+ * `UPI` and `CASH` include only non-refunded, non-advance-credit transactions so
+ * list row counts always match tab badge counts.
+ */
+export const filterMonthTransactionsForTab = (
+  monthTxns: PaymentTransaction[],
+  activeFilter: PaymentFilterTab,
+  searchQuery = ''
+): PaymentTransaction[] => {
+  const q = searchQuery.toLowerCase().trim();
+  return monthTxns.filter((p) => {
+    const isCompletedRealTxn = (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit';
+    if (activeFilter === 'UPI' && !(isCompletedRealTxn && p.mode === 'UPI')) {
+      return false;
+    }
+    if (activeFilter === 'CASH' && !(isCompletedRealTxn && p.mode === 'CASH')) {
+      return false;
+    }
+    if (activeFilter === 'PARTIAL' && !(p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0)) {
+      return false;
+    }
+    if (!q) return true;
+    return Boolean(
+      (p.memberName && p.memberName.toLowerCase().includes(q)) ||
+        (p.memberPhone && p.memberPhone.includes(q)) ||
+        (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q))
+    );
+  });
+};
+
+export interface StatementDueMemberRow {
+  id: string;
+  name: string;
+  phone: string;
+  planName: string;
+  dueAmount: number;
+  dueDateStr: string;
+  dueStatusText: string;
+  paidThisMonth: number;
+}
+
+const getMemberJoinMonthIso = (m: { billingStartDate?: string; joinedDate?: string }): string => {
+  if (m.billingStartDate && /^\d{4}-\d{2}/.test(m.billingStartDate)) {
+    return m.billingStartDate.slice(0, 7);
+  }
+  if (m.joinedDate) {
+    const parsed = parseFlexibleDate(m.joinedDate);
+    if (!isNaN(parsed.getTime())) {
+      const iso = toLocalISODate(parsed);
+      if (iso) return iso.slice(0, 7);
+    }
+  }
+  return '1970-01';
+};
+
+/**
+ * Computes unpaid/due members for any selected statement month without leaking
+ * one-time initial admission fees into recurring monthly dues.
+ */
+export const computeDueMembersForStatementMonth = (params: {
+  members: Member[];
+  paidByMemberMap: Map<string, number>;
+  isCurrentMonth: boolean;
+  targetDate: Date;
+  displayMonthString: string;
+}): StatementDueMemberRow[] => {
+  const { members, paidByMemberMap, isCurrentMonth, targetDate, displayMonthString } = params;
+  const targetMonth = targetDate.getMonth();
+  const targetYear = targetDate.getFullYear();
+  const targetMonthIso = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`;
+  const results: StatementDueMemberRow[] = [];
+
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i];
+    if (m.isArchived || m.isAbsent) continue;
+
+    if (isCurrentMonth) {
+      if (m.dueAmount <= 0) continue;
+      results.push({
+        id: m.id,
+        name: m.fullName,
+        phone: m.phone,
+        planName: m.plan || 'Standard Plan',
+        dueAmount: m.dueAmount,
+        dueDateStr: m.nextDueDate || '—',
+        dueStatusText: m.dueStatusText || (m.status === 'PENDING' ? 'Pending' : 'Due'),
+        paidThisMonth: paidByMemberMap.get(m.id) || 0,
+      });
+      continue;
+    }
+
+    if (getMemberJoinMonthIso(m) > targetMonthIso) continue;
+
+    const monthHistoryItems = (m.history || []).filter((h) => h.monthYear === displayMonthString);
+    const paidThisMonth = paidByMemberMap.get(m.id) || 0;
+    let dueAmount = 0;
+
+    if (monthHistoryItems.length > 0) {
+      const latestItem = monthHistoryItems[0];
+      const hasSettledItem = monthHistoryItems.some(
+        (h) => h.status === 'Cleared' || h.status === 'Waived'
+      );
+      if (hasSettledItem || (latestItem.remainingBalance ?? 0) <= 0) continue;
+      dueAmount = Math.max(0, latestItem.remainingBalance ?? 0);
+    } else {
+      if (m.nextDueDate && m.nextDueDate.slice(0, 7) > targetMonthIso) continue;
+      const durationMonths = m.planDurationMonths || 1;
+      const wasDueThisMonth = Boolean(m.nextDueDate && m.nextDueDate.slice(0, 7) <= targetMonthIso);
+      if (durationMonths > 1 && !wasDueThisMonth) continue;
+
+      const expectedFee = Math.max(0, (m.planFee || 500) - (m.discount || 0));
+      if (m.advanceCredit && m.advanceCredit >= expectedFee) continue;
+      dueAmount = Math.max(0, expectedFee - paidThisMonth);
+      if (dueAmount <= 0) continue;
+    }
+
+    results.push({
+      id: m.id,
+      name: m.fullName,
+      phone: m.phone,
+      planName: m.plan || 'Standard Plan',
+      dueAmount,
+      dueDateStr: m.nextDueDate || '—',
+      dueStatusText: m.dueStatusText || (m.status === 'PENDING' ? 'Pending' : 'Due'),
+      paidThisMonth,
+    });
+  }
+
+  return results.sort((a, b) => b.dueAmount - a.dueAmount);
+};
+
+/**
+ * Computes collection growth (%) and outstanding rate (%) specifically for the
+ * selected calendar month rather than reusing the current month's stats.
+ */
+export const computeSelectedMonthBadges = (params: {
+  payments: PaymentTransaction[];
+  targetDate: Date;
+  monthTotalCollected: number;
+  totalOutstandingDues: number;
+}): { collectionGrowthPct: number; outstandingRatePct: number } => {
+  const { payments, targetDate, monthTotalCollected, totalOutstandingDues } = params;
+  const selMonth = targetDate.getMonth();
+  const selYear = targetDate.getFullYear();
+  const prevMonth = selMonth === 0 ? 11 : selMonth - 1;
+  const prevYear = selMonth === 0 ? selYear - 1 : selYear;
+
+  let prevMonthTotal = 0;
+  for (let i = 0; i < payments.length; i++) {
+    const p = payments[i];
+    if ((p.status && p.status !== 'Completed') || p.subMode === 'Advance Credit') continue;
+    const parsed = parsePaymentDate(p);
+    if (parsed.confidence === 'unknown') continue;
+    if (parsed.date.getMonth() === prevMonth && parsed.date.getFullYear() === prevYear) {
+      prevMonthTotal += p.amount;
+    }
+  }
+
+  const collectionGrowthPct =
+    prevMonthTotal > 0
+      ? Math.round(((monthTotalCollected - prevMonthTotal) / prevMonthTotal) * 100)
+      : monthTotalCollected > 0
+      ? 100
+      : 0;
+
+  const target = monthTotalCollected + totalOutstandingDues;
+  const outstandingRatePct =
+    target > 0
+      ? Math.min(100, Math.max(0, Number(((totalOutstandingDues / target) * 100).toFixed(1))))
+      : 0;
+
+  return { collectionGrowthPct, outstandingRatePct };
 };

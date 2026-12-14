@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ChevronLeft,
+  ChevronRight,
   Phone,
   MessageSquare,
   Trash2,
@@ -43,7 +44,18 @@ import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
 import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import { SwipeToWipeButton } from '../../components/animated/SwipeToWipeButton';
+import { ChromeUndoSnackbar } from '../../components/animated/ChromeUndoSnackbar';
 import { MemberAvatar } from '../../components/MemberAvatar';
+import { GlassScreenBackdrop } from '../../components/GlassScreenBackdrop';
+import { GlassIconBadge, TONE_ICON_COLOR } from '../../components/GlassIconBadge';
+import { Fonts } from '../../constants/typography';
+import {
+  GlassPillButton,
+  GlassPrimaryButton,
+  GlassRoseButton,
+  GlassSurface,
+} from '../../constants/glass';
 import {
   pickAvatarFromCamera,
   pickAvatarFromGallery,
@@ -53,7 +65,6 @@ import {
   formatRupees,
   formatDate,
   formatFullDate,
-  formatMonthYearPeriod,
   isValidIndianPhone,
   getStandardIndian10Digit,
   toLocalISODate,
@@ -63,9 +74,14 @@ import {
   calculateNextDueDate,
   resolvePlanDurationMonths,
 } from '../../utils/migrations';
-import { rewindDueDate } from '../../utils/billing';
+import {
+  rewindDueDate,
+  formatCycleValidityPeriod,
+  buildReceiptFromHistoryItem,
+  buildEditablePlanOptions,
+} from '../../utils/billing';
 import { playTaptic } from '../../utils/haptics';
-import { PaymentReceipt } from '../../types';
+import { Member, MemberHistoryItem, PaymentReceipt } from '../../types';
 
 export default function MemberDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -77,6 +93,9 @@ export default function MemberDetailScreen() {
     deleteMember,
     unarchiveMember,
     waiveMemberFee,
+    wipeMemberDue,
+    wipeMemberAdvance,
+    restoreMemberSnapshot,
     updateMember,
     updateMemberPhoto,
     isHydrated,
@@ -98,6 +117,21 @@ export default function MemberDetailScreen() {
   // Delete & Waive Confirm State
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
   const [isWaiveAlertOpen, setIsWaiveAlertOpen] = useState(false);
+  const [wipedUndoState, setWipedUndoState] = useState<{
+    snapshot: Member;
+    title: string;
+    subtitle: string;
+    key: number;
+  } | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
 
   // Edit Member State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -122,6 +156,11 @@ export default function MemberDetailScreen() {
     return members.find((m) => m.id === id);
   }, [members, id]);
 
+  const editPlanOptions = useMemo(
+    () => buildEditablePlanOptions(member, plans, settings),
+    [member, plans, settings]
+  );
+
   // Jio-Style Recharge Pack & Expiry Countdown Calculation
   const packInfo = useMemo(() => {
     if (!member) return null;
@@ -143,23 +182,17 @@ export default function MemberDetailScreen() {
     const diffTime = targetZero.getTime() - todayZero.getTime();
     const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
-    let effectiveStart = startDate;
-    if (effectiveStart.getTime() > endDate.getTime()) {
-      const durationMonths = resolvePlanDurationMonths(
-        member.plan,
-        settings,
-        member.planDurationMonths
-      );
-      const rewoundIso = rewindDueDate(toLocalISODate(endDate), Math.max(1, durationMonths));
-      const parsedRewound = rewoundIso ? parseFlexibleDate(rewoundIso) : undefined;
-      if (parsedRewound && !isNaN(parsedRewound.getTime())) {
-        effectiveStart = parsedRewound;
-      } else {
-        effectiveStart = new Date(endDate);
-        effectiveStart.setDate(1);
-        effectiveStart.setMonth(effectiveStart.getMonth() - Math.max(1, durationMonths));
-      }
-    }
+    const durationMonths = resolvePlanDurationMonths(
+      member.plan,
+      settings,
+      member.planDurationMonths
+    );
+    const rewoundCycleIso = member.nextDueDate
+      ? rewindDueDate(toLocalISODate(endDate), Math.max(1, durationMonths))
+      : undefined;
+    const rewoundCycleStart = rewoundCycleIso ? parseFlexibleDate(rewoundCycleIso) : undefined;
+    const effectiveStart =
+      rewoundCycleStart && !isNaN(rewoundCycleStart.getTime()) ? rewoundCycleStart : startDate;
 
     const startDateStr = formatFullDate(effectiveStart);
     const endDateStr = formatFullDate(endDate);
@@ -316,8 +349,8 @@ export default function MemberDetailScreen() {
     playTaptic('selection');
     setEditName(member.fullName);
     setEditPhone(member.phone || '');
-    const matchedPlan = plans.find((p) => p.name === member.plan);
-    setEditPlanId(matchedPlan?.id || plans[0]?.id || 'plan_1');
+    const matchedPlan = editPlanOptions.find((p) => p.name === member.plan);
+    setEditPlanId(matchedPlan?.id || editPlanOptions[0]?.id || 'plan_1');
     setEditPlanFee(String(member.planFee || 500));
     setEditAdmissionFee(
       member.admissionFee !== undefined ? String(member.admissionFee) : String(settings.admissionFee ?? 0)
@@ -347,8 +380,9 @@ export default function MemberDetailScreen() {
       return;
     }
 
-    const selectedPlan = plans.find((p) => p.id === editPlanId) || plans[0];
-    const feeNum = Math.max(0, parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10) || selectedPlan.fee || 500);
+    const selectedPlan = editPlanOptions.find((p) => p.id === editPlanId) || editPlanOptions[0];
+    const parsedPlanFee = parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10);
+    const feeNum = Number.isNaN(parsedPlanFee) ? (selectedPlan.fee || 500) : Math.max(0, parsedPlanFee);
     const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
     const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
 
@@ -475,43 +509,32 @@ export default function MemberDetailScreen() {
     router.back();
   };
 
-  const handleViewReceipt = (item: any) => {
+  const handleViewReceipt = (item: MemberHistoryItem) => {
     playTaptic('light');
-    const startCandidate = member.billingStartDate || member.joinedDate;
-    const startParsed = parseFlexibleDate(startCandidate);
-    const endParsed = member.nextDueDate ? parseFlexibleDate(member.nextDueDate) : undefined;
-    const fallbackValidity =
-      !isNaN(startParsed.getTime()) && endParsed && !isNaN(endParsed.getTime())
-        ? `${formatFullDate(startParsed)} to ${formatFullDate(endParsed)}`
-        : undefined;
-
-    const matchedTxn = item.receiptNumber
-      ? payments.find((p) => p.receiptNumber === item.receiptNumber)
-      : undefined;
-
-    const receipt: PaymentReceipt = {
-      receiptNumber: item.receiptNumber || 'RG-2026-REC',
-      date: item.date || formatDate(new Date()),
-      time: item.time || '10:00 AM',
-      memberName: member.fullName,
-      phone: member.phone,
-      memberId: member.id,
-      amount: item.amount || 0,
-      totalFee: item.totalFee || item.amount || 0,
-      mode: item.mode || 'UPI',
-      plan: item.planName || member.plan,
-      periodLabel: item.monthYear || formatMonthYearPeriod(new Date()),
-      validityPeriod: item.validityPeriod || fallbackValidity,
-      gymName: settings.gymName,
-      location: settings.gymAddress || settings.location,
-      remainingDue: item.remainingBalance ?? 0,
-      status: item.status === 'Waived' ? 'Waived' : matchedTxn?.status,
-    };
-    setActiveReceiptSlip(receipt);
+    const durationMonths = resolvePlanDurationMonths(
+      item.planName || member.plan,
+      settings,
+      member.planDurationMonths
+    );
+    const validityPeriod = formatCycleValidityPeriod(
+      member.nextDueDate,
+      durationMonths,
+      member.billingStartDate || member.joinedDate
+    );
+    setActiveReceiptSlip(
+      buildReceiptFromHistoryItem({
+        item,
+        member,
+        settings,
+        payments,
+        validityPeriod,
+      })
+    );
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <GlassScreenBackdrop />
       {/* ========================================================
           1. NAVIGATION TOP BAR
           ======================================================== */}
@@ -531,11 +554,12 @@ export default function MemberDetailScreen() {
 
         <View style={styles.topNavActions}>
           <TouchableOpacity
-            style={styles.navActionBtn}
+            style={styles.editTopNavPill}
             onPress={handleOpenEdit}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <Pencil size={18} color="#007AFF" strokeWidth={2.2} />
+            <Pencil size={14} color="#007AFF" strokeWidth={2.3} />
+            <Text style={styles.editTopNavText}>Edit</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -581,19 +605,9 @@ export default function MemberDetailScreen() {
             </TouchableOpacity>
 
             <View style={styles.profileInfo}>
-              <View style={styles.nameEditRow}>
-                <Text style={styles.fullName} numberOfLines={1}>
-                  {member.fullName}
-                </Text>
-                <TouchableOpacity
-                  style={styles.editSmallPill}
-                  onPress={handleOpenEdit}
-                  activeOpacity={0.7}
-                >
-                  <Pencil size={12} color="#007AFF" strokeWidth={2.2} />
-                  <Text style={styles.editSmallPillText}>Edit</Text>
-                </TouchableOpacity>
-              </View>
+              <Text style={styles.fullName} numberOfLines={1}>
+                {member.fullName}
+              </Text>
               <Text style={styles.phoneText}>
                 {member.phone ? `+91 ${member.phone}` : 'No mobile registered'}
               </Text>
@@ -630,24 +644,17 @@ export default function MemberDetailScreen() {
           {/* Action Circles Row */}
           <View style={styles.actionCirclesRow}>
             <ScalePressable style={styles.actionCircleBtn} onPress={handleCall} haptic="light">
-              <View style={styles.actionCircleIcon}>
-                <Phone size={19} color="#1C1C1E" strokeWidth={2} />
-              </View>
+              <GlassIconBadge tone="sapphire" size={46} style={{ borderRadius: 23 }}>
+                <Phone size={18} color={TONE_ICON_COLOR.sapphire} strokeWidth={1.9} />
+              </GlassIconBadge>
               <Text style={styles.actionCircleLabel}>Call</Text>
             </ScalePressable>
 
             <ScalePressable style={styles.actionCircleBtn} onPress={handleOpenWhatsApp} haptic="light">
-              <View style={[styles.actionCircleIcon, { backgroundColor: '#DEF7EC', borderColor: '#BBF7D0' }]}>
-                <MessageSquare size={19} color="#16A34A" strokeWidth={2} />
-              </View>
-              <Text style={[styles.actionCircleLabel, { color: '#16A34A' }]}>WhatsApp</Text>
-            </ScalePressable>
-
-            <ScalePressable style={styles.actionCircleBtn} onPress={handleOpenEdit} haptic="selection">
-              <View style={[styles.actionCircleIcon, { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' }]}>
-                <Pencil size={18} color="#0284C7" strokeWidth={2.2} />
-              </View>
-              <Text style={[styles.actionCircleLabel, { color: '#0284C7' }]}>Edit</Text>
+              <GlassIconBadge tone="jade" size={46} style={{ borderRadius: 23 }}>
+                <MessageSquare size={18} color={TONE_ICON_COLOR.jade} strokeWidth={1.9} />
+              </GlassIconBadge>
+              <Text style={[styles.actionCircleLabel, { color: TONE_ICON_COLOR.jade }]}>WhatsApp</Text>
             </ScalePressable>
 
             <ScalePressable
@@ -658,25 +665,25 @@ export default function MemberDetailScreen() {
               }}
               haptic="light"
             >
-              <View style={[styles.actionCircleIcon, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
-                <IndianRupee size={19} color="#007AFF" strokeWidth={2.5} />
-              </View>
-              <Text style={[styles.actionCircleLabel, { color: '#007AFF' }]}>Pay Fee</Text>
+              <GlassIconBadge tone="emerald" size={46} style={{ borderRadius: 23 }}>
+                <IndianRupee size={18} color={TONE_ICON_COLOR.emerald} strokeWidth={2} />
+              </GlassIconBadge>
+              <Text style={[styles.actionCircleLabel, { color: TONE_ICON_COLOR.emerald }]}>Pay Fee</Text>
             </ScalePressable>
 
             {member.isArchived ? (
               <ScalePressable style={styles.actionCircleBtn} onPress={handleUnarchive} haptic="success">
-                <View style={[styles.actionCircleIcon, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}>
-                  <RotateCcw size={20} color="#16A34A" strokeWidth={2} />
-                </View>
-                <Text style={[styles.actionCircleLabel, { color: '#16A34A' }]}>Restore</Text>
+                <GlassIconBadge tone="emerald" size={46} style={{ borderRadius: 23 }}>
+                  <RotateCcw size={18} color={TONE_ICON_COLOR.emerald} strokeWidth={1.9} />
+                </GlassIconBadge>
+                <Text style={[styles.actionCircleLabel, { color: TONE_ICON_COLOR.emerald }]}>Restore</Text>
               </ScalePressable>
             ) : (
               <ScalePressable style={styles.actionCircleBtn} onPress={handleDelete} haptic="warning">
-                <View style={[styles.actionCircleIcon, { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }]}>
-                  <Trash2 size={20} color="#BE123C" strokeWidth={2} />
-                </View>
-                <Text style={[styles.actionCircleLabel, { color: '#BE123C' }]}>Remove</Text>
+                <GlassIconBadge tone="crimson" size={46} style={{ borderRadius: 23 }}>
+                  <Trash2 size={18} color={TONE_ICON_COLOR.crimson} strokeWidth={1.9} />
+                </GlassIconBadge>
+                <Text style={[styles.actionCircleLabel, { color: TONE_ICON_COLOR.crimson }]}>Remove</Text>
               </ScalePressable>
             )}
           </View>
@@ -686,29 +693,105 @@ export default function MemberDetailScreen() {
             3. PRIMARY PAYMENT CTA BANNER
             ======================================================== */}
         <View style={styles.ctaBannerContainer}>
-          <ScalePressable
-            style={[
-              styles.primaryCtaBtn,
-              hasDue ? styles.primaryCtaBtnDue : styles.primaryCtaBtnAdvance,
-            ]}
-            onPress={() => {
-              playTaptic('light');
-              setIsRecordOpen(true);
-            }}
-            haptic="light"
-          >
-            <CreditCard size={20} color="#FFFFFF" strokeWidth={2.2} />
-            <Text style={styles.primaryCtaBtnText}>
-              {hasDue
-                ? `Clear Due (${formatRupees(member.dueAmount)})`
-                : `Pay Advance (₹${netPlanFee})`}
-            </Text>
-          </ScalePressable>
-          <Text style={styles.ctaSubtext}>
-            {hasDue
-              ? 'Clear outstanding balance and renew membership cycle'
-              : `Member is up to date • Tap to pay advance for next cycle`}
-          </Text>
+          {hasDue && !member.isArchived ? (
+            <SwipeToWipeButton
+              variant="due"
+              label={`Clear Due (${formatRupees(member.dueAmount)})`}
+              onPress={() => {
+                playTaptic('light');
+                setIsRecordOpen(true);
+              }}
+              onSwipeWipe={() => {
+                const prevDue = member.dueAmount;
+                const snapshot = wipeMemberDue(member.id);
+                if (!snapshot) return;
+                if (undoTimerRef.current) {
+                  clearTimeout(undoTimerRef.current);
+                }
+                setWipedUndoState({
+                  snapshot,
+                  title: `Due wiped (${formatRupees(prevDue)})`,
+                  subtitle: `Cleared with no record • ${snapshot.fullName}`,
+                  key: Date.now(),
+                });
+                undoTimerRef.current = setTimeout(() => {
+                  setWipedUndoState(null);
+                  undoTimerRef.current = null;
+                }, 3000);
+              }}
+              resetToken={wipedUndoState?.key ?? member.dueAmount}
+            />
+          ) : (() => {
+            const todayIso = toLocalISODate(new Date());
+            const durationMonths = resolvePlanDurationMonths(
+              member.plan,
+              settings,
+              member.planDurationMonths
+            );
+            const rewoundOnce = member.nextDueDate
+              ? rewindDueDate(member.nextDueDate, durationMonths)
+              : undefined;
+            const canWipeAdvance =
+              !member.isArchived &&
+              ((member.advanceCredit || 0) > 0 || Boolean(rewoundOnce && rewoundOnce > todayIso));
+
+            if (canWipeAdvance) {
+              return (
+                <SwipeToWipeButton
+                  variant="advance"
+                  label={`Pay Advance (₹${netPlanFee})`}
+                  onPress={() => {
+                    playTaptic('light');
+                    setIsRecordOpen(true);
+                  }}
+                  onSwipeWipe={() => {
+                    const result = wipeMemberAdvance(member.id);
+                    if (!result) return;
+                    if (undoTimerRef.current) {
+                      clearTimeout(undoTimerRef.current);
+                    }
+                    setWipedUndoState({
+                      snapshot: result.snapshot,
+                      title: `${result.wipedLabel} wiped`,
+                      subtitle: `Removed with no record • ${result.snapshot.fullName}`,
+                      key: Date.now(),
+                    });
+                    undoTimerRef.current = setTimeout(() => {
+                      setWipedUndoState(null);
+                      undoTimerRef.current = null;
+                    }, 3000);
+                  }}
+                  resetToken={wipedUndoState?.key ?? `${member.advanceCredit || 0}_${member.nextDueDate || ''}`}
+                />
+              );
+            }
+
+            return (
+              <ScalePressable
+                style={[
+                  styles.primaryCtaBtn,
+                  hasDue ? styles.primaryCtaBtnDue : styles.primaryCtaBtnAdvance,
+                ]}
+                onPress={() => {
+                  playTaptic('light');
+                  setIsRecordOpen(true);
+                }}
+                haptic="light"
+              >
+                <CreditCard size={20} color="#FFFFFF" strokeWidth={2.2} />
+                <Text
+                  style={styles.primaryCtaBtnText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit={true}
+                  minimumFontScale={0.78}
+                >
+                  {hasDue
+                    ? `Clear Due (${formatRupees(member.dueAmount)})`
+                    : `Pay Advance (₹${netPlanFee})`}
+                </Text>
+              </ScalePressable>
+            );
+          })()}
 
           {hasDue && !member.isArchived && (
             <ScalePressable
@@ -790,30 +873,30 @@ export default function MemberDetailScreen() {
               <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={styles.jioPlanTitle}>{member.plan || 'Standard Plan'}</Text>
                 <Text style={styles.jioValidityDates}>
-                  Validity: {packInfo.startDateStr} → {packInfo.endDateStr}
+                  {packInfo.startDateStr} → {packInfo.endDateStr}
                 </Text>
               </View>
               <Text style={styles.jioPlanPrice}>{formatRupees(netPlanFee)}</Text>
             </View>
 
-            {/* Expiry Subtitle banner */}
-            <View
-              style={[
-                styles.jioExpiryBanner,
-                packInfo.countdownBadgeType === 'expired' && styles.jioExpiryBannerExpired,
-              ]}
-            >
-              <Text
+            {/* Expiry / Due Banner (Only when overdue or expired) */}
+            {(hasDue || packInfo.countdownBadgeType === 'expired') && (
+              <View
                 style={[
-                  styles.jioExpiryText,
-                  packInfo.countdownBadgeType === 'expired' && styles.jioExpiryTextExpired,
+                  styles.jioExpiryBanner,
+                  packInfo.countdownBadgeType === 'expired' && styles.jioExpiryBannerExpired,
                 ]}
               >
-                {hasDue
-                  ? `Payment pending • Due Date: ${packInfo.endDateStr}`
-                  : `Plan expires on ${packInfo.endDateStr} • Auto-renewal active`}
-              </Text>
-            </View>
+                <Text
+                  style={[
+                    styles.jioExpiryText,
+                    packInfo.countdownBadgeType === 'expired' && styles.jioExpiryTextExpired,
+                  ]}
+                >
+                  Due Date: {packInfo.endDateStr}
+                </Text>
+              </View>
+            )}
 
             {/* UPCOMING QUEUED PACK (When Advance is Paid!) */}
             {packInfo.upcomingPlan && (
@@ -856,7 +939,9 @@ export default function MemberDetailScreen() {
 
           <View style={styles.detailRow}>
             <View style={styles.detailLeft}>
-              <Tag size={18} color="#6B7280" />
+              <View style={styles.detailIconBox}>
+                <Tag size={15} color="#0066FF" strokeWidth={2} />
+              </View>
               <Text style={styles.detailLabel}>Active Plan</Text>
             </View>
             <Text style={styles.detailValue}>{member.plan || 'Standard'}</Text>
@@ -866,7 +951,9 @@ export default function MemberDetailScreen() {
 
           <View style={styles.detailRow}>
             <View style={styles.detailLeft}>
-              <IndianRupee size={18} color="#6B7280" strokeWidth={2.2} />
+              <View style={styles.detailIconBox}>
+                <IndianRupee size={15} color="#0066FF" strokeWidth={2} />
+              </View>
               <Text style={styles.detailLabel}>Plan Fee</Text>
             </View>
             <Text style={styles.detailValue}>
@@ -879,7 +966,9 @@ export default function MemberDetailScreen() {
 
           <View style={styles.detailRow}>
             <View style={styles.detailLeft}>
-              <Calendar size={18} color="#6B7280" />
+              <View style={styles.detailIconBox}>
+                <Calendar size={15} color="#64748B" strokeWidth={2} />
+              </View>
               <Text style={styles.detailLabel}>Next Due Date</Text>
             </View>
             <Text
@@ -896,7 +985,9 @@ export default function MemberDetailScreen() {
 
           <View style={styles.detailRow}>
             <View style={styles.detailLeft}>
-              <ShieldCheck size={18} color="#6B7280" />
+              <View style={styles.detailIconBox}>
+                <ShieldCheck size={15} color="#059669" strokeWidth={2} />
+              </View>
               <Text style={styles.detailLabel}>Admission Fee</Text>
             </View>
             <Text style={styles.detailValue}>
@@ -908,7 +999,9 @@ export default function MemberDetailScreen() {
 
           <View style={styles.detailRow}>
             <View style={styles.detailLeft}>
-              <Clock size={18} color="#6B7280" />
+              <View style={styles.detailIconBox}>
+                <Clock size={15} color="#64748B" strokeWidth={2} />
+              </View>
               <Text style={styles.detailLabel}>Total Paid Lifetime</Text>
             </View>
             <Text style={styles.detailValueBold}>{formatRupees(member.totalPaid || 0)}</Text>
@@ -919,54 +1012,64 @@ export default function MemberDetailScreen() {
             5. PAYMENT & RENEWAL HISTORY
             ======================================================== */}
         <View style={styles.historyCard}>
-          <Text style={styles.cardSectionTitle}>PAYMENT HISTORY &amp; SLIPS</Text>
+          <Text style={styles.cardSectionTitle}>PAYMENT HISTORY</Text>
 
           {member.history && member.history.length > 0 ? (
             member.history.map((item, idx) => {
               const isCleared = item.status === 'Cleared';
               return (
                 <View key={item.id || idx}>
-                  <TouchableOpacity
+                  <ScalePressable
                     style={styles.historyRow}
                     onPress={() => handleViewReceipt(item)}
-                    activeOpacity={0.7}
+                    scaleTo={0.98}
+                    haptic="none"
                   >
-                    <View style={styles.historyIconCircle}>
-                      <Receipt size={18} color={isCleared ? '#16A34A' : '#BE123C'} />
-                    </View>
+                    <GlassIconBadge tone={isCleared ? 'emerald' : 'crimson'} size={38}>
+                      <Receipt
+                        size={17}
+                        color={isCleared ? TONE_ICON_COLOR.emerald : TONE_ICON_COLOR.crimson}
+                        strokeWidth={1.9}
+                      />
+                    </GlassIconBadge>
 
                     <View style={styles.historyInfo}>
                       <Text style={styles.historyTitle} numberOfLines={1}>
                         {item.details || `${member.plan} Payment`}
                       </Text>
-                      <Text style={styles.historySub}>
+                      <Text style={styles.historySub} numberOfLines={1}>
                         {item.date} • {item.mode || 'UPI'}
                         {item.receiptNumber ? ` • ${item.receiptNumber}` : ''}
                       </Text>
                     </View>
 
                     <View style={styles.historyRight}>
-                      <Text style={styles.historyAmount}>{formatRupees(item.amount || 0)}</Text>
-                      <Text
-                        style={[
-                          styles.historyStatusText,
-                          isCleared ? styles.historyStatusCleared : styles.historyStatusPending,
-                        ]}
-                      >
-                        {item.status}
-                      </Text>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={styles.historyAmount}>{formatRupees(item.amount || 0)}</Text>
+                        <Text
+                          style={[
+                            styles.historyStatusText,
+                            isCleared ? styles.historyStatusCleared : styles.historyStatusPending,
+                          ]}
+                        >
+                          {item.status}
+                        </Text>
+                      </View>
+                      <View style={styles.chevronGlassPill}>
+                        <ChevronRight size={14} color="#64748B" strokeWidth={2.4} />
+                      </View>
                     </View>
-                  </TouchableOpacity>
+                  </ScalePressable>
                   {idx < member.history.length - 1 && <View style={styles.historyDivider} />}
                 </View>
               );
             })
           ) : (
             <View style={styles.historyEmpty}>
-              <Receipt size={32} color="#CBD5E1" />
-              <Text style={styles.historyEmptyTitle}>No recorded payments yet</Text>
+              <Receipt size={30} color="#CBD5E1" />
+              <Text style={styles.historyEmptyTitle}>No payments yet</Text>
               <Text style={styles.historyEmptySub}>
-                Fee collections and receipts will appear here automatically.
+                Receipts will appear here.
               </Text>
             </View>
           )}
@@ -1088,8 +1191,9 @@ export default function MemberDetailScreen() {
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Pressable style={styles.editSheetOverlay} onPress={() => setIsEditModalOpen(false)}>
-            <Pressable style={styles.editSheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.editSheetOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setIsEditModalOpen(false)} />
+            <View style={styles.editSheet}>
               <View style={styles.handleBar} />
 
               <View style={styles.editSheetHeader}>
@@ -1136,7 +1240,7 @@ export default function MemberDetailScreen() {
                 <View style={styles.editFieldGroup}>
                   <Text style={styles.editFieldLabel}>Membership Plan</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.editPlansScroll}>
-                    {plans.map((p) => {
+                    {editPlanOptions.map((p) => {
                       const isSelected = p.id === editPlanId;
                       return (
                         <TouchableOpacity
@@ -1163,7 +1267,7 @@ export default function MemberDetailScreen() {
                   <TextInput
                     style={styles.editTextInput}
                     value={editPlanFee}
-                    onChangeText={setEditPlanFee}
+                    onChangeText={(v) => setEditPlanFee(v.replace(/[^0-9]/g, ''))}
                     placeholder="Enter plan fee in ₹"
                     placeholderTextColor="#94A3B8"
                     keyboardType="numeric"
@@ -1176,7 +1280,7 @@ export default function MemberDetailScreen() {
                   <TextInput
                     style={styles.editTextInput}
                     value={editAdmissionFee}
-                    onChangeText={setEditAdmissionFee}
+                    onChangeText={(v) => setEditAdmissionFee(v.replace(/[^0-9]/g, ''))}
                     placeholder="Enter admission fee in ₹"
                     placeholderTextColor="#94A3B8"
                     keyboardType="numeric"
@@ -1189,7 +1293,7 @@ export default function MemberDetailScreen() {
                   <TextInput
                     style={styles.editTextInput}
                     value={editDiscount}
-                    onChangeText={setEditDiscount}
+                    onChangeText={(v) => setEditDiscount(v.replace(/[^0-9]/g, ''))}
                     placeholder="Enter discount in ₹ (optional)"
                     placeholderTextColor="#94A3B8"
                     keyboardType="numeric"
@@ -1202,10 +1306,29 @@ export default function MemberDetailScreen() {
                   <Text style={styles.editSaveBtnText}>Save Member Changes</Text>
                 </ScalePressable>
               </ScrollView>
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Chrome-Style 3s Bottom Undo Snackbar after wiping a due or advance */}
+      <ChromeUndoSnackbar
+        visible={Boolean(wipedUndoState)}
+        title={wipedUndoState ? wipedUndoState.title : ''}
+        subtitle={wipedUndoState ? wipedUndoState.subtitle : undefined}
+        durationMs={3000}
+        onUndo={() => {
+          if (undoTimerRef.current) {
+            clearTimeout(undoTimerRef.current);
+            undoTimerRef.current = null;
+          }
+          if (wipedUndoState) {
+            restoreMemberSnapshot(wipedUndoState.snapshot);
+            playTaptic('selection');
+          }
+          setWipedUndoState(null);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1213,7 +1336,7 @@ export default function MemberDetailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: '#EEF3FB',
   },
   notFoundContainer: {
     flex: 1,
@@ -1227,26 +1350,27 @@ const styles = StyleSheet.create({
   },
   notFoundTitle: {
     fontSize: 20,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#1C1C1E',
     marginTop: 16,
   },
   notFoundSub: {
     fontSize: 14,
+    fontFamily: Fonts.regular,
     color: '#6B7280',
     textAlign: 'center',
     marginTop: 6,
     marginBottom: 24,
   },
   goBackBtn: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 12,
   },
   goBackBtnText: {
     color: '#FFFFFF',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     fontSize: 15,
   },
 
@@ -1257,9 +1381,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.72)',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.05)',
+    borderBottomColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.9)' : 'rgba(255, 255, 255, 0.9)',
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(18px) saturate(170%)',
+      },
+    }),
   },
   backBtn: {
     flexDirection: 'row',
@@ -1268,20 +1397,23 @@ const styles = StyleSheet.create({
   },
   backBtnText: {
     fontSize: 16,
+    fontFamily: Fonts.semiBold,
     color: '#1C1C1E',
-    fontWeight: '600',
   },
   navTitle: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 17,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#1C1C1E',
-    maxWidth: 180,
+    textAlign: 'center',
+    marginHorizontal: 8,
   },
   navActionBtn: {
+    ...GlassPillButton,
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#F2F2F7',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1289,9 +1421,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
   },
 
   scrollContent: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     padding: 16,
     paddingBottom: 40,
     gap: 16,
@@ -1299,15 +1435,20 @@ const styles = StyleSheet.create({
 
   /* Profile Card */
   profileCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.78)',
     borderRadius: 24,
     padding: 20,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 18,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 20,
     elevation: 2,
     borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.04)',
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.96)',
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(20px) saturate(170%)',
+      },
+    }),
   },
   avatarRow: {
     flexDirection: 'row',
@@ -1318,11 +1459,16 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1.5,
-    borderColor: '#BFDBFE',
+    backgroundColor: '#EBF4FF',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.96)',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#0066FF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    elevation: 3,
   },
   avatarImage: {
     width: '100%',
@@ -1344,47 +1490,44 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     fontSize: 24,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#007AFF',
   },
   profileInfo: {
     flex: 1,
+    minWidth: 0,
   },
-  nameEditRow: {
+  editTopNavPill: {
+    ...GlassPillButton,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 5,
+    backgroundColor: 'rgba(239, 246, 255, 0.92)',
+    borderColor: 'rgba(191, 219, 254, 0.95)',
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: 18,
   },
-  editSmallPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  editSmallPillText: {
-    fontSize: 12,
-    fontWeight: '700',
+  editTopNavText: {
+    fontSize: 13.5,
+    fontFamily: Fonts.bold,
     color: '#007AFF',
   },
   fullName: {
     fontSize: 21,
-    fontWeight: '800',
-    color: '#111827',
-    letterSpacing: -0.3,
-    flex: 1,
+    fontFamily: Fonts.extraBold,
+    color: '#0F172A',
+    letterSpacing: -0.4,
   },
   phoneText: {
     fontSize: 14,
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
     color: '#4B5563',
     marginTop: 3,
   },
   joinDateText: {
     fontSize: 12,
+    fontFamily: Fonts.regular,
     color: '#9CA3AF',
     marginTop: 2,
   },
@@ -1393,6 +1536,8 @@ const styles = StyleSheet.create({
   statusBadgeRow: {
     marginTop: 16,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   dueBadge: {
     flexDirection: 'row',
@@ -1407,7 +1552,7 @@ const styles = StyleSheet.create({
   },
   dueBadgeText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#BE123C',
   },
   advanceBadge: {
@@ -1423,7 +1568,7 @@ const styles = StyleSheet.create({
   },
   advanceBadgeText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#007AFF',
   },
   paidBadge: {
@@ -1439,36 +1584,30 @@ const styles = StyleSheet.create({
   },
   paidBadgeText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#16A34A',
   },
 
   /* Action Circles */
   actionCirclesRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
     marginTop: 20,
     paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: '#F3F4F6',
   },
   actionCircleBtn: {
+    flex: 1,
+    minWidth: 52,
     alignItems: 'center',
-    gap: 6,
-  },
-  actionCircleIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#F3F4F6',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 7,
   },
   actionCircleLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#4B5563',
   },
 
@@ -1483,31 +1622,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+    paddingHorizontal: 14,
     paddingVertical: 15,
     borderRadius: 18,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    elevation: 3,
   },
   primaryCtaBtnDue: {
-    backgroundColor: '#E11D48',
+    ...GlassRoseButton,
   },
   primaryCtaBtnAdvance: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   primaryCtaBtnText: {
     fontSize: 17,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#FFFFFF',
     letterSpacing: -0.2,
   },
   ctaSubtext: {
     fontSize: 12,
+    fontFamily: Fonts.medium,
     color: '#8E8E93',
     textAlign: 'center',
   },
   waiveCtaBtn: {
+    ...GlassPillButton,
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
@@ -1516,28 +1654,24 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     marginTop: 6,
     borderRadius: 14,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
+    backgroundColor: 'rgba(239, 246, 255, 0.92)',
+    borderColor: 'rgba(191, 219, 254, 0.95)',
   },
   waiveCtaText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#007AFF',
   },
 
   /* Jio-Style Active Pack Card */
   jioPackCard: {
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     borderRadius: 24,
     padding: 20,
     marginBottom: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 18,
-    elevation: 2,
     borderWidth: 1.5,
-    borderColor: 'rgba(0, 102, 255, 0.12)',
+    borderColor: 'rgba(0, 102, 255, 0.14)',
   },
   jioPackHeaderRow: {
     flexDirection: 'row',
@@ -1566,7 +1700,7 @@ const styles = StyleSheet.create({
   },
   jioPackTagText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     letterSpacing: 1.2,
     color: '#64748B',
   },
@@ -1589,7 +1723,7 @@ const styles = StyleSheet.create({
   },
   jioCountdownPillText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
   },
   jioPillTextGreen: {
     color: '#15803D',
@@ -1608,19 +1742,19 @@ const styles = StyleSheet.create({
   },
   jioPlanTitle: {
     fontSize: 19,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#111827',
     letterSpacing: -0.3,
   },
   jioValidityDates: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#0066FF',
     marginTop: 3,
   },
   jioPlanPrice: {
     fontSize: 20,
-    fontWeight: '900',
+    fontFamily: Fonts.extraBold,
     color: '#111827',
   },
   jioExpiryBanner: {
@@ -1638,7 +1772,7 @@ const styles = StyleSheet.create({
   },
   jioExpiryText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#475569',
   },
   jioExpiryTextExpired: {
@@ -1665,7 +1799,7 @@ const styles = StyleSheet.create({
   },
   jioQueuedTagText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     letterSpacing: 1.1,
     color: '#0066FF',
   },
@@ -1679,7 +1813,7 @@ const styles = StyleSheet.create({
   },
   jioQueuedPillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#0066FF',
   },
   jioQueuedBodyRow: {
@@ -1689,41 +1823,37 @@ const styles = StyleSheet.create({
   },
   jioQueuedTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#1E293B',
   },
   jioQueuedValidity: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#64748B',
     marginTop: 2,
   },
   jioQueuedAdvancePrice: {
     fontSize: 16,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#0066FF',
   },
   jioQueuedSubtext: {
     fontSize: 11,
+    fontFamily: Fonts.regular,
     color: '#94A3B8',
     marginTop: 6,
   },
 
   /* Details Card */
   detailsCard: {
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     borderRadius: 24,
     padding: 20,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 18,
-    elevation: 2,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.04)',
   },
   cardSectionTitle: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#8E8E93',
     letterSpacing: 1.2,
     marginBottom: 16,
@@ -1739,28 +1869,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  detailIconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: 'rgba(241, 245, 249, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(226, 232, 240, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   detailLabel: {
     fontSize: 14,
     color: '#4B5563',
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
   },
   detailValue: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#111827',
   },
   detailValueBold: {
     fontSize: 16,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#111827',
   },
   detailValueOverdue: {
     color: '#BE123C',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   detailValueGreen: {
     color: '#16A34A',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   detailDivider: {
     height: 1,
@@ -1769,15 +1909,10 @@ const styles = StyleSheet.create({
 
   /* History Card */
   historyCard: {
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     borderRadius: 24,
     padding: 20,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 18,
-    elevation: 2,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.04)',
   },
   historyRow: {
     flexDirection: 'row',
@@ -1785,38 +1920,44 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     gap: 12,
   },
-  historyIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#F8F9FA',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   historyInfo: {
     flex: 1,
+    minWidth: 0,
   },
   historyTitle: {
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#111827',
   },
   historySub: {
     fontSize: 12,
+    fontFamily: Fonts.regular,
     color: '#6B7280',
     marginTop: 2,
   },
   historyRight: {
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  chevronGlassPill: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(241, 245, 249, 0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   historyAmount: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
   },
   historyStatusText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     marginTop: 2,
   },
   historyStatusCleared: {
@@ -1836,11 +1977,12 @@ const styles = StyleSheet.create({
   },
   historyEmptyTitle: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#4B5563',
   },
   historyEmptySub: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: '#9CA3AF',
     textAlign: 'center',
   },
@@ -1858,14 +2000,15 @@ const styles = StyleSheet.create({
   },
   photoActionSheet: {
     width: '100%',
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderRadius: 24,
     padding: 16,
     marginBottom: 16,
   },
   photoSheetHeader: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 0.8,
     color: '#64748B',
     textAlign: 'center',
@@ -1880,19 +2023,19 @@ const styles = StyleSheet.create({
   },
   photoSheetOptionText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#111827',
   },
   photoSheetCancelBtn: {
+    ...GlassPillButton,
     marginTop: 10,
-    backgroundColor: '#F2F2F7',
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: 'center',
   },
   photoSheetCancelText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
   },
 
@@ -1903,7 +2046,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   editSheet: {
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '90%',
@@ -1933,7 +2077,7 @@ const styles = StyleSheet.create({
   },
   editSheetTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#111827',
   },
   editFieldGroup: {
@@ -1941,7 +2085,7 @@ const styles = StyleSheet.create({
   },
   editFieldLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#64748B',
     letterSpacing: 0.8,
     marginBottom: 6,
@@ -1956,7 +2100,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 16,
     color: '#0F172A',
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
   },
   editPhoneRow: {
     flexDirection: 'row',
@@ -1969,7 +2113,7 @@ const styles = StyleSheet.create({
   },
   editPhonePrefix: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#64748B',
     marginRight: 6,
   },
@@ -1978,35 +2122,32 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 16,
     color: '#0F172A',
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
   },
   editPlansScroll: {
     gap: 8,
     paddingVertical: 4,
   },
   editPlanChip: {
+    ...GlassPillButton,
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 12,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
   editPlanChipActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   editPlanChipText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#334155',
   },
   editPlanChipTextActive: {
     color: '#FFFFFF',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   editSaveBtn: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
     borderRadius: 16,
     paddingVertical: 15,
     flexDirection: 'row',
@@ -2014,15 +2155,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: 10,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
   },
   editSaveBtnText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 });

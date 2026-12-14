@@ -1,5 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { Colors } from '../constants/colors';
+import { Fonts } from '../constants/typography';
+import { GlassPillButton, GlassPrimaryButton, GlassSurface } from '../constants/glass';
 
 export const styles = StyleSheet.create({
   overlay: {
@@ -8,7 +10,8 @@ export const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#F3F4F8',
+    ...GlassSurface,
+    backgroundColor: 'rgba(243, 244, 248, 0.96)',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '92%',
@@ -38,14 +41,14 @@ export const styles = StyleSheet.create({
   },
   backText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#007AFF',
   },
   closeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#E4E4E9',
+    ...GlassPillButton,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -85,7 +88,7 @@ export const styles = StyleSheet.create({
   },
   largeAvatarText: {
     fontSize: 32,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#007AFF',
   },
   cameraEditBadge: {
@@ -103,22 +106,23 @@ export const styles = StyleSheet.create({
   },
   memberName: {
     fontSize: 26,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     letterSpacing: -0.4,
     color: '#1D1D1F',
     marginBottom: 5,
   },
   memberStatusSubtitle: {
     fontSize: 14.5,
+    fontFamily: Fonts.regular,
     color: '#636366',
   },
   dueHighlightText: {
     color: Colors.status.danger,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   paidHighlightText: {
     color: Colors.status.successDark,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 
   /* Action Circles Row */
@@ -141,21 +145,16 @@ export const styles = StyleSheet.create({
     opacity: 0.4,
   },
   actionCircle: {
+    ...GlassPillButton,
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: Colors.surface.card,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#94A3B8',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 2,
   },
   actionCircleLabel: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#6E6E73',
   },
 
@@ -165,66 +164,54 @@ export const styles = StyleSheet.create({
     marginBottom: 24,
   },
   primaryRecordBtn: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
     height: 54,
-    borderRadius: 16,
+    borderRadius: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
   },
   primaryRecordText: {
     color: Colors.text.inverse,
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   secondaryWaBtn: {
-    backgroundColor: Colors.surface.card,
+    ...GlassPillButton,
     height: 54,
-    borderRadius: 16,
+    borderRadius: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    borderWidth: 1,
-    borderColor: Colors.surface.inputBorder,
-    shadowColor: '#94A3B8',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 1,
   },
   secondaryWaText: {
     color: '#1D1D1F',
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   secondaryWaiveBtn: {
-    backgroundColor: '#F0F6FF',
+    ...GlassPillButton,
+    backgroundColor: 'rgba(240, 246, 255, 0.92)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 14,
     borderRadius: 16,
-    borderWidth: 1,
     borderColor: '#BFDBFE',
   },
   secondaryWaiveText: {
     color: '#007AFF',
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
   },
 
   /* Inset Card */
   sectionHeading: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 0.8,
     color: Colors.text.muted,
     marginBottom: 8,
@@ -239,22 +226,15 @@ export const styles = StyleSheet.create({
   },
   tapSlipHint: {
     fontSize: 11,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: Colors.gold.primary,
     marginBottom: 8,
   },
   insetCard: {
-    backgroundColor: Colors.surface.card,
+    ...GlassSurface,
     borderRadius: 20,
     overflow: 'hidden',
     marginBottom: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(241, 245, 249, 0.9)',
-    shadowColor: '#94A3B8',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 1,
   },
   detailRow: {
     flexDirection: 'row',
@@ -265,6 +245,7 @@ export const styles = StyleSheet.create({
   },
   detailLabel: {
     fontSize: 15.5,
+    fontFamily: Fonts.regular,
     color: '#636366',
     flexShrink: 0,
     marginRight: 10,
@@ -272,7 +253,7 @@ export const styles = StyleSheet.create({
   },
   detailValue: {
     fontSize: 15.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1D1D1F',
     textAlign: 'right',
     flexShrink: 1,
@@ -285,7 +266,7 @@ export const styles = StyleSheet.create({
   },
   paidTextBadge: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#34C759',
   },
   divider: {
@@ -315,11 +296,12 @@ export const styles = StyleSheet.create({
   },
   historyDate: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1D1D1F',
   },
   historyReceipt: {
     fontSize: 12,
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
     marginTop: 2,
   },
@@ -330,7 +312,7 @@ export const styles = StyleSheet.create({
   },
   historyAmount: {
     fontSize: 15.5,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: Colors.status.successDark,
   },
 
@@ -343,14 +325,15 @@ export const styles = StyleSheet.create({
   },
   photoActionSheet: {
     width: '100%',
-    backgroundColor: Colors.surface.card,
+    ...GlassSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderRadius: 22,
     padding: 16,
     marginBottom: 12,
   },
   photoSheetHeader: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 0.8,
     color: Colors.text.muted,
     textAlign: 'center',
@@ -365,35 +348,37 @@ export const styles = StyleSheet.create({
   },
   photoSheetOptionText: {
     fontSize: 16.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#111827',
   },
   photoSheetCancelBtn: {
+    ...GlassPillButton,
     marginTop: 10,
-    backgroundColor: '#F2F2F7',
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: 'center',
   },
   photoSheetCancelText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
   },
 
   /* Edit Member Modal */
   editTopNavBtn: {
+    ...GlassPillButton,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: 'rgba(239, 246, 255, 0.92)',
+    borderColor: 'rgba(191, 219, 254, 0.9)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 14,
   },
   editTopNavText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#007AFF',
   },
   editSheetOverlay: {
@@ -402,7 +387,8 @@ export const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   editSheet: {
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '90%',
@@ -424,7 +410,7 @@ export const styles = StyleSheet.create({
   },
   editSheetTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#111827',
   },
   editFieldGroup: {
@@ -432,7 +418,7 @@ export const styles = StyleSheet.create({
   },
   editFieldLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#64748B',
     letterSpacing: 0.8,
     marginBottom: 6,
@@ -447,7 +433,7 @@ export const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 16,
     color: '#0F172A',
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
   },
   editPhoneRow: {
     flexDirection: 'row',
@@ -460,7 +446,7 @@ export const styles = StyleSheet.create({
   },
   editPhonePrefix: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#64748B',
     marginRight: 6,
   },
@@ -469,35 +455,32 @@ export const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 16,
     color: '#0F172A',
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
   },
   editPlansScroll: {
     gap: 8,
     paddingVertical: 4,
   },
   editPlanChip: {
+    ...GlassPillButton,
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 12,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
   editPlanChipActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   editPlanChipText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#334155',
   },
   editPlanChipTextActive: {
     color: '#FFFFFF',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   editSaveBtn: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
     borderRadius: 16,
     paddingVertical: 15,
     flexDirection: 'row',
@@ -505,16 +488,11 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: 10,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
   },
   editSaveBtnText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 });
 

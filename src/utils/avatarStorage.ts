@@ -2,6 +2,9 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
+import { SAFE_RASTER_DATA_URI_REGEX, sanitizeAvatarUri } from './format';
+
+export { SAFE_RASTER_DATA_URI_REGEX, sanitizeAvatarUri };
 
 const AVATAR_DIR = `${FileSystem.documentDirectory || ''}avatars/`;
 
@@ -14,6 +17,12 @@ async function ensureAvatarDirExists(): Promise<void> {
   if (!dirInfo.exists) {
     await FileSystem.makeDirectoryAsync(AVATAR_DIR, { intermediates: true });
   }
+}
+
+async function createPersistentAvatarDestUri(): Promise<string> {
+  await ensureAvatarDirExists();
+  const filename = `avatar_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
+  return `${AVATAR_DIR}${filename}`;
 }
 
 /**
@@ -63,9 +72,7 @@ export async function compressAndSaveAvatar(
     return manipulated.uri;
   }
 
-  await ensureAvatarDirExists();
-  const filename = `avatar_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
-  const destUri = `${AVATAR_DIR}${filename}`;
+  const destUri = await createPersistentAvatarDestUri();
 
   await FileSystem.copyAsync({
     from: manipulated.uri,
@@ -87,7 +94,7 @@ export async function compressAndSaveAvatar(
  */
 export async function readAvatarAsBase64DataUri(localUri?: string | null): Promise<string | null> {
   if (!localUri) return null;
-  if (localUri.startsWith('data:image/')) {
+  if (SAFE_RASTER_DATA_URI_REGEX.test(localUri)) {
     return localUri;
   }
   if (localUri.startsWith('http://') || localUri.startsWith('https://')) {
@@ -115,25 +122,60 @@ export async function readAvatarAsBase64DataUri(localUri?: string | null): Promi
  * stays compact and never hits Android SQLite CursorWindow row limits.
  */
 export async function persistBase64AvatarToFile(uri?: string | null): Promise<string | undefined> {
-  if (!uri) return undefined;
+  const safeUri = sanitizeAvatarUri(uri);
+  if (!safeUri) return undefined;
   if (Platform.OS === 'web' || !FileSystem.documentDirectory) {
-    return uri;
+    return safeUri;
   }
-  const match = uri.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
+  const match = safeUri.match(SAFE_RASTER_DATA_URI_REGEX);
   if (!match || !match[1]) {
-    return uri;
+    return safeUri;
   }
 
   try {
-    await ensureAvatarDirExists();
-    const filename = `avatar_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
-    const destUri = `${AVATAR_DIR}${filename}`;
+    const destUri = await createPersistentAvatarDestUri();
     await FileSystem.writeAsStringAsync(destUri, match[1], {
       encoding: FileSystem.EncodingType.Base64,
     });
     return destUri;
   } catch {
-    return uri;
+    return safeUri;
+  }
+}
+
+/**
+ * Rescues still-existing legacy temp-cache or Base64 avatars from older app builds
+ * into persistent `FileSystem.documentDirectory + 'avatars/'` storage on startup so
+ * future Android OS cache sweeps cannot delete them after updating.
+ */
+export async function migrateLegacyAvatarToPersistentFile(
+  uri?: string | null
+): Promise<string | undefined> {
+  const safeUri = sanitizeAvatarUri(uri);
+  if (!safeUri) return undefined;
+  if (Platform.OS === 'web' || !FileSystem.documentDirectory) {
+    return safeUri;
+  }
+  if (safeUri.startsWith(AVATAR_DIR) || /^https?:\/\//i.test(safeUri)) {
+    return safeUri;
+  }
+  if (SAFE_RASTER_DATA_URI_REGEX.test(safeUri)) {
+    return await persistBase64AvatarToFile(safeUri);
+  }
+
+  try {
+    const info = await FileSystem.getInfoAsync(safeUri);
+    if (!info.exists) {
+      return safeUri;
+    }
+    const destUri = await createPersistentAvatarDestUri();
+    await FileSystem.copyAsync({
+      from: safeUri,
+      to: destUri,
+    });
+    return destUri;
+  } catch {
+    return safeUri;
   }
 }
 

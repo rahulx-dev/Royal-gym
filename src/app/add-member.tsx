@@ -21,7 +21,7 @@ export default function AddMemberScreen() {
   return (
     <AddMemberModal
       visible={true}
-      onClose={() => router.back()}
+      onClose={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/members'))}
       onAdd={(
         name,
         phone,

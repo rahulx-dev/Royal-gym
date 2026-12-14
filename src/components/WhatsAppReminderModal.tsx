@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -6,15 +6,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   Pressable,
-  Linking,
 } from 'react-native';
-import { MessageSquare, X } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
+import { MessageSquare, X, Copy, Check } from 'lucide-react-native';
 import LottieView from 'lottie-react-native';
 import { ANIMATION_ASSETS } from '../constants/animations';
 import { Member } from '../types';
 import { formatRupees, getWhatsAppPhone, getWhatsAppReminderMessage } from '../utils/format';
+import { openWhatsAppChat } from '../utils/whatsapp';
 import { playTaptic } from '../utils/haptics';
 import { RoyalAlertDialog } from './RoyalActionSheet';
+import { Fonts } from '../constants/typography';
+import { GlassEmeraldButton, GlassSurface } from '../constants/glass';
 
 interface WhatsAppReminderModalProps {
   member: Member | null;
@@ -31,6 +34,14 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
   gymName = 'Royal Gym',
   template,
 }) => {
+  const [copiedMsg, setCopiedMsg] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
   const [alertDialog, setAlertDialog] = useState<{
     visible: boolean;
     title: string;
@@ -50,6 +61,14 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
     template
   );
 
+  const handleCopyMessage = async () => {
+    playTaptic('selection');
+    await Clipboard.setStringAsync(message);
+    setCopiedMsg(true);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopiedMsg(false), 2000);
+  };
+
   const handleSendWhatsApp = async () => {
     playTaptic('success');
     const phone = getWhatsAppPhone(member.phone.trim());
@@ -62,24 +81,17 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
       return;
     }
 
-    const url = `whatsapp://send?phone=${phone}&text=${encodeURIComponent(message)}`;
-    const webUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-
-    try {
-      await Linking.openURL(url);
+    const result = await openWhatsAppChat(phone, message);
+    if (result !== 'failed') {
       onClose();
-    } catch {
-      try {
-        await Linking.openURL(webUrl);
-        onClose();
-      } catch {
-        setAlertDialog({
-          visible: true,
-          title: 'Cannot Open WhatsApp',
-          message: 'Unable to open WhatsApp on this device.',
-        });
-      }
+      return;
     }
+
+    setAlertDialog({
+      visible: true,
+      title: 'WhatsApp Not Found',
+      message: 'WhatsApp does not appear to be installed on this device. You can copy the message below.',
+    });
   };
 
   return (
@@ -94,7 +106,11 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
               </View>
               <Text style={styles.sheetTitle}>WhatsApp Reminder</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
               <X size={20} color="#64748B" />
             </TouchableOpacity>
           </View>
@@ -108,7 +124,26 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
 
           {/* Message Preview */}
           <View style={styles.previewBox}>
-            <Text style={styles.previewLabel}>MESSAGE PREVIEW</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={[styles.previewLabel, { marginBottom: 0 }]}>MESSAGE PREVIEW</Text>
+              <TouchableOpacity
+                onPress={handleCopyMessage}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2, paddingHorizontal: 6 }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                {copiedMsg ? (
+                  <>
+                    <Check size={13} color="#15803D" strokeWidth={2.5} />
+                    <Text style={{ fontSize: 11.5, fontFamily: Fonts.semiBold, color: '#15803D' }}>Copied</Text>
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} color="#64748B" strokeWidth={2.2} />
+                    <Text style={{ fontSize: 11.5, fontFamily: Fonts.semiBold, color: '#64748B' }}>Copy</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
             <Text style={styles.previewText}>{message}</Text>
           </View>
 
@@ -131,6 +166,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
       </Pressable>
 
       <RoyalAlertDialog
+        inline
         visible={alertDialog.visible}
         title={alertDialog.title}
         message={alertDialog.message}
@@ -147,16 +183,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     padding: 24,
     paddingBottom: 40,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
-    elevation: 20,
   },
   header: {
     flexDirection: 'row',
@@ -179,14 +210,15 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     fontSize: 19,
-    fontWeight: '600',
+    fontFamily: Fonts.bold,
     color: '#0F172A',
+    letterSpacing: -0.3,
   },
   closeBtn: {
     padding: 6,
   },
   summaryCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: 'rgba(248, 250, 252, 0.88)',
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
@@ -195,56 +227,55 @@ const styles = StyleSheet.create({
   },
   memberName: {
     fontSize: 17,
-    fontWeight: '600',
+    fontFamily: Fonts.bold,
     color: '#0F172A',
     marginBottom: 4,
   },
   dueAmount: {
     fontSize: 16,
-    fontWeight: '600',
+    fontFamily: Fonts.bold,
     color: '#EF4444',
     marginBottom: 2,
   },
   memberPhone: {
     fontSize: 14,
+    fontFamily: Fonts.medium,
     color: '#64748B',
   },
   previewBox: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(241, 245, 249, 0.85)',
     borderRadius: 14,
     padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(226, 232, 240, 0.9)',
     marginBottom: 24,
   },
   previewLabel: {
     fontSize: 10,
-    fontWeight: '600',
+    fontFamily: Fonts.bold,
     color: '#64748B',
     letterSpacing: 1,
     marginBottom: 6,
   },
   previewText: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: '#334155',
     lineHeight: 19,
   },
   sendButton: {
-    backgroundColor: '#10B981',
+    ...GlassEmeraldButton,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     height: 56,
-    borderRadius: 16,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
+    borderRadius: 18,
   },
   sendButtonText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '600',
+    fontFamily: Fonts.bold,
   },
   planeLottie: {
     width: 26,

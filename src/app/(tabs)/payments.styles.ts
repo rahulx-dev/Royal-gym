@@ -1,12 +1,20 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Platform } from 'react-native';
 import { Colors } from '../../constants/colors';
+import { GlassPrimaryButton, GlassEmeraldButton } from '../../constants/glass';
+import { Fonts } from '../../constants/typography';
 
 export const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.surface.background,
+    backgroundColor: '#EEF3FB',
   },
   container: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+  },
+  listWrapper: {
+    flex: 1,
     width: '100%',
     maxWidth: 480,
     alignSelf: 'center',
@@ -14,17 +22,22 @@ export const styles = StyleSheet.create({
 
   /* 1. Header Row */
   headerRow: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 6,
   },
   headerTitle: {
+    flexShrink: 1,
     fontSize: 36,
-    fontWeight: '800',
-    letterSpacing: -0.6,
+    fontFamily: Fonts.extraBold,
+    letterSpacing: -0.8,
     color: Colors.text.primary,
   },
   headerActions: {
@@ -36,33 +49,40 @@ export const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: Colors.surface.card,
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.82)',
     borderWidth: 1,
-    borderColor: Colors.surface.inputBorder,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.96)',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-    elevation: 2,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.06,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 1,
+      },
+      web: {
+        backdropFilter: 'blur(14px) saturate(160%)',
+      },
+    }),
   },
   plusCircleBtn: {
+    ...GlassPrimaryButton,
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: Colors.status.info,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: Colors.status.info,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.28,
-    shadowRadius: 6,
-    elevation: 3,
   },
 
   /* 2. Month Selector Capsule & Statement Download */
   monthSelectorWrapper: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -75,40 +95,70 @@ export const styles = StyleSheet.create({
   monthCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface.card,
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.80)',
     borderRadius: 24,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: Colors.surface.inputBorder,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 1,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.96)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.05,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 1,
+      },
+      web: {
+        backdropFilter: 'blur(16px) saturate(160%)',
+      },
+    }),
     gap: 10,
   },
   downloadStatementBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.gold.light,
+    backgroundColor: 'rgba(255, 253, 245, 0.86)',
     borderRadius: 24,
     paddingHorizontal: 14,
     paddingVertical: 8.5,
     borderWidth: 1,
-    borderColor: Colors.gold.border,
-    shadowColor: '#000',
+    borderColor: 'rgba(232, 213, 167, 0.9)',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
-    shadowRadius: 5,
+    shadowRadius: 8,
     elevation: 1,
     gap: 6,
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(14px) saturate(160%)',
+      },
+    }),
   },
   downloadStatementText: {
     fontSize: 12.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.gold.deep,
     letterSpacing: 0.2,
+  },
+  resetMonthPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    borderRadius: 24,
+    paddingHorizontal: 12,
+    paddingVertical: 8.5,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  resetMonthPillText: {
+    fontSize: 12.5,
+    fontFamily: Fonts.semiBold,
+    color: '#0066FF',
   },
   monthArrow: {
     padding: 4,
@@ -128,7 +178,7 @@ export const styles = StyleSheet.create({
   },
   monthText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.primary,
     letterSpacing: -0.2,
   },
@@ -136,32 +186,39 @@ export const styles = StyleSheet.create({
   /* Scroll Content */
   scrollContent: {
     paddingHorizontal: 16,
-    paddingBottom: 170,
+    paddingBottom: 184,
   },
 
   /* 3. Financial Summary Card */
   summaryCard: {
-    backgroundColor: Colors.surface.card,
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.78)',
     borderRadius: 28,
     padding: 22,
     marginBottom: 18,
     borderWidth: 1,
-    borderColor: 'rgba(226, 232, 240, 0.8)',
-    shadowColor: '#64748B',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.98)',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.07,
+    shadowRadius: 22,
     elevation: 2,
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(22px) saturate(175%)',
+        boxShadow: '0 10px 28px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
+      },
+    }),
   },
   metricsTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 8,
     marginBottom: 16,
   },
   metricLabel: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 0.6,
     color: Colors.text.muted,
     marginBottom: 4,
@@ -169,13 +226,16 @@ export const styles = StyleSheet.create({
   amountBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   totalAmountText: {
     fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.6,
+    fontFamily: Fonts.extraBold,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.7,
     color: Colors.text.primary,
+    flexShrink: 1,
   },
   greenTrendBadge: {
     flexDirection: 'row',
@@ -188,11 +248,12 @@ export const styles = StyleSheet.create({
   },
   greenTrendText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#15803D',
   },
   outstandingCol: {
     alignItems: 'flex-end',
+    flexShrink: 0,
   },
   roseRateBadge: {
     flexDirection: 'row',
@@ -206,7 +267,7 @@ export const styles = StyleSheet.create({
   },
   roseRateText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: Colors.status.danger,
   },
 
@@ -222,12 +283,13 @@ export const styles = StyleSheet.create({
   },
   settlementTitle: {
     fontSize: 11.5,
-    fontWeight: '400',
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
   },
   settlementPercent: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
+    fontVariant: ['tabular-nums'],
     color: Colors.text.primary,
   },
   settlementBarTrack: {
@@ -259,10 +321,10 @@ export const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.surface.input,
     borderRadius: 18,
-    padding: 14,
+    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     borderWidth: 1,
     borderColor: Colors.surface.inputBorder,
   },
@@ -275,34 +337,37 @@ export const styles = StyleSheet.create({
     borderColor: Colors.status.successDark,
   },
   subCardIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     justifyContent: 'center',
     alignItems: 'center',
+    flexShrink: 0,
   },
   subCardInfo: {
     flex: 1,
+    minWidth: 0,
   },
   subCardTitleBlue: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 10,
+    fontFamily: Fonts.bold,
     color: Colors.status.info,
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
     marginBottom: 2,
   },
   subCardTitleGray: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 10,
+    fontFamily: Fonts.bold,
     color: Colors.text.muted,
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
     marginBottom: 2,
   },
   subCardAmount: {
     fontSize: 19,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
+    fontVariant: ['tabular-nums'],
     color: Colors.text.primary,
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
 
   /* 4. Filter Tabs Row */
@@ -339,7 +404,7 @@ export const styles = StyleSheet.create({
   },
   filterTabText: {
     fontSize: 12.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#334155',
   },
   filterTabTextWhite: {
@@ -347,7 +412,7 @@ export const styles = StyleSheet.create({
   },
   tabCountSub: {
     fontSize: 11,
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
     opacity: 0.85,
   },
   partialColorText: {
@@ -362,31 +427,61 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 10,
     paddingHorizontal: 4,
   },
+  sectionHeaderTopGap: {
+    marginTop: 20,
+  },
+  txnRowWrapper: {
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.78)',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.96)',
+  },
+  txnRowFirst: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    overflow: 'hidden',
+  },
+  txnRowLast: {
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    borderBottomWidth: 1,
+    overflow: 'hidden',
+  },
   sectionHeaderTitle: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     letterSpacing: 0.8,
     color: Colors.text.muted,
+    flexShrink: 0,
   },
   sectionHeaderMeta: {
     fontSize: 13,
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
     color: Colors.text.tertiary,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   groupedListCard: {
-    backgroundColor: Colors.surface.card,
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.78)',
     borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(226, 232, 240, 0.8)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.96)',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 1,
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(16px) saturate(160%)',
+      },
+    }),
   },
   txnItemRow: {
     flexDirection: 'row',
@@ -394,16 +489,16 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 15,
   },
-  txnIconSquircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    justifyContent: 'center',
+  chevronGlassPill: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
-    marginRight: 14,
+    justifyContent: 'center',
   },
   txnCenterInfo: {
     flex: 1,
+    minWidth: 0,
     paddingRight: 8,
     justifyContent: 'center',
   },
@@ -412,13 +507,15 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginBottom: 3,
+    minWidth: 0,
     flexShrink: 1,
   },
   memberNameText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.primary,
     letterSpacing: -0.2,
+    minWidth: 0,
     flexShrink: 1,
     includeFontPadding: false,
   },
@@ -431,7 +528,7 @@ export const styles = StyleSheet.create({
   },
   paidBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#15803D',
     includeFontPadding: false,
   },
@@ -444,7 +541,7 @@ export const styles = StyleSheet.create({
   },
   partialBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.status.danger,
     includeFontPadding: false,
   },
@@ -457,7 +554,7 @@ export const styles = StyleSheet.create({
   },
   pastBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#0F766E',
     includeFontPadding: false,
   },
@@ -470,13 +567,13 @@ export const styles = StyleSheet.create({
   },
   pastDaysBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#0F766E',
     includeFontPadding: false,
   },
   txnSubtitle: {
     fontSize: 13,
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
     color: Colors.text.muted,
     includeFontPadding: false,
   },
@@ -488,7 +585,8 @@ export const styles = StyleSheet.create({
   },
   txnAmountText: {
     fontSize: 16.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
+    fontVariant: ['tabular-nums'],
     color: Colors.text.primary,
     letterSpacing: -0.3,
     includeFontPadding: false,
@@ -501,24 +599,70 @@ export const styles = StyleSheet.create({
 
   /* Empty State */
   emptyCard: {
-    backgroundColor: Colors.surface.card,
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.78)',
     borderRadius: 22,
     padding: 36,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.surface.inputBorder,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.96)',
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.primary,
     marginTop: 10,
     marginBottom: 4,
   },
   emptySub: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
     textAlign: 'center',
+  },
+  txnSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.78)',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    height: 44,
+    gap: 9,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.85)' : 'rgba(255, 255, 255, 0.96)',
+  },
+  txnSearchInput: {
+    flex: 1,
+    fontSize: 14.5,
+    fontFamily: Fonts.medium,
+    color: Colors.text.primary,
+    paddingVertical: 0,
+  },
+  clearSearchPill: {
+    marginTop: 14,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 14,
+  },
+  clearSearchPillText: {
+    fontSize: 13,
+    fontFamily: Fonts.semiBold,
+    color: '#0066FF',
+  },
+  showMoreTxnsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 14,
+  },
+  showMoreTxnsText: {
+    fontSize: 13.5,
+    fontFamily: Fonts.semiBold,
+    color: '#0066FF',
   },
 
   /* 6. Floating Action Button */
@@ -531,25 +675,20 @@ export const styles = StyleSheet.create({
     zIndex: 10,
   },
   floatingActionBtn: {
+    ...GlassPrimaryButton,
     width: '100%',
     maxWidth: 440,
-    backgroundColor: Colors.status.info,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 16,
     borderRadius: 20,
-    shadowColor: Colors.status.info,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.32,
-    shadowRadius: 10,
-    elevation: 4,
   },
   floatingActionText: {
     color: Colors.text.inverse,
     fontSize: 16.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: -0.2,
   },
 
@@ -583,7 +722,7 @@ export const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.primary,
   },
   receiptContent: {
@@ -599,14 +738,15 @@ export const styles = StyleSheet.create({
   },
   receiptAmountLarge: {
     fontSize: 32,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
+    fontVariant: ['tabular-nums'],
     letterSpacing: -0.5,
     color: Colors.text.primary,
     marginBottom: 4,
   },
   receiptStatusLabel: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: Colors.status.successDark,
     marginBottom: 8,
   },
@@ -616,7 +756,7 @@ export const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 12,
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: Colors.status.info,
   },
   receiptDetailsBox: {
@@ -635,12 +775,12 @@ export const styles = StyleSheet.create({
   },
   detailLabel: {
     fontSize: 13,
-    fontWeight: '400',
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
   },
   detailValue: {
     fontSize: 13.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: Colors.text.primary,
   },
   detailDivider: {
@@ -648,23 +788,18 @@ export const styles = StyleSheet.create({
     backgroundColor: Colors.surface.muted,
   },
   whatsAppShareBtn: {
-    backgroundColor: '#25D366',
+    ...GlassEmeraldButton,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 13,
     borderRadius: 16,
-    shadowColor: '#25D366',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 2,
   },
   whatsAppShareText: {
     color: Colors.text.inverse,
     fontSize: 14.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
   },
 });
 

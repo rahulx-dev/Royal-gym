@@ -42,6 +42,8 @@ import {
   pickAvatarFromGallery,
   deleteLocalAvatarFile,
 } from '../utils/avatarStorage';
+import { Fonts } from '../constants/typography';
+import { buildReceiptFromHistoryItem, buildEditablePlanOptions } from '../utils/billing';
 import { styles } from './MemberDetailModal.styles';
 
 interface MemberDetailModalProps {
@@ -67,6 +69,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 }) => {
   const { settings, payments, updateMemberPhoto, updateMember } = useGym();
   const plans = settings.plans && settings.plans.length > 0 ? settings.plans : DEFAULT_PLANS;
+  const editPlanOptions = useMemo(
+    () => buildEditablePlanOptions(member, plans, settings),
+    [member, plans, settings]
+  );
   const [isPhotoSheetOpen, setIsPhotoSheetOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -154,52 +160,14 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   // Convert any Payment History item into a PaymentReceipt and open ReceiptSlipModal
   const handleOpenHistoryReceipt = (h: MemberHistoryItem) => {
     playTaptic('selection');
-    const matchedTxn = h.receiptNumber
-      ? payments.find((p) => p.receiptNumber === h.receiptNumber)
-      : undefined;
-
-    const inferredMode =
-      h.mode ||
-      matchedTxn?.mode ||
-      (h.details.toLowerCase().includes('cash') ? 'CASH' : 'UPI');
-
-    const remainingDue =
-      typeof h.remainingBalance === 'number'
-        ? h.remainingBalance
-        : typeof matchedTxn?.remainingBalance === 'number'
-        ? matchedTxn.remainingBalance
-        : h.status === 'Pending'
-        ? h.amount || member.dueAmount
-        : h.status === 'Partial'
-        ? Math.max(0, (member.planFee || 500) - h.amount)
-        : 0;
-
-    const totalFee =
-      typeof h.totalFee === 'number' && h.totalFee > 0
-        ? h.totalFee
-        : typeof matchedTxn?.totalFee === 'number' && matchedTxn.totalFee > 0
-        ? matchedTxn.totalFee
-        : h.amount + remainingDue || member.planFee || 500;
-
-    const receiptObj: PaymentReceipt = {
-      receiptNumber: h.receiptNumber || matchedTxn?.receiptNumber || `STATEMENT-${member.id}`,
-      date: h.date || h.monthYear || '—',
-      time: matchedTxn?.time || '',
-      memberName: member.fullName,
-      phone: member.phone,
-      memberId: member.id,
-      amount: h.status === 'Pending' ? 0 : h.amount,
-      totalFee,
-      mode: inferredMode,
-      plan: h.planName || member.plan,
-      periodLabel: h.monthYear,
-      gymName: settings.gymName || 'Royal Gym',
-      location: settings.gymAddress || settings.location || '',
-      remainingDue,
-      status: h.status === 'Waived' ? 'Waived' : matchedTxn?.status,
-    };
-
-    setSelectedSlipReceipt(receiptObj);
+    setSelectedSlipReceipt(
+      buildReceiptFromHistoryItem({
+        item: h,
+        member,
+        settings,
+        payments,
+      })
+    );
   };
 
   const handleCall = async () => {
@@ -258,8 +226,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     playTaptic('selection');
     setEditName(member.fullName);
     setEditPhone(member.phone || '');
-    const matchedPlan = plans.find((p) => p.name === member.plan);
-    setEditPlanId(matchedPlan?.id || plans[0]?.id || 'plan_1');
+    const matchedPlan = editPlanOptions.find((p) => p.name === member.plan);
+    setEditPlanId(matchedPlan?.id || editPlanOptions[0]?.id || 'plan_1');
     setEditPlanFee(String(member.planFee || 500));
     setEditAdmissionFee(
       member.admissionFee !== undefined ? String(member.admissionFee) : String(settings.admissionFee ?? 0)
@@ -289,8 +257,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       return;
     }
 
-    const selectedPlan = plans.find((p) => p.id === editPlanId) || plans[0];
-    const feeNum = Math.max(0, parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10) || selectedPlan.fee || 500);
+    const selectedPlan = editPlanOptions.find((p) => p.id === editPlanId) || editPlanOptions[0];
+    const parsedPlanFee = parseInt(editPlanFee.replace(/[^0-9]/g, ''), 10);
+    const feeNum = Number.isNaN(parsedPlanFee) ? (selectedPlan.fee || 500) : Math.max(0, parsedPlanFee);
     const admFeeNum = Math.max(0, parseInt(editAdmissionFee.replace(/[^0-9]/g, ''), 10) || 0);
     const discountNum = Math.max(0, parseInt(editDiscount.replace(/[^0-9]/g, ''), 10) || 0);
 
@@ -438,13 +407,6 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.actionCircleLabel}>Message</Text>
               </ScalePressable>
 
-              <ScalePressable style={styles.actionCircleItem} onPress={handleOpenEdit} haptic="selection">
-                <View style={[styles.actionCircle, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', borderWidth: 1 }]}>
-                  <Pencil size={20} color="#007AFF" strokeWidth={2.2} />
-                </View>
-                <Text style={[styles.actionCircleLabel, { color: '#007AFF' }]}>Edit</Text>
-              </ScalePressable>
-
               <ScalePressable style={styles.actionCircleItem} onPress={handleDelete} haptic="warning">
                 <View style={styles.actionCircle}>
                   <Trash2 size={20} color="#DC2626" strokeWidth={2.2} />
@@ -558,7 +520,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   <View style={styles.divider} />
                   <View style={styles.detailRow}>
                     <Text style={styles.detailLabel}>Special Discount</Text>
-                    <Text style={[styles.detailValue, { color: '#16A34A', fontWeight: '700' }]}>
+                    <Text style={[styles.detailValue, { color: '#16A34A', fontFamily: Fonts.bold }]}>
                       -{formatRupees(member.discount)}
                     </Text>
                   </View>
@@ -592,7 +554,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                           activeOpacity={0.7}
                         >
                           <View style={styles.historyIconCircle}>
-                            <Receipt size={16} color="#C5A059" strokeWidth={2.2} />
+                            <Receipt size={16} color="#0066FF" strokeWidth={2.2} />
                           </View>
                           <View style={{ flex: 1, paddingRight: 10 }}>
                             <Text style={styles.historyDate}>{h.date || h.monthYear}</Text>
@@ -636,7 +598,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.photoSheetHeader}>UPDATE MEMBER AVATAR (400×400 JPEG)</Text>
 
                 <TouchableOpacity style={styles.photoSheetOption} onPress={handleCameraPhoto} activeOpacity={0.7}>
-                  <Camera size={20} color="#C5A059" strokeWidth={2.2} />
+                  <Camera size={20} color="#0066FF" strokeWidth={2.2} />
                   <Text style={styles.photoSheetOptionText}>Take Photo (Camera)</Text>
                 </TouchableOpacity>
 
@@ -804,7 +766,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <View style={styles.editFieldGroup}>
                   <Text style={styles.editFieldLabel}>Membership Plan</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.editPlansScroll}>
-                    {plans.map((p) => {
+                    {editPlanOptions.map((p) => {
                       const isSelected = p.id === editPlanId;
                       return (
                         <TouchableOpacity

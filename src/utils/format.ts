@@ -77,8 +77,8 @@ export function formatTime(d: Date = new Date()): string {
   return `${hours}:${minutes} ${ampm}`;
 }
 
-export function cleanPhoneNumber(phone: string): string {
-  return phone.replace(/[^\d]/g, '');
+export function cleanPhoneNumber(phone?: string | null): string {
+  return String(phone ?? '').replace(/[^\d]/g, '');
 }
 
 /**
@@ -87,7 +87,7 @@ export function cleanPhoneNumber(phone: string): string {
  * - Strips leading 0 trunk prefix (11 digits -> 10 digits)
  * - Returns clean 10-digit number if valid format
  */
-export function getStandardIndian10Digit(phone: string): string {
+export function getStandardIndian10Digit(phone?: string | null): string {
   const digits = cleanPhoneNumber(phone);
   if (!digits) return '';
   if (digits.length === 12 && digits.startsWith('91')) {
@@ -108,13 +108,13 @@ export function getStandardIndian10Digit(phone: string): string {
  * - Accepts 10-digit numbers, +91/91 prefixed, or 0 prefixed
  * - Core 10-digit number must start with 6, 7, 8, or 9
  */
-export function isValidIndianPhone(phone: string): boolean {
+export function isValidIndianPhone(phone?: string | null): boolean {
   const standard10 = getStandardIndian10Digit(phone);
   if (!standard10) return true; // Optional
   return /^[6-9]\d{9}$/.test(standard10);
 }
 
-export function getWhatsAppPhone(rawPhone: string): string {
+export function getWhatsAppPhone(rawPhone?: string | null): string {
   const digits = cleanPhoneNumber(rawPhone);
   if (digits.length === 12 && digits.startsWith('91')) return digits;
   const last10 = digits.slice(-10);
@@ -127,8 +127,8 @@ export function generateReceiptNumber(seq: number, gymInitials: string = 'RG'): 
   return `${gymInitials}-${year}-${seq.toString().padStart(4, '0')}`;
 }
 
-export function getGymInitials(gymName?: string): string {
-  if (!gymName || !gymName.trim()) return 'RG';
+export function getGymInitials(gymName?: string | null): string {
+  if (typeof gymName !== 'string' || !gymName.trim()) return 'RG';
   const words = gymName.trim().split(/\s+/).filter(Boolean);
   if (words.length === 1) {
     return words[0].slice(0, 2).toUpperCase();
@@ -153,12 +153,11 @@ export function getWhatsAppReminderMessage(
   )}. Kindly clear it via UPI or cash at the desk. Thank you!`;
 }
 
-export function getWhatsAppReceiptUrl(receipt: PaymentReceipt): string {
-  const phone = getWhatsAppPhone(receipt.phone);
+export function buildWhatsAppReceiptMessage(receipt: PaymentReceipt): string {
   const isRefunded = receipt.status === 'Refunded';
   const header = isRefunded ? '*[REFUNDED / REVERSED RECEIPT]*\n' : '';
   const validityLine = receipt.validityPeriod ? `Validity: ${receipt.validityPeriod}\n` : '';
-  const msg = `${header}*RECEIPT: ${receipt.gymName}*
+  return `${header}*RECEIPT: ${receipt.gymName}*
 -----------------------------
 Receipt No: ${receipt.receiptNumber}
 Status: ${isRefunded ? 'REFUNDED / CANCELLED' : 'COMPLETED'}
@@ -171,6 +170,51 @@ ${validityLine}Remaining Due: ${formatRupees(receipt.remainingDue)}
 Location: ${receipt.location}
 -----------------------------
 ${isRefunded ? 'This transaction was cancelled and refunded.' : `Thank you for training with ${receipt.gymName || 'our Gym'}!`}`;
+}
 
+export function getWhatsAppReceiptDeepLink(receipt: PaymentReceipt): string {
+  const phone = getWhatsAppPhone(receipt.phone);
+  const msg = buildWhatsAppReceiptMessage(receipt);
+  return phone
+    ? `whatsapp://send?phone=${phone}&text=${encodeURIComponent(msg)}`
+    : `whatsapp://send?text=${encodeURIComponent(msg)}`;
+}
+
+export function getWhatsAppReceiptUrl(receipt: PaymentReceipt): string {
+  const phone = getWhatsAppPhone(receipt.phone);
+  const msg = buildWhatsAppReceiptMessage(receipt);
   return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Escapes CSV cell values per RFC 4180 and neutralizes spreadsheet formula
+ * injection (leading `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, or whitespace before them).
+ */
+export function escapeCsvCell(val: string | number | undefined): string {
+  const raw = String(val ?? '').replace(/"/g, '""');
+  const safe = /^(?:[\s\t\r\n]*[=+\-@]|[\t\r\n])/.test(raw) ? `'${raw}` : raw;
+  return `"${safe}"`;
+}
+
+export const SAFE_RASTER_DATA_URI_REGEX =
+  /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i;
+
+/**
+ * Validates and sanitizes an avatar URI so unsafe schemes (e.g. `javascript:`,
+ * `data:image/svg+xml`) are rejected when loading or restoring JSON backups.
+ */
+export function sanitizeAvatarUri(uri?: string | null): string | undefined {
+  if (!uri || typeof uri !== 'string') return undefined;
+  const trimmed = uri.trim();
+  if (!trimmed) return undefined;
+  const dataMatch = trimmed.match(SAFE_RASTER_DATA_URI_REGEX);
+  if (dataMatch) {
+    const cleanB64 = dataMatch[1].replace(/\s+/g, '');
+    if (!cleanB64) return undefined;
+    const prefix = trimmed.slice(0, trimmed.indexOf(',') + 1).toLowerCase();
+    return `${prefix}${cleanB64}`;
+  }
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^(?:file|content|ph|assets-library):\/\//i.test(trimmed)) return trimmed;
+  return undefined;
 }

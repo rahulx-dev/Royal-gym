@@ -5,12 +5,19 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
   withTiming,
-  runOnJS,
+  Easing,
+  ReduceMotion,
+  useReducedMotion,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import LottieView from 'lottie-react-native';
 import { ANIMATION_ASSETS, ANIMATION_CONFIG } from '../constants/animations';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
+import { Fonts } from '../constants/typography';
+import { GlassSurface } from '../constants/glass';
+
+const CELEBRATION_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
 interface SuccessCelebrationModalProps {
   visible: boolean;
@@ -31,44 +38,63 @@ export const SuccessCelebrationModal: React.FC<SuccessCelebrationModalProps> = (
   subtitle,
   onClose,
 }) => {
-  const scale = useSharedValue(0.4);
+  const reducedMotion = useReducedMotion();
+  const scale = useSharedValue(0.92);
   const opacity = useSharedValue(0);
   const confettiRef = useRef<LottieView>(null);
   const successRef = useRef<LottieView>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (visible) {
       playTaptic('celebration');
-      scale.value = withSpring(1, {
-        damping: 14,
-        stiffness: 220,
-        mass: 0.8,
-      });
-      opacity.value = withTiming(1, { duration: 180 });
+      if (reducedMotion) {
+        scale.set(1);
+        opacity.set(1);
+      } else {
+        scale.set(
+          withSpring(1, {
+            duration: 300,
+            dampingRatio: 0.78,
+            reduceMotion: ReduceMotion.System,
+          })
+        );
+        opacity.set(withTiming(1, { duration: 180, easing: CELEBRATION_EASE }));
+      }
 
       confettiRef.current?.play();
       successRef.current?.play();
 
+      const closeModal = () => onCloseRef.current();
       const timer = setTimeout(() => {
-        scale.value = withTiming(0.8, { duration: 150 });
-        opacity.value = withTiming(0, { duration: 150 }, (finished) => {
-          if (finished) {
-            runOnJS(onClose)();
-          }
-        });
+        if (reducedMotion) {
+          closeModal();
+          return;
+        }
+        scale.set(withTiming(0.94, { duration: 160, easing: CELEBRATION_EASE }));
+        opacity.set(
+          withTiming(0, { duration: 160, easing: CELEBRATION_EASE }, (finished) => {
+            if (finished) {
+              scheduleOnRN(closeModal);
+            }
+          })
+        );
       }, 2000);
 
       return () => clearTimeout(timer);
     } else {
-      scale.value = 0.4;
-      opacity.value = 0;
+      scale.set(0.92);
+      opacity.set(0);
     }
-  }, [visible, onClose, scale, opacity]);
+  }, [visible, reducedMotion, scale, opacity]);
 
   const animatedCardStyle = useAnimatedStyle(() => {
     return {
-      transform: [{ scale: scale.value }],
-      opacity: opacity.value,
+      transform: [{ scale: scale.get() }],
+      opacity: opacity.get(),
     };
   });
 
@@ -137,16 +163,11 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 320,
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
     borderRadius: 28,
     paddingVertical: 24,
     paddingHorizontal: 20,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
-    shadowRadius: 24,
-    elevation: 8,
     zIndex: 2,
   },
   lottieContainer: {
@@ -162,39 +183,41 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 20,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: -0.3,
     color: '#0F172A',
     marginBottom: 4,
   },
   amount: {
     fontSize: 28,
-    fontWeight: '700',
+    fontFamily: Fonts.extraBold,
     letterSpacing: -0.5,
     color: '#10B981',
     marginBottom: 4,
   },
   subtitleText: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#007AFF',
     marginBottom: 4,
   },
   memberName: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#475569',
     marginBottom: 12,
   },
   receiptTag: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(241, 245, 249, 0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(226, 232, 240, 0.9)',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 12,
   },
   receiptText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#475569',
   },
 });

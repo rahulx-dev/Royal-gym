@@ -1,12 +1,17 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useDeferredValue, useCallback, memo } from 'react';
 import {
   View,
   Text,
-  ScrollView,
+  RefreshControl,
+  TextInput,
   TouchableOpacity,
   ActivityIndicator,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList, FlashListRef } from '@shopify/flash-list';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from 'expo-router';
 import {
   Plus,
   Calendar,
@@ -20,39 +25,59 @@ import {
   CircleDot,
   Receipt,
   FileDown,
+  FolderDown,
+  Share2,
+  Search,
+  X,
+  RotateCcw,
+  Check,
 } from 'lucide-react-native';
 import { useGym, parsePaymentDate } from '../../context/GymContext';
 import { useRoyalAlert } from '../../context/AlertContext';
-import { generateAndShareMonthlyStatementPdf } from '../../services/pdfService';
+import {
+  generateAndShareMonthlyStatementPdf,
+  saveMonthlyStatementPdfToDevice,
+} from '../../services/pdfService';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { ReceiptSlipModal } from '../../components/ReceiptSlipModal';
+import { RoyalActionSheet } from '../../components/RoyalActionSheet';
 import { ScalePressable } from '../../components/animated/ScalePressable';
 import { SlidingSegmentedControl, TabItem } from '../../components/animated/SlidingSegmentedControl';
-import { formatRupees, formatFullDate, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
-import { parseFlexibleDate } from '../../utils/migrations';
+import { GlassScreenBackdrop } from '../../components/GlassScreenBackdrop';
+import { GlassIconBadge, TONE_ICON_COLOR } from '../../components/GlassIconBadge';
+import { formatRupees, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
+import { resolvePlanDurationMonths } from '../../utils/migrations';
+import { formatCycleValidityPeriod } from '../../utils/billing';
+import {
+  filterMonthTransactionsForTab,
+  computeDueMembersForStatementMonth,
+  computeSelectedMonthBadges,
+} from '../../utils/stats';
+import { useLedgerRefresh } from '../../hooks/useLedgerRefresh';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentTransaction, PaymentReceipt } from '../../types';
 import { styles } from './payments.styles';
 
 type FilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
 
-/**
- * Safely resolves a member's joining month as ISO 'YYYY-MM'
- * instead of slicing human-readable 'DD MMM YYYY' strings.
- */
-function getMemberJoinMonthIso(m: { billingStartDate?: string; joinedDate?: string }): string {
-  if (m.billingStartDate && /^\d{4}-\d{2}/.test(m.billingStartDate)) {
-    return m.billingStartDate.slice(0, 7);
-  }
-  if (m.joinedDate) {
-    const parsed = parseFlexibleDate(m.joinedDate);
-    if (!isNaN(parsed.getTime())) {
-      const iso = toLocalISODate(parsed);
-      if (iso) return iso.slice(0, 7);
+type PaymentFeedRow =
+  | {
+      type: 'section_header';
+      key: string;
+      title: string;
+      count: number;
+      sum: number;
+      topGap: boolean;
     }
-  }
-  return '1970-01';
-}
+  | {
+      type: 'txn';
+      key: string;
+      txn: PaymentTransaction;
+      indexInSection: number;
+      isFirstInSection: boolean;
+      isLastInSection: boolean;
+      isEarlier: boolean;
+    };
 
 /**
  * Dynamically resolves whether a transaction belongs to TODAY, YESTERDAY, or EARLIER
@@ -78,17 +103,161 @@ function resolveDynamicDateBucket(
   return 'EARLIER';
 }
 
+function formatTxnSubtitle(txn: PaymentTransaction): string {
+  const modeLabel =
+    txn.mode === 'UPI'
+      ? `UPI${txn.subMode && txn.subMode !== 'UPI' ? ` (${txn.subMode})` : ''}`
+      : `${txn.subMode || 'Cash Desk'}`;
+  return `${modeLabel} • ${txn.time}`;
+}
+
+function getTxnIcon(txn: PaymentTransaction, index: number) {
+  if (txn.status === 'Refunded') {
+    return (
+      <GlassIconBadge tone="crimson" size={42} style={{ marginRight: 14 }}>
+        <Receipt size={18} color={TONE_ICON_COLOR.crimson} strokeWidth={1.9} />
+      </GlassIconBadge>
+    );
+  }
+  if (txn.mode === 'CASH') {
+    return (
+      <GlassIconBadge tone="jade" size={42} style={{ marginRight: 14 }}>
+        <Banknote size={18} color={TONE_ICON_COLOR.jade} strokeWidth={1.9} />
+      </GlassIconBadge>
+    );
+  }
+  if ((txn.remainingBalance ?? 0) > 0) {
+    return (
+      <GlassIconBadge tone="amber" size={42} style={{ marginRight: 14 }}>
+        <Building2 size={18} color={TONE_ICON_COLOR.amber} strokeWidth={1.9} />
+      </GlassIconBadge>
+    );
+  }
+  if (index % 2 === 0) {
+    return (
+      <GlassIconBadge tone="sapphire" size={42} style={{ marginRight: 14 }}>
+        <CircleDot size={18} color={TONE_ICON_COLOR.sapphire} strokeWidth={1.9} />
+      </GlassIconBadge>
+    );
+  }
+  return (
+    <GlassIconBadge tone="sapphire" size={42} style={{ marginRight: 14 }}>
+      <QrCode size={18} color={TONE_ICON_COLOR.sapphire} strokeWidth={1.9} />
+    </GlassIconBadge>
+  );
+}
+
+interface PaymentTxnRowProps {
+  txn: PaymentTransaction;
+  indexInSection: number;
+  isFirstInSection: boolean;
+  isLastInSection: boolean;
+  isEarlier: boolean;
+  onSelect: (txn: PaymentTransaction) => void;
+}
+
+const PaymentTxnRow = memo<PaymentTxnRowProps>(({
+  txn,
+  indexInSection,
+  isFirstInSection,
+  isLastInSection,
+  isEarlier,
+  onSelect,
+}) => {
+  const isPartial = (txn.remainingBalance ?? 0) > 0;
+  const handlePress = useCallback(() => onSelect(txn), [onSelect, txn]);
+
+  return (
+    <View
+      style={[
+        styles.txnRowWrapper,
+        isFirstInSection && styles.txnRowFirst,
+        isLastInSection && styles.txnRowLast,
+      ]}
+    >
+      <ScalePressable style={styles.txnItemRow} onPress={handlePress} haptic="none">
+        {getTxnIcon(txn, indexInSection)}
+
+        <View style={styles.txnCenterInfo}>
+          <View style={styles.nameBadgeRow}>
+            <Text style={styles.memberNameText} numberOfLines={1}>
+              {txn.memberName}
+            </Text>
+            {txn.status === 'Refunded' ? (
+              <View style={[styles.partialBadge, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}>
+                <Text style={[styles.partialBadgeText, { color: '#DC2626' }]}>Refunded</Text>
+              </View>
+            ) : isPartial ? (
+              <View style={styles.partialBadge}>
+                <Text style={styles.partialBadgeText}>Partial</Text>
+              </View>
+            ) : isEarlier ? (
+              <View style={styles.pastBadge}>
+                <Text style={styles.pastBadgeText}>Cleared</Text>
+              </View>
+            ) : (
+              <View style={styles.paidBadge}>
+                <Text style={styles.paidBadgeText}>• Paid</Text>
+              </View>
+            )}
+          </View>
+          <Text style={styles.txnSubtitle} numberOfLines={1}>
+            {isEarlier ? `${txn.dateStr} • ${txn.mode}` : formatTxnSubtitle(txn)}
+          </Text>
+        </View>
+
+        <View style={styles.txnRightGroup}>
+          <Text
+            style={[
+              styles.txnAmountText,
+              txn.status === 'Refunded' && { color: '#94A3B8', textDecorationLine: 'line-through' },
+            ]}
+            numberOfLines={1}
+            allowFontScaling={false}
+          >
+            {formatRupees(txn.amount)}
+          </Text>
+          <View style={styles.chevronGlassPill}>
+            <ChevronRight size={14} color="#64748B" strokeWidth={2.4} />
+          </View>
+        </View>
+      </ScalePressable>
+      {!isLastInSection && <View style={styles.hairlineDivider} />}
+    </View>
+  );
+});
+PaymentTxnRow.displayName = 'PaymentTxnRow';
+
 export default function PaymentsScreen() {
-  const { payments, members, settings, stats, recordCustomPayment } = useGym();
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+  const { width: windowWidth } = useWindowDimensions();
+  const isCompact = windowWidth < 360;
+  const { payments, members, settings, stats, recordCustomPayment, refreshLedger } = useGym();
   const { showAlert } = useRoyalAlert();
+  const { isRefreshing, handleRefresh } = useLedgerRefresh(refreshLedger);
+  const flashListRef = useRef<FlashListRef<PaymentFeedRow>>(null);
 
   const [activeFilter, setActiveFilter] = useState<FilterTab>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [selectedTxn, setSelectedTxn] = useState<PaymentTransaction | null>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [statementSheetOpen, setStatementSheetOpen] = useState(false);
 
   // Month navigation state
   const [selectedMonthOffset, setSelectedMonthOffset] = useState(0);
+
+  useEffect(() => {
+    const unsubscribe = (navigation as any).addListener?.('tabPress', () => {
+      if (navigation.isFocused()) {
+        flashListRef.current?.scrollToOffset({ offset: 0, animated: true });
+        playTaptic('selection');
+      }
+    });
+    return unsubscribe;
+  }, [navigation]);
 
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
   const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
@@ -119,27 +288,51 @@ export default function PaymentsScreen() {
     });
   }, [payments, targetDate]);
 
-  // Completed payments used for revenue calculations and sums
-  const monthPayments = useMemo(() => {
-    return allMonthTxns.filter(
-      (p) => (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit'
-    );
+  // Single-pass aggregation over current month transactions (avoids 6 redundant filter/reduce loops)
+  const {
+    monthPayments,
+    upiCount,
+    cashCount,
+    partialCount,
+    upiTotal,
+    cashTotal,
+  } = useMemo(() => {
+    const completedList: PaymentTransaction[] = [];
+    let upiCnt = 0;
+    let cashCnt = 0;
+    let partialCnt = 0;
+    let upiSum = 0;
+    let cashSum = 0;
+
+    for (let i = 0; i < allMonthTxns.length; i++) {
+      const p = allMonthTxns[i];
+      if (p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0) {
+        partialCnt++;
+      }
+      if ((!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit') {
+        completedList.push(p);
+        if (p.mode === 'UPI') {
+          upiCnt++;
+          upiSum += p.amount;
+        } else if (p.mode === 'CASH') {
+          cashCnt++;
+          cashSum += p.amount;
+        }
+      }
+    }
+
+    return {
+      monthPayments: completedList,
+      upiCount: upiCnt,
+      cashCount: cashCnt,
+      partialCount: partialCnt,
+      upiTotal: upiSum,
+      cashTotal: cashSum,
+    };
   }, [allMonthTxns]);
 
-  // Counts for filter tabs for selected month
   const allCount = allMonthTxns.length;
-  const upiCount = useMemo(
-    () => monthPayments.filter((p) => p.mode === 'UPI').length,
-    [monthPayments]
-  );
-  const cashCount = useMemo(
-    () => monthPayments.filter((p) => p.mode === 'CASH').length,
-    [monthPayments]
-  );
-  const partialCount = useMemo(
-    () => allMonthTxns.filter((p) => p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0).length,
-    [allMonthTxns]
-  );
+  const monthTotalCollected = upiTotal + cashTotal;
 
   const paymentTabs: TabItem[] = useMemo(() => [
     { key: 'ALL', label: 'All', count: allCount },
@@ -148,228 +341,193 @@ export default function PaymentsScreen() {
     { key: 'PARTIAL', label: 'Partial', count: partialCount, dotColor: '#F59E0B' },
   ], [allCount, upiCount, cashCount, partialCount]);
 
-  // Amounts for dual cards
-  const upiTotal = useMemo(
-    () => monthPayments.filter((p) => p.mode === 'UPI').reduce((acc, c) => acc + c.amount, 0),
-    [monthPayments]
+  // Filtered payments by active tab and search query (matches tab badge counts consistently)
+  const filteredPayments = useMemo(
+    () => filterMonthTransactionsForTab(allMonthTxns, activeFilter, deferredSearchQuery),
+    [allMonthTxns, activeFilter, deferredSearchQuery]
   );
-  const cashTotal = useMemo(
-    () => monthPayments.filter((p) => p.mode === 'CASH').reduce((acc, c) => acc + c.amount, 0),
-    [monthPayments]
-  );
-  const monthTotalCollected = upiTotal + cashTotal;
 
-  // Dynamic settlement ratio for the displayed month
-  const monthSettlementRatio = useMemo(() => {
-    if (isCurrentMonth) {
-      return stats.settlementRatio.toFixed(1);
-    }
-    if (monthTotalCollected <= 0) return '0.0';
+  // Single-pass Today / Yesterday / Earlier grouping + sums
+  const {
+    todayTxns,
+    yesterdayTxns,
+    earlierTxns,
+    todaySum,
+    yesterdaySum,
+    earlierSum,
+  } = useMemo(() => {
+    const todayList: PaymentTransaction[] = [];
+    const yesterdayList: PaymentTransaction[] = [];
+    const earlierList: PaymentTransaction[] = [];
+    let tSum = 0;
+    let ySum = 0;
+    let eSum = 0;
 
-    const monthRemaining = monthPayments.reduce((acc, p) => acc + (p.remainingBalance ?? 0), 0);
-    // Historical member plans and discounts are not reconstructable from current
-    // member records; use the recorded ledger balance instead of today's prices.
-    const target = monthTotalCollected + monthRemaining;
-    if (target <= 0) return '100.0';
-
-    const ratio = Math.min(100, Math.max(0, (monthTotalCollected / target) * 100));
-    return ratio.toFixed(1);
-  }, [isCurrentMonth, monthTotalCollected, stats.settlementRatio, monthPayments]);
-
-  // Filtered payments by active tab
-  const filteredPayments = useMemo(() => {
-    return allMonthTxns.filter((p) => {
-      if (activeFilter === 'UPI') return p.mode === 'UPI' && p.subMode !== 'Advance Credit';
-      if (activeFilter === 'CASH') return p.mode === 'CASH' && p.subMode !== 'Advance Credit';
-      if (activeFilter === 'PARTIAL') return p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0;
-      return true;
-    });
-  }, [allMonthTxns, activeFilter]);
-
-  // Dynamic Today / Yesterday / Earlier grouping
-  const { todayTxns, yesterdayTxns, earlierTxns } = useMemo(() => {
-    if (!isCurrentMonth) {
-      return {
-        todayTxns: [] as PaymentTransaction[],
-        yesterdayTxns: [] as PaymentTransaction[],
-        earlierTxns: filteredPayments,
-      };
-    }
     const now = new Date();
     const todayIso = toLocalISODate(now);
     const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const yesterdayIso = toLocalISODate(yest);
 
-    const todayList: PaymentTransaction[] = [];
-    const yesterdayList: PaymentTransaction[] = [];
-    const earlierList: PaymentTransaction[] = [];
+    for (let i = 0; i < filteredPayments.length; i++) {
+      const p = filteredPayments[i];
+      const isCounted = p.status !== 'Refunded' && p.subMode !== 'Advance Credit';
+      if (!isCurrentMonth) {
+        earlierList.push(p);
+        if (isCounted) eSum += p.amount;
+        continue;
+      }
 
-    for (const p of filteredPayments) {
       const bucket = resolveDynamicDateBucket(p, todayIso, yesterdayIso);
-      if (bucket === 'TODAY') todayList.push(p);
-      else if (bucket === 'YESTERDAY') yesterdayList.push(p);
-      else earlierList.push(p);
+      if (bucket === 'TODAY') {
+        todayList.push(p);
+        if (isCounted) tSum += p.amount;
+      } else if (bucket === 'YESTERDAY') {
+        yesterdayList.push(p);
+        if (isCounted) ySum += p.amount;
+      } else {
+        earlierList.push(p);
+        if (isCounted) eSum += p.amount;
+      }
     }
 
     return {
       todayTxns: todayList,
       yesterdayTxns: yesterdayList,
       earlierTxns: earlierList,
+      todaySum: tSum,
+      yesterdaySum: ySum,
+      earlierSum: eSum,
     };
   }, [filteredPayments, isCurrentMonth]);
 
-  const todaySum = useMemo(
-    () => todayTxns.filter((t) => t.status !== 'Refunded').reduce((s, t) => s + t.amount, 0),
-    [todayTxns]
-  );
-  const yesterdaySum = useMemo(
-    () => yesterdayTxns.filter((t) => t.status !== 'Refunded').reduce((s, t) => s + t.amount, 0),
-    [yesterdayTxns]
-  );
-  const earlierSum = useMemo(
-    () => earlierTxns.filter((t) => t.status !== 'Refunded').reduce((s, t) => s + t.amount, 0),
-    [earlierTxns]
-  );
-
-  // Format subtitle cleanly from transaction fields
-  const formatTxnSubtitle = (txn: PaymentTransaction) => {
-    const modeLabel =
-      txn.mode === 'UPI'
-        ? `UPI${txn.subMode && txn.subMode !== 'UPI' ? ` (${txn.subMode})` : ''}`
-        : `${txn.subMode || 'Cash Desk'}`;
-    return `${modeLabel} • ${txn.time}`;
-  };
-
-  // Helper to pick illustrated icon for transaction row
-  const getTxnIcon = (txn: PaymentTransaction, index: number) => {
-    if (txn.mode === 'CASH') {
-      return (
-        <View style={[styles.txnIconSquircle, { backgroundColor: '#F1F5F9' }]}>
-          <Banknote size={18} color="#475569" strokeWidth={2.2} />
-        </View>
-      );
+  // Pre-indexed map of member payments for target month (O(P) instead of O(N * P))
+  const paidByMemberMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < monthPayments.length; i++) {
+      const p = monthPayments[i];
+      if (!p.memberId) continue;
+      map.set(p.memberId, (map.get(p.memberId) || 0) + p.amount);
     }
-    if ((txn.remainingBalance ?? 0) > 0) {
-      return (
-        <View style={[styles.txnIconSquircle, { backgroundColor: '#EFF6FF' }]}>
-          <Building2 size={18} color="#0066FF" strokeWidth={2.2} />
-        </View>
-      );
-    }
-    if (index % 2 === 0) {
-      return (
-        <View style={[styles.txnIconSquircle, { backgroundColor: '#EFF6FF' }]}>
-          <CircleDot size={18} color="#0066FF" strokeWidth={2.2} />
-        </View>
-      );
-    }
-    return (
-      <View style={[styles.txnIconSquircle, { backgroundColor: '#EFF6FF' }]}>
-        <QrCode size={18} color="#0066FF" strokeWidth={2.2} />
-      </View>
-    );
-  };
+    return map;
+  }, [monthPayments]);
 
-  // Members who have pending / unpaid dues for this statement period
-  const dueMembersList = useMemo(() => {
-    const targetMonth = targetDate.getMonth();
-    const targetYear = targetDate.getFullYear();
-    const targetMonthIso = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`;
-
-    return members
-      .filter((m) => {
-        if (m.isArchived || m.isAbsent) return false;
-        // Current month: check computed dueAmount
-        if (isCurrentMonth) {
-          return m.dueAmount > 0;
-        }
-        // Compare canonical ISO join month instead of slicing human-readable joinedDate
-        if (getMemberJoinMonthIso(m) > targetMonthIso) {
-          return false;
-        }
-
-        const histItem = m.history?.find((h) => h.monthYear === displayMonthString);
-        if (histItem) {
-          return (histItem.remainingBalance ?? 0) > 0 && histItem.status !== 'Cleared';
-        }
-
-        const paidThisMonth = monthPayments
-          .filter((p) => p.memberId === m.id)
-          .reduce((sum, p) => sum + p.amount, 0);
-
-        // If the member's nextDueDate is strictly after this target month,
-        // they are NOT due in this month (already covered or paid in advance)
-        if (m.nextDueDate && m.nextDueDate.slice(0, 7) > targetMonthIso) {
-          return false;
-        }
-
-        // For multi-month plans without an accrual record in this specific month,
-        // only consider due if their nextDueDate fell in or before this target month
-        const durationMonths = m.planDurationMonths || 1;
-        const wasDueThisMonth = Boolean(m.nextDueDate && m.nextDueDate.slice(0, 7) <= targetMonthIso);
-        if (durationMonths > 1 && !wasDueThisMonth) {
-          return false;
-        }
-
-        const histPlanFee = m.history?.find((h) => h.totalFee && h.totalFee > 0)?.totalFee;
-        const expectedFee = histPlanFee || m.planFee || 500;
-        if (m.advanceCredit && m.advanceCredit >= expectedFee) {
-          return false;
-        }
-        return paidThisMonth < expectedFee;
-      })
-      .map((m) => {
-        const paidThisMonth = monthPayments
-          .filter((p) => p.memberId === m.id)
-          .reduce((sum, p) => sum + p.amount, 0);
-
-        let dueAmount = m.dueAmount;
-        if (!isCurrentMonth) {
-          const histItem = m.history?.find((h) => h.monthYear === displayMonthString);
-          if (histItem) {
-            dueAmount = Math.max(0, histItem.remainingBalance ?? 0);
-          } else {
-            const histPlanFee = m.history?.find((h) => h.totalFee && h.totalFee > 0)?.totalFee;
-            const expectedFee = histPlanFee || m.planFee || 500;
-            dueAmount = Math.max(0, expectedFee - paidThisMonth);
-          }
-        }
-
-        return {
-          id: m.id,
-          name: m.fullName,
-          phone: m.phone,
-          planName: m.plan || 'Standard Plan',
-          dueAmount,
-          dueDateStr: m.nextDueDate || '—',
-          dueStatusText: m.dueStatusText || (m.status === 'PENDING' ? 'Pending' : 'Due'),
-          paidThisMonth,
-        };
-      })
-      .sort((a, b) => b.dueAmount - a.dueAmount);
-  }, [members, monthPayments, isCurrentMonth, targetDate, displayMonthString]);
+  // Only scan all members eagerly for historical months; current-month statement dues are computed on-demand on export
+  const pastMonthDueMembers = useMemo(
+    () =>
+      isCurrentMonth
+        ? []
+        : computeDueMembersForStatementMonth({
+            members,
+            paidByMemberMap,
+            isCurrentMonth: false,
+            targetDate,
+            displayMonthString,
+          }),
+    [members, paidByMemberMap, isCurrentMonth, targetDate, displayMonthString]
+  );
 
   const totalOutstandingDues = useMemo(() => {
-    return dueMembersList.reduce((acc, m) => acc + m.dueAmount, 0);
-  }, [dueMembersList]);
+    let total = 0;
+    for (let i = 0; i < pastMonthDueMembers.length; i++) {
+      total += pastMonthDueMembers[i].dueAmount;
+    }
+    return total;
+  }, [pastMonthDueMembers]);
 
-  const handleDownloadStatement = async () => {
-    playTaptic('medium');
+  const selectedMonthBadges = useMemo(() => {
+    if (isCurrentMonth) {
+      return {
+        collectionGrowthPct: stats.collectionGrowthPct,
+        outstandingRatePct: stats.outstandingRatePct,
+      };
+    }
+    return computeSelectedMonthBadges({
+      payments,
+      targetDate,
+      monthTotalCollected,
+      totalOutstandingDues,
+    });
+  }, [
+    isCurrentMonth,
+    stats.collectionGrowthPct,
+    stats.outstandingRatePct,
+    payments,
+    targetDate,
+    monthTotalCollected,
+    totalOutstandingDues,
+  ]);
+
+  // Dynamic settlement ratio matching the exact collected vs outstanding target
+  const monthSettlementRatio = useMemo(() => {
+    if (isCurrentMonth) {
+      return stats.settlementRatio.toFixed(1);
+    }
+    if (monthTotalCollected <= 0) return '0.0';
+    const target = monthTotalCollected + totalOutstandingDues;
+    if (target <= 0) return '100.0';
+    const ratio = Math.min(100, Math.max(0, (monthTotalCollected / target) * 100));
+    return ratio.toFixed(1);
+  }, [isCurrentMonth, monthTotalCollected, totalOutstandingDues, stats.settlementRatio]);
+
+  const buildStatementParams = () => {
+    const dueMembers = isCurrentMonth
+      ? computeDueMembersForStatementMonth({
+          members,
+          paidByMemberMap,
+          isCurrentMonth: true,
+          targetDate,
+          displayMonthString,
+        })
+      : pastMonthDueMembers;
+
+    let totalPendingDues = 0;
+    for (let i = 0; i < dueMembers.length; i++) {
+      totalPendingDues += dueMembers[i].dueAmount;
+    }
+
+    return {
+      settings,
+      monthString: displayMonthString,
+      transactions: monthPayments,
+      dueMembers,
+      totalCollected: monthTotalCollected,
+      totalPendingDues,
+      upiTotal,
+      upiCount,
+      cashTotal,
+      cashCount,
+      settlementRatio: monthSettlementRatio,
+    };
+  };
+
+  const executeSaveStatementToDevice = async () => {
     setIsGeneratingPdf(true);
     try {
-      await generateAndShareMonthlyStatementPdf({
-        settings,
-        monthString: displayMonthString,
-        transactions: monthPayments,
-        dueMembers: dueMembersList,
-        totalCollected: monthTotalCollected,
-        totalPendingDues: totalOutstandingDues,
-        upiTotal,
-        upiCount,
-        cashTotal,
-        cashCount,
-        settlementRatio: monthSettlementRatio,
+      const saved = await saveMonthlyStatementPdfToDevice(buildStatementParams());
+      if (saved) {
+        playTaptic('success');
+        showAlert({
+          title: 'Statement Saved',
+          message: `Monthly PDF statement for ${displayMonthString} saved to your device folder.`,
+          type: 'success',
+        });
+      }
+    } catch {
+      playTaptic('warning');
+      showAlert({
+        title: 'Save Failed',
+        message: 'Could not save the monthly payment statement PDF to device storage.',
+        type: 'error',
       });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  const executeShareStatement = async () => {
+    setIsGeneratingPdf(true);
+    try {
+      await generateAndShareMonthlyStatementPdf(buildStatementParams());
       playTaptic('success');
     } catch {
       playTaptic('warning');
@@ -383,13 +541,105 @@ export default function PaymentsScreen() {
     }
   };
 
+  const handleDownloadStatement = async () => {
+    playTaptic('medium');
+    if (Platform.OS === 'android') {
+      setStatementSheetOpen(true);
+      return;
+    }
+    await executeShareStatement();
+  };
+
+  const handleSelectTxn = useCallback((txn: PaymentTransaction) => {
+    playTaptic('light');
+    setSelectedTxn(txn);
+  }, []);
+
+  // Flattened FlashList dataset across TODAY / YESTERDAY / EARLIER with zero artificial item cap
+  const feedRows = useMemo<PaymentFeedRow[]>(() => {
+    const rows: PaymentFeedRow[] = [];
+    const appendSection = (
+      title: string,
+      txns: PaymentTransaction[],
+      sum: number,
+      isEarlier: boolean
+    ) => {
+      if (txns.length === 0) return;
+      rows.push({
+        type: 'section_header',
+        key: `hdr_${title}`,
+        title,
+        count: txns.length,
+        sum,
+        topGap: rows.length > 0,
+      });
+      for (let i = 0; i < txns.length; i++) {
+        const txn = txns[i];
+        rows.push({
+          type: 'txn',
+          key: txn.id,
+          txn,
+          indexInSection: i,
+          isFirstInSection: i === 0,
+          isLastInSection: i === txns.length - 1,
+          isEarlier,
+        });
+      }
+    };
+
+    appendSection('TODAY', todayTxns, todaySum, false);
+    appendSection('YESTERDAY', yesterdayTxns, yesterdaySum, false);
+    appendSection('EARLIER', earlierTxns, earlierSum, true);
+    return rows;
+  }, [todayTxns, yesterdayTxns, earlierTxns, todaySum, yesterdaySum, earlierSum]);
+
+  const renderFeedItem = useCallback(
+    ({ item }: { item: PaymentFeedRow }) => {
+      if (item.type === 'section_header') {
+        return (
+          <View
+            style={[
+              styles.sectionHeaderRow,
+              item.topGap && styles.sectionHeaderTopGap,
+            ]}
+          >
+            <Text style={styles.sectionHeaderTitle}>{item.title}</Text>
+            <Text style={styles.sectionHeaderMeta}>
+              {item.count} updated • {formatRupees(item.sum)}
+            </Text>
+          </View>
+        );
+      }
+
+      return (
+        <PaymentTxnRow
+          txn={item.txn}
+          indexInSection={item.indexInSection}
+          isFirstInSection={item.isFirstInSection}
+          isLastInSection={item.isLastInSection}
+          isEarlier={item.isEarlier}
+          onSelect={handleSelectTxn}
+        />
+      );
+    },
+    [handleSelectTxn]
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <GlassScreenBackdrop />
       {/* ========================================================
           1. HEADER ROW: PAYMENTS + CALENDAR & PLUS BUTTONS
           ======================================================== */}
       <View style={styles.headerRow}>
-        <Text style={styles.headerTitle}>Payments</Text>
+        <Text
+          style={styles.headerTitle}
+          numberOfLines={1}
+          adjustsFontSizeToFit={true}
+          minimumFontScale={0.78}
+        >
+          Payments
+        </Text>
 
         <View style={styles.headerActions}>
           <ScalePressable
@@ -457,38 +707,97 @@ export default function PaymentsScreen() {
           haptic="medium"
         >
           {isGeneratingPdf ? (
-            <ActivityIndicator size="small" color="#B38A38" />
+            <ActivityIndicator size="small" color="#0066FF" />
           ) : (
             <>
-              <FileDown size={15} color="#B38A38" strokeWidth={2.4} />
+              <FileDown size={15} color="#0066FF" strokeWidth={2.4} />
               <Text style={styles.downloadStatementText} numberOfLines={1} allowFontScaling={false}>
                 Download Statement
               </Text>
             </>
           )}
         </ScalePressable>
+
+        {!isCurrentMonth && (
+          <ScalePressable
+            style={styles.resetMonthPill}
+            onPress={() => {
+              playTaptic('selection');
+              setSelectedMonthOffset(0);
+            }}
+            scaleTo={0.95}
+            haptic="none"
+          >
+            <RotateCcw size={13} color="#0066FF" strokeWidth={2.4} />
+            <Text style={styles.resetMonthPillText} numberOfLines={1} allowFontScaling={false}>
+              Current Month
+            </Text>
+          </ScalePressable>
+        )}
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.container}>
-          {/* ========================================================
-              3. FINANCIAL OVERVIEW CARD
-              ======================================================== */}
-          <View style={styles.summaryCard}>
+      <View style={styles.listWrapper}>
+        <FlashList
+          ref={flashListRef}
+          data={feedRows}
+          keyExtractor={(item) => item.key}
+          getItemType={(item) => item.type}
+          renderItem={renderFeedItem}
+          drawDistance={450}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              tintColor="#0066FF"
+              colors={['#0066FF', '#10B981']}
+              progressBackgroundColor="#FFFFFF"
+            />
+          }
+          ListHeaderComponent={
+            <View style={styles.container}>
+              {/* ========================================================
+                  3. FINANCIAL OVERVIEW CARD
+                  ======================================================== */}
+              <View style={styles.summaryCard}>
             {/* Top Metrics Row */}
             <View style={styles.metricsTopRow}>
               {/* Collected Column */}
-              <View>
+              <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
                 <Text style={styles.metricLabel}>TOTAL COLLECTED</Text>
                 <View style={styles.amountBadgeRow}>
-                  <Text style={styles.totalAmountText}>{formatRupees(monthTotalCollected)}</Text>
-                  <View style={styles.greenTrendBadge}>
-                    <TrendingUp size={11} color="#15803D" strokeWidth={2.4} />
-                    <Text style={styles.greenTrendText}>+{stats.collectionGrowthPct}%</Text>
+                  <Text
+                    style={styles.totalAmountText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit={true}
+                    minimumFontScale={0.68}
+                  >
+                    {formatRupees(monthTotalCollected)}
+                  </Text>
+                  <View
+                    style={[
+                      styles.greenTrendBadge,
+                      selectedMonthBadges.collectionGrowthPct < 0 && { backgroundColor: '#FEE2E2' },
+                    ]}
+                  >
+                    {selectedMonthBadges.collectionGrowthPct < 0 ? (
+                      <TrendingDown size={11} color="#DC2626" strokeWidth={2.4} />
+                    ) : (
+                      <TrendingUp size={11} color="#15803D" strokeWidth={2.4} />
+                    )}
+                    <Text
+                      style={[
+                        styles.greenTrendText,
+                        selectedMonthBadges.collectionGrowthPct < 0 && { color: '#DC2626' },
+                      ]}
+                    >
+                      {selectedMonthBadges.collectionGrowthPct >= 0
+                        ? `+${selectedMonthBadges.collectionGrowthPct}%`
+                        : `${selectedMonthBadges.collectionGrowthPct}%`}
+                    </Text>
                   </View>
                 </View>
               </View>
@@ -496,16 +805,21 @@ export default function PaymentsScreen() {
               {/* Outstanding Column */}
               <View style={styles.outstandingCol}>
                 <Text style={styles.metricLabel}>OUTSTANDING</Text>
-                <View style={styles.roseRateBadge}>
-                  <TrendingDown size={11} color="#DC2626" strokeWidth={2.4} />
-                  <Text style={styles.roseRateText}>
-                    {isCurrentMonth
-                      ? stats.totalPending > 0
+                {(isCurrentMonth ? stats.totalPending > 0 : totalOutstandingDues > 0) ? (
+                  <View style={styles.roseRateBadge}>
+                    <TrendingDown size={11} color="#DC2626" strokeWidth={2.4} />
+                    <Text style={styles.roseRateText}>
+                      {isCurrentMonth
                         ? formatRupees(stats.totalPending)
-                        : 'Settled'
-                      : `Due ${stats.outstandingRatePct}%`}
-                  </Text>
-                </View>
+                        : `Due ${selectedMonthBadges.outstandingRatePct}%`}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.greenTrendBadge}>
+                    <Check size={11} color="#15803D" strokeWidth={2.6} />
+                    <Text style={styles.greenTrendText}>Settled</Text>
+                  </View>
+                )}
               </View>
             </View>
 
@@ -528,22 +842,38 @@ export default function PaymentsScreen() {
             </View>
 
             {/* Dual Subcards Row: UPI Digital & Cash Desk */}
-            <View style={styles.subcardsRow}>
+            <View style={[styles.subcardsRow, isCompact && { gap: 8 }]}>
               {/* UPI Digital Card */}
               <ScalePressable
-                style={[styles.subCard, activeFilter === 'UPI' && styles.subCardActiveBlue]}
+                style={[
+                  styles.subCard,
+                  isCompact && { padding: 10, gap: 7 },
+                  activeFilter === 'UPI' && styles.subCardActiveBlue,
+                ]}
                 onPress={() => {
                   playTaptic('selection');
                   setActiveFilter(activeFilter === 'UPI' ? 'ALL' : 'UPI');
                 }}
                 haptic="selection"
               >
-                <View style={[styles.subCardIconBox, { backgroundColor: '#E0EDFF' }]}>
-                  <QrCode size={18} color="#0066FF" strokeWidth={2.2} />
+                <View style={[styles.subCardIconBox, isCompact && { width: 32, height: 32, borderRadius: 10 }, { backgroundColor: '#E0EDFF' }]}>
+                  <QrCode size={isCompact ? 15 : 17} color="#0066FF" strokeWidth={2.2} />
                 </View>
                 <View style={styles.subCardInfo}>
-                  <Text style={styles.subCardTitleBlue} numberOfLines={1} allowFontScaling={false}>UPI DIGITAL</Text>
-                  <Text style={styles.subCardAmount} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.75} allowFontScaling={false}>
+                  <Text
+                    style={[styles.subCardTitleBlue, isCompact && { fontSize: 9.5, letterSpacing: 0.2 }]}
+                    numberOfLines={1}
+                    allowFontScaling={false}
+                  >
+                    UPI DIGITAL
+                  </Text>
+                  <Text
+                    style={[styles.subCardAmount, isCompact && { fontSize: 16 }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit={true}
+                    minimumFontScale={0.72}
+                    allowFontScaling={false}
+                  >
                     {formatRupees(upiTotal)}
                   </Text>
                 </View>
@@ -551,19 +881,35 @@ export default function PaymentsScreen() {
 
               {/* Cash Desk Card */}
               <ScalePressable
-                style={[styles.subCard, activeFilter === 'CASH' && styles.subCardActiveGreen]}
+                style={[
+                  styles.subCard,
+                  isCompact && { padding: 10, gap: 7 },
+                  activeFilter === 'CASH' && styles.subCardActiveGreen,
+                ]}
                 onPress={() => {
                   playTaptic('selection');
                   setActiveFilter(activeFilter === 'CASH' ? 'ALL' : 'CASH');
                 }}
                 haptic="selection"
               >
-                <View style={[styles.subCardIconBox, { backgroundColor: '#DCFCE7' }]}>
-                  <Banknote size={18} color="#16A34A" strokeWidth={2.2} />
+                <View style={[styles.subCardIconBox, isCompact && { width: 32, height: 32, borderRadius: 10 }, { backgroundColor: '#DCFCE7' }]}>
+                  <Banknote size={isCompact ? 15 : 17} color="#16A34A" strokeWidth={2.2} />
                 </View>
                 <View style={styles.subCardInfo}>
-                  <Text style={styles.subCardTitleGray} numberOfLines={1} allowFontScaling={false}>CASH DESK</Text>
-                  <Text style={styles.subCardAmount} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.75} allowFontScaling={false}>
+                  <Text
+                    style={[styles.subCardTitleGray, isCompact && { fontSize: 9.5, letterSpacing: 0.2 }]}
+                    numberOfLines={1}
+                    allowFontScaling={false}
+                  >
+                    CASH DESK
+                  </Text>
+                  <Text
+                    style={[styles.subCardAmount, isCompact && { fontSize: 16 }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit={true}
+                    minimumFontScale={0.72}
+                    allowFontScaling={false}
+                  >
                     {formatRupees(cashTotal)}
                   </Text>
                 </View>
@@ -578,249 +924,73 @@ export default function PaymentsScreen() {
             tabs={paymentTabs}
             activeKey={activeFilter}
             onChange={(key) => setActiveFilter(key as FilterTab)}
-            style={{ marginBottom: 16 }}
+            style={{ marginBottom: 12 }}
           />
 
-          {/* ========================================================
-              5. GROUPED TRANSACTION SECTIONS
-              ======================================================== */}
-          {filteredPayments.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Receipt size={32} color="#CBD5E1" strokeWidth={1.5} />
-              <Text style={styles.emptyTitle}>No payments found</Text>
-              <Text style={styles.emptySub}>
-                No transactions recorded for {displayMonthString}.
-              </Text>
+          {/* Search Transactions Bar */}
+          <View style={styles.txnSearchBar}>
+            <Search size={17} color="#8E8E93" strokeWidth={2.2} />
+            <TextInput
+              style={styles.txnSearchInput}
+              placeholder="Search member name or receipt #"
+              placeholderTextColor="#8E8E93"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoCorrect={false}
+            />
+            {searchQuery ? (
+              <TouchableOpacity
+                onPress={() => setSearchQuery('')}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={16} color="#8E8E93" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+              {/* ========================================================
+                  5. EMPTY STATE (GROUPED TRANSACTIONS RENDER VIA FLASHLIST)
+                  ======================================================== */}
+              {feedRows.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Receipt size={32} color="#CBD5E1" strokeWidth={1.5} />
+                  <Text style={styles.emptyTitle}>
+                    {searchQuery.trim() ? 'No matching payments' : 'No payments found'}
+                  </Text>
+                  <Text style={styles.emptySub}>
+                    {searchQuery.trim()
+                      ? `No receipts matched "${searchQuery.trim()}" in ${displayMonthString}.`
+                      : `No transactions recorded for ${displayMonthString}.`}
+                  </Text>
+                  {searchQuery.trim() ? (
+                    <ScalePressable
+                      style={styles.clearSearchPill}
+                      onPress={() => {
+                        playTaptic('selection');
+                        setSearchQuery('');
+                      }}
+                      scaleTo={0.96}
+                      haptic="none"
+                    >
+                      <Text style={styles.clearSearchPillText}>Clear Search</Text>
+                    </ScalePressable>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
-          ) : (
-            <>
-              {/* SECTION: TODAY */}
-              {todayTxns.length > 0 && (
-                <View style={styles.ledgerSection}>
-                  <View style={styles.sectionHeaderRow}>
-                    <Text style={styles.sectionHeaderTitle}>TODAY</Text>
-                    <Text style={styles.sectionHeaderMeta}>
-                      {todayTxns.length} updated • {formatRupees(todaySum)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.groupedListCard}>
-                    {todayTxns.map((txn, idx) => {
-                      const isLast = idx === todayTxns.length - 1;
-                      const isPartial = (txn.remainingBalance ?? 0) > 0;
-
-                      return (
-                        <View key={txn.id}>
-                          <ScalePressable
-                            style={styles.txnItemRow}
-                            onPress={() => {
-                              playTaptic('light');
-                              setSelectedTxn(txn);
-                            }}
-                            haptic="none"
-                          >
-                            {getTxnIcon(txn, idx)}
-
-                            <View style={styles.txnCenterInfo}>
-                              <View style={styles.nameBadgeRow}>
-                                <Text style={styles.memberNameText} numberOfLines={1}>
-                                  {txn.memberName}
-                                </Text>
-                                {txn.status === 'Refunded' ? (
-                                  <View style={[styles.partialBadge, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}>
-                                    <Text style={[styles.partialBadgeText, { color: '#DC2626' }]}>Refunded</Text>
-                                  </View>
-                                ) : isPartial ? (
-                                  <View style={styles.partialBadge}>
-                                    <Text style={styles.partialBadgeText}>Partial</Text>
-                                  </View>
-                                ) : (
-                                  <View style={styles.paidBadge}>
-                                    <Text style={styles.paidBadgeText}>• Paid</Text>
-                                  </View>
-                                )}
-                              </View>
-                              <Text style={styles.txnSubtitle} numberOfLines={1}>
-                                {formatTxnSubtitle(txn)}
-                              </Text>
-                            </View>
-
-                            <View style={styles.txnRightGroup}>
-                              <Text
-                                style={[
-                                  styles.txnAmountText,
-                                  txn.status === 'Refunded' && { color: '#94A3B8', textDecorationLine: 'line-through' },
-                                ]}
-                                numberOfLines={1}
-                                allowFontScaling={false}
-                              >
-                                {formatRupees(txn.amount)}
-                              </Text>
-                              <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
-                            </View>
-                          </ScalePressable>
-                          {!isLast && <View style={styles.hairlineDivider} />}
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
-
-              {/* SECTION: YESTERDAY */}
-              {yesterdayTxns.length > 0 && (
-                <View style={styles.ledgerSection}>
-                  <View style={styles.sectionHeaderRow}>
-                    <Text style={styles.sectionHeaderTitle}>YESTERDAY</Text>
-                    <Text style={styles.sectionHeaderMeta}>
-                      {yesterdayTxns.length} updated • {formatRupees(yesterdaySum)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.groupedListCard}>
-                    {yesterdayTxns.map((txn, idx) => {
-                      const isLast = idx === yesterdayTxns.length - 1;
-                      const isPartial = (txn.remainingBalance ?? 0) > 0;
-
-                      return (
-                        <View key={txn.id}>
-                          <ScalePressable
-                            style={styles.txnItemRow}
-                            onPress={() => {
-                              playTaptic('light');
-                              setSelectedTxn(txn);
-                            }}
-                            haptic="none"
-                          >
-                            {getTxnIcon(txn, idx)}
-
-                            <View style={styles.txnCenterInfo}>
-                              <View style={styles.nameBadgeRow}>
-                                <Text style={styles.memberNameText} numberOfLines={1}>
-                                  {txn.memberName}
-                                </Text>
-                                {txn.status === 'Refunded' ? (
-                                  <View style={[styles.partialBadge, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}>
-                                    <Text style={[styles.partialBadgeText, { color: '#DC2626' }]}>Refunded</Text>
-                                  </View>
-                                ) : isPartial ? (
-                                  <View style={styles.partialBadge}>
-                                    <Text style={styles.partialBadgeText}>Partial</Text>
-                                  </View>
-                                ) : (
-                                  <View style={styles.paidBadge}>
-                                    <Text style={styles.paidBadgeText}>• Paid</Text>
-                                  </View>
-                                )}
-                              </View>
-                              <Text style={styles.txnSubtitle} numberOfLines={1}>
-                                {formatTxnSubtitle(txn)}
-                              </Text>
-                            </View>
-
-                            <View style={styles.txnRightGroup}>
-                              <Text
-                                style={[
-                                  styles.txnAmountText,
-                                  txn.status === 'Refunded' && { color: '#94A3B8', textDecorationLine: 'line-through' },
-                                ]}
-                                numberOfLines={1}
-                                allowFontScaling={false}
-                              >
-                                {formatRupees(txn.amount)}
-                              </Text>
-                              <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
-                            </View>
-                          </ScalePressable>
-                          {!isLast && <View style={styles.hairlineDivider} />}
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
-
-              {/* SECTION: EARLIER */}
-              {earlierTxns.length > 0 && (
-                <View style={styles.ledgerSection}>
-                  <View style={styles.sectionHeaderRow}>
-                    <Text style={styles.sectionHeaderTitle}>EARLIER</Text>
-                    <Text style={styles.sectionHeaderMeta}>
-                      {earlierTxns.length} updated • {formatRupees(earlierSum)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.groupedListCard}>
-                    {earlierTxns.map((txn, idx) => {
-                      const isLast = idx === earlierTxns.length - 1;
-                      const isPartial = (txn.remainingBalance ?? 0) > 0;
-
-                      return (
-                        <View key={txn.id}>
-                          <ScalePressable
-                            style={styles.txnItemRow}
-                            onPress={() => {
-                              playTaptic('light');
-                              setSelectedTxn(txn);
-                            }}
-                            haptic="none"
-                          >
-                            {getTxnIcon(txn, idx)}
-
-                            <View style={styles.txnCenterInfo}>
-                              <View style={styles.nameBadgeRow}>
-                                <Text style={styles.memberNameText} numberOfLines={1}>
-                                  {txn.memberName}
-                                </Text>
-                                {txn.status === 'Refunded' ? (
-                                  <View style={[styles.partialBadge, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}>
-                                    <Text style={[styles.partialBadgeText, { color: '#DC2626' }]}>Refunded</Text>
-                                  </View>
-                                ) : isPartial ? (
-                                  <View style={styles.partialBadge}>
-                                    <Text style={styles.partialBadgeText}>Partial</Text>
-                                  </View>
-                                ) : (
-                                  <View style={styles.pastBadge}>
-                                    <Text style={styles.pastBadgeText}>Cleared</Text>
-                                  </View>
-                                )}
-                              </View>
-                              <Text style={styles.txnSubtitle} numberOfLines={1}>
-                                {txn.dateStr} • {txn.mode}
-                              </Text>
-                            </View>
-
-                            <View style={styles.txnRightGroup}>
-                              <Text
-                                style={[
-                                  styles.txnAmountText,
-                                  txn.status === 'Refunded' && { color: '#94A3B8', textDecorationLine: 'line-through' },
-                                ]}
-                                numberOfLines={1}
-                                allowFontScaling={false}
-                              >
-                                {formatRupees(txn.amount)}
-                              </Text>
-                              <ChevronRight size={16} color="#CBD5E1" strokeWidth={2.2} />
-                            </View>
-                          </ScalePressable>
-                          {!isLast && <View style={styles.hairlineDivider} />}
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
-            </>
-          )}
-        </View>
-      </ScrollView>
+          }
+        />
+      </View>
 
       {/* ========================================================
           6. FLOATING BOTTOM ACTION BUTTON: RECORD PAYMENT
           ======================================================== */}
-      <View style={styles.floatingActionContainer}>
+      <View
+        style={[
+          styles.floatingActionContainer,
+          { bottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 16 : 12) + 76 },
+        ]}
+      >
         <ScalePressable
           style={styles.floatingActionBtn}
           onPress={() => {
@@ -856,13 +1026,16 @@ export default function PaymentsScreen() {
             (selectedTxn
               ? (() => {
                   const m = members.find((x) => x.id === selectedTxn.memberId);
-                  const startCandidate = m?.billingStartDate || m?.joinedDate;
-                  const startParsed = startCandidate ? parseFlexibleDate(startCandidate) : undefined;
-                  const endParsed = m?.nextDueDate ? parseFlexibleDate(m.nextDueDate) : undefined;
-                  const validityPeriod =
-                    startParsed && !isNaN(startParsed.getTime()) && endParsed && !isNaN(endParsed.getTime())
-                      ? `${formatFullDate(startParsed)} to ${formatFullDate(endParsed)}`
-                      : undefined;
+                  const durationMonths = resolvePlanDurationMonths(
+                    selectedTxn.planName || m?.plan || 'Monthly Plan',
+                    settings,
+                    m?.planDurationMonths
+                  );
+                  const validityPeriod = formatCycleValidityPeriod(
+                    m?.nextDueDate,
+                    durationMonths,
+                    m?.billingStartDate || m?.joinedDate
+                  );
 
                   return {
                     receiptNumber: selectedTxn.receiptNumber,
@@ -888,6 +1061,7 @@ export default function PaymentsScreen() {
                     status: selectedTxn.status,
                     refundedAt: selectedTxn.refundedAt,
                     refundReason: selectedTxn.refundReason,
+                    postRefundDue: selectedTxn.postRefundDue,
                   };
                 })()
               : null)
@@ -899,6 +1073,41 @@ export default function PaymentsScreen() {
           }}
         />
       )}
+
+      <RoyalActionSheet
+        visible={statementSheetOpen}
+        title="Monthly Statement (PDF)"
+        subtitle={`Save ${displayMonthString} statement to device storage or share it.`}
+        options={[
+          {
+            id: 'save-pdf-device',
+            title: 'Save PDF to Device (Downloads / Folder)',
+            subtitle: 'Choose a folder on this phone to save the PDF locally',
+            icon: <FolderDown size={20} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#10B981',
+            onPress: () => {
+              setStatementSheetOpen(false);
+              setTimeout(() => {
+                executeSaveStatementToDevice();
+              }, 120);
+            },
+          },
+          {
+            id: 'share-pdf',
+            title: 'Share / Open PDF',
+            subtitle: 'Send via WhatsApp, Drive, or open in PDF viewer',
+            icon: <Share2 size={20} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#007AFF',
+            onPress: () => {
+              setStatementSheetOpen(false);
+              setTimeout(() => {
+                executeShareStatement();
+              }, 120);
+            },
+          },
+        ]}
+        onCancel={() => setStatementSheetOpen(false)}
+      />
     </SafeAreaView>
   );
 }

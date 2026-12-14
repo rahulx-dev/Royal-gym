@@ -15,7 +15,15 @@ import {
   computeSafeReceiptSeq,
   computeSafeMemberSeq,
 } from '../src/utils/sequence';
-import { GymSettings, GymBackupData, DatabaseEnvelope } from '../src/types';
+import { migrateToV3 } from '../src/utils/migrations';
+import {
+  cleanPhoneNumber,
+  getStandardIndian10Digit,
+  isValidIndianPhone,
+  getWhatsAppPhone,
+  getGymInitials,
+} from '../src/utils/format';
+import { GymSettings, GymBackupData, DatabaseEnvelope, Member, PaymentTransaction } from '../src/types';
 
 describe('Local Data Integrity & Backup/Restore Safety', () => {
   it('advances sequences correctly on backup restore to prevent ID collisions', () => {
@@ -127,5 +135,56 @@ describe('Local Data Integrity & Backup/Restore Safety', () => {
     expect(envelope.receiptSeq).toBeGreaterThanOrEqual(1001);
     expect(envelope.memberSeq).toBeGreaterThanOrEqual(101);
     expect(envelope.settings.gymName).toBe('Royal Gym');
+  });
+
+  it('safely handles null/undefined phone and gymName inputs without crashing', () => {
+    expect(cleanPhoneNumber(undefined)).toBe('');
+    expect(cleanPhoneNumber(null)).toBe('');
+    expect(getStandardIndian10Digit(undefined)).toBe('');
+    expect(isValidIndianPhone(null)).toBe(true);
+    expect(getWhatsAppPhone(undefined)).toBe('');
+    expect(getGymInitials(null)).toBe('RG');
+  });
+
+  it('normalizes malformed backup member and payment fields during migration', () => {
+    const malformedMember = {
+      id: 42 as unknown as string,
+      fullName: null as unknown as string,
+      phone: 9876543210 as unknown as string,
+      dueAmount: 'abc' as unknown as number,
+      totalPaid: undefined as unknown as number,
+      planFee: '600' as unknown as number,
+      admissionFee: null as unknown as number,
+      lastBilledPeriod: 12345 as unknown as string,
+    } as Partial<Member> as Member;
+
+    const malformedPayment = {
+      id: null as unknown as string,
+      amount: 'not-a-number' as unknown as number,
+      dateStr: 20261209 as unknown as string,
+      mode: 'CARD' as unknown as 'CASH',
+      status: 'UNKNOWN' as unknown as 'Completed',
+      dateGroup: 'BAD_GROUP' as unknown as 'EARLIER',
+    } as Partial<PaymentTransaction> as PaymentTransaction;
+
+    const migrated = migrateToV3({
+      members: [malformedMember],
+      payments: [malformedPayment],
+    });
+
+    expect(migrated.members).toHaveLength(1);
+    expect(migrated.members[0].id).toBe('42');
+    expect(migrated.members[0].fullName).toBe('Member');
+    expect(migrated.members[0].phone).toBe('9876543210');
+    expect(migrated.members[0].initials).toBe('ME');
+    expect(migrated.members[0].dueAmount).toBe(0);
+    expect(migrated.members[0].planFee).toBe(600);
+    expect(migrated.members[0].status).toBe('PAID');
+
+    expect(migrated.payments).toHaveLength(1);
+    expect(migrated.payments[0].amount).toBe(0);
+    expect(migrated.payments[0].mode).toBe('UPI');
+    expect(migrated.payments[0].status).toBe('Completed');
+    expect(migrated.payments[0].dateGroup).toBe('EARLIER');
   });
 });

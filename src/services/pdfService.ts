@@ -1,5 +1,6 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { Member, GymSettings, FinancialStats, PaymentReceipt, PaymentTransaction } from '../types';
 import { formatRupees, formatDate, formatTime, getGymInitials } from '../utils/format';
@@ -57,15 +58,78 @@ async function deliverPdf(html: string, title: string): Promise<void> {
     base64: false,
   });
 
-  const canShare = await Sharing.isAvailableAsync();
-  if (canShare) {
-    await Sharing.shareAsync(uri, {
-      mimeType: 'application/pdf',
-      dialogTitle: title,
-      UTI: 'com.adobe.pdf',
-    });
-  } else {
+  try {
+    const canShare = await Sharing.isAvailableAsync();
+    if (canShare) {
+      await Sharing.shareAsync(uri, {
+        mimeType: 'application/pdf',
+        dialogTitle: title,
+        UTI: 'com.adobe.pdf',
+      });
+    } else {
+      await Print.printAsync({ html });
+    }
+  } finally {
+    await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+  }
+}
+
+async function savePdfHtmlToDevice(
+  html: string,
+  baseFileName: string,
+  webTitle: string
+): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    await deliverPdf(html, webTitle);
+    return true;
+  }
+
+  const { uri } = await Print.printToFileAsync({
+    html,
+    base64: false,
+  });
+
+  try {
+    if (Platform.OS === 'android') {
+      let initialDirUri: string | undefined;
+      try {
+        initialDirUri = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
+      } catch {
+        // Fallback to default folder picker root
+      }
+
+      const permissions = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(
+        initialDirUri
+      );
+      if (!permissions.granted) return false;
+
+      const base64Pdf = await FileSystem.readAsStringAsync(uri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      const destUri = await FileSystem.StorageAccessFramework.createFileAsync(
+        permissions.directoryUri,
+        baseFileName,
+        'application/pdf'
+      );
+      await FileSystem.StorageAccessFramework.writeAsStringAsync(destUri, base64Pdf, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      return true;
+    }
+
+    const canShare = await Sharing.isAvailableAsync();
+    if (canShare) {
+      await Sharing.shareAsync(uri, {
+        mimeType: 'application/pdf',
+        dialogTitle: webTitle,
+        UTI: 'com.adobe.pdf',
+      });
+      return true;
+    }
     await Print.printAsync({ html });
+    return true;
+  } finally {
+    await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
   }
 }
 
@@ -99,9 +163,7 @@ export interface MonthlyStatementPdfParams {
  * Generates and downloads/shares a complete, branded monthly payment statement PDF
  * containing summary KPI cards, itemized transaction ledger, and authority sign-off.
  */
-export async function generateAndShareMonthlyStatementPdf(
-  params: MonthlyStatementPdfParams
-): Promise<void> {
+function buildMonthlyStatementHtml(params: MonthlyStatementPdfParams): string {
   const {
     settings,
     monthString,
@@ -206,7 +268,7 @@ export async function generateAndShareMonthlyStatementPdf(
     </tr>
   `;
 
-  const html = `
+  return `
     <!DOCTYPE html>
     <html lang="en">
     <head>
@@ -557,10 +619,37 @@ export async function generateAndShareMonthlyStatementPdf(
     </body>
     </html>
   `;
+}
 
+/**
+ * Generates and shares/opens a complete, branded monthly payment statement PDF
+ * containing summary KPI cards, itemized transaction ledger, and authority sign-off.
+ */
+export async function generateAndShareMonthlyStatementPdf(
+  params: MonthlyStatementPdfParams
+): Promise<void> {
+  const html = buildMonthlyStatementHtml(params);
   await deliverPdf(
     html,
-    `${settings.gymName || 'Royal Gym'} — Statement ${monthString} (PDF)`
+    `${params.settings.gymName || 'Royal Gym'} — Statement ${params.monthString} (PDF)`
+  );
+}
+
+/**
+ * Generates and saves the monthly payment statement PDF directly to local device storage
+ * (Android Downloads / user-chosen folder via Storage Access Framework).
+ * Returns false if the user cancels the folder selection dialog.
+ */
+export async function saveMonthlyStatementPdfToDevice(
+  params: MonthlyStatementPdfParams
+): Promise<boolean> {
+  const html = buildMonthlyStatementHtml(params);
+  const safeMonth = params.monthString.replace(/[^a-zA-Z0-9]+/g, '_');
+  const fileName = `Royal_Gym_Statement_${safeMonth}`;
+  return savePdfHtmlToDevice(
+    html,
+    fileName,
+    `${params.settings.gymName || 'Royal Gym'} — Statement ${params.monthString} (PDF)`
   );
 }
 
@@ -931,7 +1020,7 @@ export async function generateThermalReceiptPdfUri(receipt: PaymentReceipt): Pro
         <div class="dashed"></div>
         <div class="row"><span class="label">Total Fee:</span><span class="val">${escapeHtml(formatRupees(receipt.totalFee ?? (receipt.amount + receipt.remainingDue)))}</span></div>
         <div class="row"><span class="label">Received:</span><span class="val" style="color: #C5A059;">${escapeHtml(formatRupees(receipt.amount))} via ${escapeHtml(receipt.mode)}</span></div>
-        <div class="row"><span class="label">Balance (Baki):</span><span class="val" style="color: ${receipt.remainingDue > 0 ? '#DC2626' : '#10B981'};">${escapeHtml(formatRupees(receipt.remainingDue))}</span></div>
+        <div class="row"><span class="label">${receipt.remainingDue > 0 ? 'Balance Due:' : 'Balance:'}</span><span class="val" style="color: ${receipt.remainingDue > 0 ? '#DC2626' : '#10B981'};">${escapeHtml(formatRupees(receipt.remainingDue))}</span></div>
         <div class="stamp-wrap"><span class="stamp">${stampText}</span></div>
         <div class="thanks">Thank You</div>
       </div>

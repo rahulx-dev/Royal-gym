@@ -1,5 +1,13 @@
 import { StyleSheet } from 'react-native';
 import { Colors } from '../constants/colors';
+import { Fonts } from '../constants/typography';
+import {
+  GlassEmeraldButton,
+  GlassPillButton,
+  GlassPrimaryButton,
+  GlassRoseButton,
+  GlassSurface,
+} from '../constants/glass';
 
 export const styles = StyleSheet.create({
   overlay: {
@@ -8,7 +16,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: Colors.surface.card,
+    ...GlassSurface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
@@ -48,14 +56,14 @@ export const styles = StyleSheet.create({
   },
   sheetTitle: {
     fontSize: 20,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: Colors.text.primary,
   },
   closeBtn: {
+    ...GlassPillButton,
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: Colors.surface.muted,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -70,13 +78,13 @@ export const styles = StyleSheet.create({
   },
   label: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.muted,
     letterSpacing: 0.8,
   },
   searchAllLink: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#007AFF',
   },
 
@@ -107,7 +115,7 @@ export const styles = StyleSheet.create({
   },
   selectedAvatarText: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#007AFF',
   },
   selectedMemberInfo: {
@@ -116,12 +124,13 @@ export const styles = StyleSheet.create({
   },
   selectedMemberName: {
     fontSize: 17,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: Colors.text.primary,
     marginBottom: 2,
   },
   selectedMemberSub: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
     marginBottom: 4,
   },
@@ -140,7 +149,7 @@ export const styles = StyleSheet.create({
   },
   dueAlertBadgeText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.status.danger,
   },
   paidBadge: {
@@ -154,23 +163,23 @@ export const styles = StyleSheet.create({
   },
   paidBadgeText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.status.successDark,
   },
   changeActionPill: {
+    ...GlassPillButton,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.status.infoSubtle,
+    backgroundColor: 'rgba(235, 245, 255, 0.92)',
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 12,
-    borderWidth: 1,
     borderColor: '#BFDBFE',
   },
   changeActionText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#007AFF',
   },
 
@@ -180,7 +189,7 @@ export const styles = StyleSheet.create({
   },
   quickSelectHeader: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.tertiary,
     letterSpacing: 0.6,
     marginBottom: 6,
@@ -193,15 +202,13 @@ export const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   quickChip: {
+    ...GlassPillButton,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface.muted,
     borderRadius: 18,
     paddingVertical: 6,
     paddingHorizontal: 10,
     gap: 6,
-    borderWidth: 1,
-    borderColor: 'transparent',
   },
   quickChipActive: {
     backgroundColor: Colors.status.infoSubtle,
@@ -220,7 +227,7 @@ export const styles = StyleSheet.create({
   },
   quickAvatarText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#475569',
   },
   quickAvatarTextActive: {
@@ -228,32 +235,30 @@ export const styles = StyleSheet.create({
   },
   quickChipName: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#334155',
   },
   quickChipNameActive: {
     color: '#007AFF',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   quickChipDue: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#EF4444',
   },
   quickChipDueActive: {
     color: '#007AFF',
   },
   moreMembersBtn: {
+    ...GlassPillButton,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 18,
-    backgroundColor: Colors.surface.input,
-    borderWidth: 1,
-    borderColor: Colors.surface.inputBorder,
   },
   moreMembersText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.muted,
   },
 
@@ -272,17 +277,17 @@ export const styles = StyleSheet.create({
   dueBannerLabel: {
     fontSize: 11,
     color: '#9F1239',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 0.6,
   },
   dueBannerAmount: {
     fontSize: 24,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#BE123C',
     marginTop: 2,
   },
   fillFullBtn: {
-    backgroundColor: '#E11D48',
+    ...GlassRoseButton,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 12,
@@ -290,7 +295,7 @@ export const styles = StyleSheet.create({
   fillFullBtnText: {
     color: Colors.text.inverse,
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 
   /* Advance Banner */
@@ -308,17 +313,17 @@ export const styles = StyleSheet.create({
   advanceBannerLabel: {
     fontSize: 11,
     color: '#166534',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 0.6,
   },
   advanceBannerSub: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#15803D',
     marginTop: 2,
   },
   fillAdvanceBtn: {
-    backgroundColor: '#16A34A',
+    ...GlassEmeraldButton,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 12,
@@ -326,7 +331,7 @@ export const styles = StyleSheet.create({
   fillAdvanceBtnText: {
     color: Colors.text.inverse,
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   amtChipAdvance: {
     backgroundColor: '#F0FDF4',
@@ -334,7 +339,7 @@ export const styles = StyleSheet.create({
   },
   amtChipAdvanceText: {
     color: '#15803D',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 
   /* Amount Input */
@@ -350,14 +355,14 @@ export const styles = StyleSheet.create({
   },
   rupeePrefix: {
     fontSize: 26,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: Colors.text.muted,
     marginRight: 8,
   },
   amountInput: {
     flex: 1,
     fontSize: 26,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: Colors.text.primary,
     paddingVertical: 14,
   },
@@ -369,22 +374,23 @@ export const styles = StyleSheet.create({
     marginBottom: 14,
   },
   amtChip: {
-    backgroundColor: Colors.surface.muted,
+    ...GlassPillButton,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 12,
   },
   amtChipText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#475569',
   },
   amtChipHighlight: {
     backgroundColor: '#DEF7EC',
+    borderColor: '#86EFAC',
   },
   amtChipHighlightText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.status.successDark,
   },
 
@@ -397,7 +403,7 @@ export const styles = StyleSheet.create({
   },
   modeCard: {
     flex: 1,
-    backgroundColor: Colors.surface.input,
+    backgroundColor: 'rgba(248, 250, 252, 0.9)',
     borderWidth: 1.5,
     borderColor: Colors.surface.inputBorder,
     borderRadius: 18,
@@ -415,7 +421,7 @@ export const styles = StyleSheet.create({
   },
   modeCardText: {
     fontSize: 14.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.muted,
   },
   modeCardTextSelectedUpi: {
@@ -434,13 +440,14 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     fontSize: 15,
+    fontFamily: Fonts.regular,
     color: Colors.text.primary,
     marginTop: 6,
   },
 
   /* Submit Button */
   submitBtn: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -448,16 +455,11 @@ export const styles = StyleSheet.create({
     height: 56,
     borderRadius: 18,
     marginTop: 22,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
   },
   submitBtnText: {
     color: Colors.text.inverse,
     fontSize: 17,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 
   /* Searchable Member Picker */
@@ -472,11 +474,12 @@ export const styles = StyleSheet.create({
   },
   pickerTitle: {
     fontSize: 20,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: Colors.text.primary,
   },
   pickerSubtitle: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
     marginTop: 2,
   },
@@ -493,14 +496,17 @@ export const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 15,
+    fontFamily: Fonts.regular,
     color: Colors.text.primary,
   },
   pickerFilterTrack: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface.muted,
+    backgroundColor: 'rgba(241, 245, 249, 0.85)',
     borderRadius: 12,
     padding: 3,
     marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
   },
   pickerFilterTab: {
     flex: 1,
@@ -510,7 +516,7 @@ export const styles = StyleSheet.create({
     borderRadius: 10,
   },
   pickerFilterTabActive: {
-    backgroundColor: Colors.surface.card,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
@@ -519,16 +525,16 @@ export const styles = StyleSheet.create({
   },
   pickerFilterText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: Colors.text.muted,
   },
   pickerFilterTextActiveRed: {
     color: Colors.status.danger,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   pickerFilterTextActiveBlue: {
     color: '#007AFF',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   pickerListContent: {
     paddingBottom: 20,
@@ -562,7 +568,7 @@ export const styles = StyleSheet.create({
   },
   rowAvatarText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#334155',
   },
   rowAvatarTextSelected: {
@@ -574,12 +580,13 @@ export const styles = StyleSheet.create({
   },
   rowMemberName: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.primary,
     marginBottom: 2,
   },
   rowMemberSub: {
     fontSize: 12.5,
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
   },
   rowRight: {
@@ -595,7 +602,7 @@ export const styles = StyleSheet.create({
   },
   rowDueText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.status.danger,
   },
   rowPaidBadge: {
@@ -606,7 +613,7 @@ export const styles = StyleSheet.create({
   },
   rowPaidText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.status.successDark,
   },
   checkIconCircle: {
@@ -625,11 +632,12 @@ export const styles = StyleSheet.create({
   },
   emptyStateTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#475569',
   },
   emptyStateSub: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: Colors.text.tertiary,
   },
 });

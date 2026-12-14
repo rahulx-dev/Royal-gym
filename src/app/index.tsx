@@ -1,22 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ActivityIndicator,
   TextInput,
-  TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
+import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { ShieldCheck, Copy, Check, Lock } from 'lucide-react-native';
 import { playTaptic } from '../utils/haptics';
 import { useGym } from '../context/GymContext';
+import { GlassScreenBackdrop } from '../components/GlassScreenBackdrop';
+import { RoyalCrestLogo } from '../components/GlassIconBadge';
+import { ScalePressable } from '../components/animated/ScalePressable';
+import { Fonts } from '../constants/typography';
+import { GlassPrimaryButton, GlassSurface } from '../constants/glass';
 import {
   getDeviceCode,
   isDeviceActivated,
@@ -26,7 +30,10 @@ import {
 
 export default function RootIndex() {
   const router = useRouter();
-  const { isHydrated, setSessionUnlocked, members } = useGym();
+  const reducedMotion = useReducedMotion();
+  const { isHydrated, setSessionUnlocked } = useGym();
+  const activateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [deviceCode, setDeviceCode] = useState('');
@@ -66,14 +73,22 @@ export default function RootIndex() {
     return () => {
       isMounted = false;
     };
-  }, [isHydrated, router, setSessionUnlocked, members]);
+  }, [isHydrated, router, setSessionUnlocked]);
+
+  useEffect(() => {
+    return () => {
+      if (activateTimerRef.current) clearTimeout(activateTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const handleCopyDeviceCode = async () => {
     if (!deviceCode) return;
     playTaptic('selection');
     await Clipboard.setStringAsync(deviceCode);
     setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2500);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setIsCopied(false), 2500);
   };
 
   const handleActivate = async () => {
@@ -88,8 +103,9 @@ export default function RootIndex() {
     setErrorMessage('');
     playTaptic('light');
 
+    if (activateTimerRef.current) clearTimeout(activateTimerRef.current);
     // Small delay for tactile UX response
-    setTimeout(async () => {
+    activateTimerRef.current = setTimeout(async () => {
       const isValid = verifyActivationCode(trimmed, deviceCode);
       if (isValid) {
         try {
@@ -113,13 +129,14 @@ export default function RootIndex() {
   if (checkingStatus || !isHydrated) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#B38A38" />
+        <ActivityIndicator size="large" color="#0066FF" />
       </View>
     );
   }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <GlassScreenBackdrop />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -127,98 +144,105 @@ export default function RootIndex() {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Logo & Header */}
-          <View style={styles.header}>
-            <Image
-              source={require('../../assets/images/icon.png')}
-              style={styles.logo}
-              resizeMode="contain"
-            />
-            <Text style={styles.brandTitle}>ROYAL GYM</Text>
-            <Text style={styles.brandSubtitle}>Device License Activation</Text>
-            <Text style={styles.description}>
-              This copy of Royal Gym requires a one-time offline activation key to unlock on this device.
-            </Text>
-          </View>
-
-          {/* Device ID Display Card */}
-          <View style={styles.codeCard}>
-            <View style={styles.codeHeaderRow}>
-              <View style={styles.codeLabelGroup}>
-                <Lock size={14} color="#8E8E93" strokeWidth={2.2} />
-                <Text style={styles.codeLabel}>YOUR DEVICE CODE</Text>
+          <Animated.View
+            entering={reducedMotion ? undefined : FadeInDown.duration(300)}
+          >
+            {/* Logo & Header */}
+            <View style={styles.header}>
+              <RoyalCrestLogo mode="dumbbell" size={62} showCrownSeal style={{ marginBottom: 14 }} />
+              <Text style={styles.brandTitle}>Royal Gym</Text>
+              <View style={styles.subtitlePill}>
+                <Text style={styles.brandSubtitle}>DEVICE LICENSE ACTIVATION</Text>
               </View>
-              <TouchableOpacity
-                style={[styles.copyBtn, isCopied && styles.copyBtnSuccess]}
-                onPress={handleCopyDeviceCode}
-                activeOpacity={0.7}
-              >
-                {isCopied ? (
-                  <>
-                    <Check size={14} color="#10B981" strokeWidth={2.4} />
-                    <Text style={styles.copyBtnTextSuccess}>Copied</Text>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={14} color="#1C1C1E" strokeWidth={2.2} />
-                    <Text style={styles.copyBtnText}>Copy</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+              <Text style={styles.description}>
+                Enter your one-time offline activation key to unlock this device.
+              </Text>
             </View>
 
-            <Text style={styles.codeText}>{deviceCode || '••••-••••'}</Text>
-            <Text style={styles.codeHelpText}>
-              Share this 8-character code with your administrator to receive your offline key.
-            </Text>
-          </View>
-
-          {/* Activation Key Input */}
-          <View style={styles.inputSection}>
-            <Text style={styles.inputLabel}>ENTER ACTIVATION KEY</Text>
-            <TextInput
-              style={[styles.textInput, Boolean(errorMessage) && styles.inputError]}
-              placeholder="XXXXX-XXXXX"
-              placeholderTextColor="#94A3B8"
-              value={keyInput}
-              onChangeText={(text) => {
-                setKeyInput(text.toUpperCase());
-                if (errorMessage) setErrorMessage('');
-              }}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              spellCheck={false}
-              returnKeyType="done"
-              onSubmitEditing={handleActivate}
-            />
-            {Boolean(errorMessage) && (
-              <Text style={styles.errorText}>{errorMessage}</Text>
-            )}
-          </View>
-
-          {/* Activate Button */}
-          <TouchableOpacity
-            style={[styles.activateBtn, isActivating && styles.btnDisabled]}
-            onPress={handleActivate}
-            disabled={isActivating}
-            activeOpacity={0.85}
-          >
-            {isActivating ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <View style={styles.btnContent}>
-                <ShieldCheck size={18} color="#FFFFFF" strokeWidth={2.4} />
-                <Text style={styles.activateBtnText}>Activate App</Text>
+            {/* Device ID Display Card */}
+            <View style={styles.codeCard}>
+              <View style={styles.codeHeaderRow}>
+                <View style={styles.codeLabelGroup}>
+                  <Lock size={13} color="#64748B" strokeWidth={2.2} />
+                  <Text style={styles.codeLabel}>YOUR DEVICE CODE</Text>
+                </View>
+                <ScalePressable
+                  style={[styles.copyBtn, isCopied && styles.copyBtnSuccess]}
+                  onPress={handleCopyDeviceCode}
+                  scaleTo={0.95}
+                  haptic="none"
+                >
+                  {isCopied ? (
+                    <>
+                      <Check size={13} color="#15803D" strokeWidth={2.5} />
+                      <Text style={styles.copyBtnTextSuccess}>Copied</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={13} color="#1E293B" strokeWidth={2.2} />
+                      <Text style={styles.copyBtnText}>Copy</Text>
+                    </>
+                  )}
+                </ScalePressable>
               </View>
-            )}
-          </TouchableOpacity>
 
-          <View style={styles.footerHelp}>
-            <Text style={styles.footerText}>
-              100% Offline • Works without internet connection
-            </Text>
-          </View>
+              <Text style={styles.codeText} selectable>
+                {deviceCode || '••••-••••'}
+              </Text>
+              <Text style={styles.codeHelpText}>
+                Share this 8-character code with your administrator to receive your key.
+              </Text>
+            </View>
+
+            {/* Activation Key Input */}
+            <View style={styles.inputSection}>
+              <Text style={styles.inputLabel}>ENTER ACTIVATION KEY</Text>
+              <TextInput
+                style={[styles.textInput, Boolean(errorMessage) && styles.inputError]}
+                placeholder="XXXXX-XXXXX"
+                placeholderTextColor="#94A3B8"
+                value={keyInput}
+                onChangeText={(text) => {
+                  setKeyInput(text.toUpperCase());
+                  if (errorMessage) setErrorMessage('');
+                }}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                spellCheck={false}
+                returnKeyType="done"
+                onSubmitEditing={handleActivate}
+              />
+              {Boolean(errorMessage) && (
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              )}
+            </View>
+
+            {/* Activate Button */}
+            <ScalePressable
+              style={[styles.activateBtn, isActivating && styles.btnDisabled]}
+              onPress={handleActivate}
+              disabled={isActivating}
+              scaleTo={0.97}
+              haptic="none"
+            >
+              {isActivating ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <View style={styles.btnContent}>
+                  <ShieldCheck size={18} color="#FFFFFF" strokeWidth={2.3} />
+                  <Text style={styles.activateBtnText}>Activate App</Text>
+                </View>
+              )}
+            </ScalePressable>
+
+            <View style={styles.footerHelp}>
+              <Text style={styles.footerText}>
+                100% Offline • Works without internet connection
+              </Text>
+            </View>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -228,79 +252,68 @@ export default function RootIndex() {
 const styles = StyleSheet.create({
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: '#EEF3FB',
     justifyContent: 'center',
     alignItems: 'center',
   },
   safeArea: {
     flex: 1,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: '#EEF3FB',
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 28,
-    paddingVertical: 32,
+    paddingHorizontal: 22,
+    paddingVertical: 28,
     width: '100%',
     maxWidth: 440,
     alignSelf: 'center',
   },
   header: {
     alignItems: 'center',
-    marginBottom: 28,
-  },
-  logo: {
-    width: 84,
-    height: 84,
-    borderRadius: 20,
-    marginBottom: 16,
+    marginBottom: 24,
   },
   brandTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    color: '#111827',
-    marginBottom: 4,
+    fontSize: 28,
+    fontFamily: Fonts.extraBold,
+    letterSpacing: -0.6,
+    color: '#0F172A',
+    marginBottom: 8,
   },
-  brandSubtitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#B38A38',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+  subtitlePill: {
+    backgroundColor: 'rgba(0, 102, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 102, 255, 0.16)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     marginBottom: 10,
   },
+  brandSubtitle: {
+    fontSize: 11,
+    fontFamily: Fonts.bold,
+    color: '#0066FF',
+    letterSpacing: 0.9,
+  },
   description: {
-    fontSize: 13,
-    color: '#6B7280',
+    fontSize: 13.5,
+    fontFamily: Fonts.regular,
+    color: '#64748B',
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 19,
     maxWidth: 290,
   },
   codeCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 22,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.04,
-        shadowRadius: 12,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+    ...GlassSurface,
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 20,
   },
   codeHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 12,
   },
   codeLabelGroup: {
     flexDirection: 'row',
@@ -309,65 +322,70 @@ const styles = StyleSheet.create({
   },
   codeLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#64748B',
-    letterSpacing: 1.2,
+    letterSpacing: 1,
   },
   copyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
     backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   copyBtnSuccess: {
     backgroundColor: '#DCFCE7',
+    borderColor: '#BBF7D0',
   },
   copyBtnText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1E293B',
   },
   copyBtnTextSuccess: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#16A34A',
+    fontFamily: Fonts.semiBold,
+    color: '#15803D',
   },
   codeText: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: 27,
+    fontFamily: Fonts.extraBold,
     letterSpacing: 3,
     color: '#0F172A',
     fontVariant: ['tabular-nums'],
     marginBottom: 8,
   },
   codeHelpText: {
-    fontSize: 12,
-    color: '#94A3B8',
-    lineHeight: 16,
+    fontSize: 12.5,
+    fontFamily: Fonts.regular,
+    color: '#64748B',
+    lineHeight: 17,
   },
   inputSection: {
-    marginBottom: 20,
+    marginBottom: 18,
   },
   inputLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#475569',
-    letterSpacing: 1.2,
+    letterSpacing: 1.1,
     marginBottom: 8,
+    marginLeft: 2,
   },
   textInput: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    height: 54,
     fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: 2,
+    fontFamily: Fonts.bold,
+    letterSpacing: 2.4,
     color: '#0F172A',
     textAlign: 'center',
   },
@@ -378,28 +396,17 @@ const styles = StyleSheet.create({
   errorText: {
     marginTop: 6,
     fontSize: 12,
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
     color: '#EF4444',
     textAlign: 'center',
   },
   activateBtn: {
-    backgroundColor: '#0F172A',
-    borderRadius: 14,
+    ...GlassPrimaryButton,
+    borderRadius: 16,
     paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 3,
-      },
-    }),
   },
   btnDisabled: {
     opacity: 0.7,
@@ -411,7 +418,7 @@ const styles = StyleSheet.create({
   },
   activateBtnText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#FFFFFF',
     letterSpacing: 0.5,
   },
@@ -421,6 +428,6 @@ const styles = StyleSheet.create({
   footerText: {
     fontSize: 12,
     color: '#94A3B8',
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
   },
 });

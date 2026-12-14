@@ -1,16 +1,29 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Modal,
   View,
   Text,
   StyleSheet,
   Pressable,
-  TouchableOpacity,
   Platform,
 } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import LottieView from 'lottie-react-native';
 import { ANIMATION_ASSETS } from '../constants/animations';
 import { playTaptic } from '../utils/haptics';
+import { Fonts } from '../constants/typography';
+import { GlassPrimaryButton, GlassRoseButton } from '../constants/glass';
+import { ScalePressable } from './animated/ScalePressable';
+
+const SHEET_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
 export interface RoyalActionSheetOption {
   id: string;
@@ -41,11 +54,39 @@ export const RoyalActionSheet: React.FC<RoyalActionSheetProps> = ({
   cancelText = 'Cancel',
   inline = false,
 }) => {
+  const reducedMotion = useReducedMotion();
+  const backdropOpacity = useSharedValue(0);
+  const sheetTranslateY = useSharedValue(40);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (reducedMotion) {
+      backdropOpacity.set(1);
+      sheetTranslateY.set(0);
+      return;
+    }
+    backdropOpacity.set(0);
+    sheetTranslateY.set(40);
+    backdropOpacity.set(withTiming(1, { duration: 180, easing: SHEET_EASE }));
+    sheetTranslateY.set(
+      withSpring(0, { damping: 24, stiffness: 300, reduceMotion: ReduceMotion.System })
+    );
+  }, [visible, reducedMotion, backdropOpacity, sheetTranslateY]);
+
+  const backdropAnimStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.get(),
+  }));
+
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: sheetTranslateY.get() }],
+  }));
+
   if (!visible) return null;
 
   const content = (
-    <Pressable style={styles.backdrop} onPress={onCancel}>
-      <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
+    <Animated.View style={[styles.backdrop, backdropAnimStyle]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} />
+      <Animated.View style={[styles.card, cardAnimStyle]}>
         {/* Subtle Top iOS Drag Indicator Handle */}
         <View style={styles.dragHandle} />
 
@@ -56,10 +97,11 @@ export const RoyalActionSheet: React.FC<RoyalActionSheetProps> = ({
         {/* Action Options List */}
         <View style={styles.optionsList}>
           {options.map((opt) => (
-            <TouchableOpacity
+            <ScalePressable
               key={opt.id}
               style={styles.optionRow}
-              activeOpacity={0.7}
+              scaleTo={0.98}
+              haptic="none"
               onPress={() => {
                 if (opt.destructive) {
                   playTaptic('warning');
@@ -88,23 +130,24 @@ export const RoyalActionSheet: React.FC<RoyalActionSheetProps> = ({
                   <Text style={styles.optionSubtitle}>{opt.subtitle}</Text>
                 )}
               </View>
-            </TouchableOpacity>
+            </ScalePressable>
           ))}
         </View>
 
         {/* Centered iOS Cancel Button */}
-        <TouchableOpacity
+        <ScalePressable
           style={styles.cancelBtn}
-          activeOpacity={0.7}
+          scaleTo={0.97}
+          haptic="none"
           onPress={() => {
             playTaptic('light');
             onCancel();
           }}
         >
           <Text style={styles.cancelText}>{cancelText}</Text>
-        </TouchableOpacity>
-      </Pressable>
-    </Pressable>
+        </ScalePressable>
+      </Animated.View>
+    </Animated.View>
   );
 
   if (inline) {
@@ -151,11 +194,40 @@ export const RoyalAlertDialog: React.FC<RoyalAlertDialogProps> = ({
   destructive = false,
   inline = false,
 }) => {
+  const reducedMotion = useReducedMotion();
+  const backdropOpacity = useSharedValue(0);
+  const dialogScale = useSharedValue(0.94);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (reducedMotion) {
+      backdropOpacity.set(1);
+      dialogScale.set(1);
+      return;
+    }
+    backdropOpacity.set(0);
+    dialogScale.set(0.94);
+    backdropOpacity.set(withTiming(1, { duration: 170, easing: SHEET_EASE }));
+    dialogScale.set(
+      withSpring(1, { damping: 24, stiffness: 320, reduceMotion: ReduceMotion.System })
+    );
+  }, [visible, reducedMotion, backdropOpacity, dialogScale]);
+
+  const backdropAnimStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.get(),
+  }));
+
+  const dialogAnimStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.get(),
+    transform: [{ scale: dialogScale.get() }],
+  }));
+
   if (!visible) return null;
 
   const content = (
-    <Pressable style={styles.backdrop} onPress={onCancel || onConfirm}>
-      <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
+    <Animated.View style={[styles.backdrop, backdropAnimStyle]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onCancel || onConfirm} />
+      <Animated.View style={[styles.card, dialogAnimStyle]}>
         <View style={styles.dragHandle} />
 
         {destructive ? (
@@ -177,12 +249,13 @@ export const RoyalAlertDialog: React.FC<RoyalAlertDialogProps> = ({
         <Text style={styles.headerSubtitle}>{message}</Text>
 
         <View style={styles.dialogButtonsContainer}>
-          <TouchableOpacity
+          <ScalePressable
             style={[
               styles.dialogPrimaryBtn,
               destructive ? styles.destructiveBtn : styles.primaryBtn,
             ]}
-            activeOpacity={0.8}
+            scaleTo={0.97}
+            haptic="none"
             onPress={() => {
               if (destructive) playTaptic('warning');
               else playTaptic('selection');
@@ -190,23 +263,24 @@ export const RoyalAlertDialog: React.FC<RoyalAlertDialogProps> = ({
             }}
           >
             <Text style={styles.dialogPrimaryBtnText}>{confirmText}</Text>
-          </TouchableOpacity>
+          </ScalePressable>
 
           {Boolean(cancelText && onCancel) && (
-            <TouchableOpacity
+            <ScalePressable
               style={styles.cancelBtn}
-              activeOpacity={0.7}
+              scaleTo={0.97}
+              haptic="none"
               onPress={() => {
                 playTaptic('light');
                 onCancel?.();
               }}
             >
               <Text style={styles.cancelText}>{cancelText}</Text>
-            </TouchableOpacity>
+            </ScalePressable>
           )}
         </View>
-      </Pressable>
-    </Pressable>
+      </Animated.View>
+    </Animated.View>
   );
 
   if (inline) {
@@ -239,16 +313,23 @@ const styles = StyleSheet.create({
     zIndex: 9999,
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.90)',
     borderRadius: 28,
+    borderWidth: 1,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.9)' : 'rgba(255, 255, 255, 0.96)',
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
-    shadowRadius: 25,
-    elevation: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.16,
+    shadowRadius: 28,
+    elevation: 12,
+    ...Platform.select({
+      web: {
+        backdropFilter: 'blur(24px) saturate(180%)',
+      },
+    }),
   },
   dragHandle: {
     width: 38,
@@ -260,7 +341,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#111827',
     textAlign: 'center',
     letterSpacing: -0.3,
@@ -268,6 +349,7 @@ const styles = StyleSheet.create({
   },
   headerSubtitle: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: '#6B7280',
     textAlign: 'center',
     marginBottom: 16,
@@ -302,7 +384,7 @@ const styles = StyleSheet.create({
   },
   optionTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
     letterSpacing: -0.2,
   },
@@ -311,6 +393,7 @@ const styles = StyleSheet.create({
   },
   optionSubtitle: {
     fontSize: 13,
+    fontFamily: Fonts.regular,
     color: '#6B7280',
     marginTop: 2,
     lineHeight: 18,
@@ -323,7 +406,7 @@ const styles = StyleSheet.create({
   },
   cancelText: {
     fontSize: 17,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#007AFF',
   },
   dialogButtonsContainer: {
@@ -335,21 +418,16 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    elevation: 2,
   },
   primaryBtn: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   destructiveBtn: {
-    backgroundColor: '#FF3B30',
+    ...GlassRoseButton,
   },
   dialogPrimaryBtnText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#FFFFFF',
     letterSpacing: -0.2,
   },

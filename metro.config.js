@@ -8,4 +8,8 @@ if (process.env.EXPO_PUBLIC_SENTRY_DSN) {
   config = getDefaultConfig(__dirname);
 }
 
+if (!config.resolver.assetExts.includes('wasm')) {
+  config.resolver.assetExts.push('wasm');
+}
+
 module.exports = config;

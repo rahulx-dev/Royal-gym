@@ -14,9 +14,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Dumbbell, MapPin, Phone, IndianRupee, Sparkles, Check } from 'lucide-react-native';
 import { Colors } from '../constants/colors';
 import { useGym } from '../context/GymContext';
-import { cleanPhoneNumber, isValidIndianPhone } from '../utils/format';
+import { cleanPhoneNumber, getStandardIndian10Digit, isValidIndianPhone } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { RoyalAlertDialog } from './RoyalActionSheet';
+import { Fonts } from '../constants/typography';
+import { GlassGoldButton, GlassSurface } from '../constants/glass';
 
 const STORAGE_KEY_SETUP_ONBOARDING_DONE = '@royal_gym_setup_onboarding_done';
 
@@ -37,15 +39,16 @@ export const FirstRunSetupModal: React.FC = () => {
     (async () => {
       try {
         const done = await AsyncStorage.getItem(STORAGE_KEY_SETUP_ONBOARDING_DONE);
-        // Show only on first run if not previously done and member directory is fresh
-        if (!done && members.length === 0 && isMounted) {
+        const hasConfiguredProfile = Boolean(settings.gymName && settings.gymName.trim());
+        // Show only on first run if not previously done, fresh directory, and no existing profile
+        if (!done && members.length === 0 && !hasConfiguredProfile && isMounted) {
           setGymName('');
           setPhone('');
           setAddress('');
           setMonthlyFee('');
           setAdmissionFee('');
           setVisible(true);
-        } else if (members.length > 0 && isMounted) {
+        } else if ((members.length > 0 || hasConfiguredProfile) && isMounted) {
           setVisible(false);
         }
       } catch {
@@ -55,16 +58,7 @@ export const FirstRunSetupModal: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [
-    isHydrated,
-    members.length,
-    settings.gymName,
-    settings.phone,
-    settings.gymAddress,
-    settings.location,
-    settings.monthlyFee,
-    settings.admissionFee,
-  ]);
+  }, [isHydrated, members.length, settings.gymName]);
 
   const handleSave = async () => {
     playTaptic('success');
@@ -82,8 +76,17 @@ export const FirstRunSetupModal: React.FC = () => {
       });
       return;
     }
-    const cleanedPhone = cleanPhoneNumber(phone.trim());
-    const trimmedPhone = cleanedPhone && isValidIndianPhone(cleanedPhone) ? cleanedPhone : '';
+    const rawPhoneInput = phone.trim();
+    const cleanedPhone = cleanPhoneNumber(rawPhoneInput);
+    if (rawPhoneInput && !isValidIndianPhone(cleanedPhone)) {
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Mobile Number',
+        message: 'Mobile number must be a 10-digit number starting with 6, 7, 8, or 9.',
+      });
+      return;
+    }
+    const trimmedPhone = cleanedPhone ? getStandardIndian10Digit(cleanedPhone) : '';
     const trimmedAddress = address.trim();
 
     // Synchronize 1-Month plan fee if present
@@ -121,7 +124,11 @@ export const FirstRunSetupModal: React.FC = () => {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.sheet}>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+          >
             <View style={styles.headerBadge}>
               <Sparkles size={14} color={Colors.gold.dark} />
               <Text style={styles.headerBadgeText}>FIRST RUN SETUP</Text>
@@ -231,6 +238,7 @@ export const FirstRunSetupModal: React.FC = () => {
         </View>
       </KeyboardAvoidingView>
       <RoyalAlertDialog
+        inline
         visible={alertDialog.visible}
         title={alertDialog.title}
         message={alertDialog.message}
@@ -247,7 +255,10 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: Colors.surface.card,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    ...GlassSurface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 22,
@@ -273,13 +284,13 @@ const styles = StyleSheet.create({
   },
   headerBadgeText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.gold.deep,
     letterSpacing: 0.6,
   },
   title: {
     fontSize: 24,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: Colors.text.primary,
     textAlign: 'center',
     letterSpacing: -0.4,
@@ -287,6 +298,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 13.5,
+    fontFamily: Fonts.regular,
     color: Colors.text.muted,
     textAlign: 'center',
     lineHeight: 19,
@@ -298,7 +310,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: Colors.text.muted,
     letterSpacing: 0.6,
     marginBottom: 6,
@@ -321,10 +333,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     color: Colors.text.primary,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
   },
   saveBtn: {
-    backgroundColor: Colors.gold.primary,
+    ...GlassGoldButton,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -332,16 +344,11 @@ const styles = StyleSheet.create({
     height: 52,
     borderRadius: 16,
     marginTop: 14,
-    shadowColor: Colors.gold.primary,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
   },
   saveBtnText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   helperText: {
     fontSize: 11.5,

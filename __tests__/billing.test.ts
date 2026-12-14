@@ -4,11 +4,19 @@ import {
   processRecurringBilling,
   calculateCustomPaymentDues,
   parsePaymentDate,
+  resolveAdmissionStatus,
+  resolveSyncedAnchorForStoredDue,
+  resolveEffectiveReceipt,
+  applyRefundToMember,
+  getDaysUntilNextDue,
+  isMemberDueSoon,
+  pruneSettledPendingHistory,
 } from '../src/utils/billing';
 import {
   calculateNextDueDate,
   parseFlexibleDate,
   migrateToV3,
+  resolvePlanDurationMonths,
 } from '../src/utils/migrations';
 import { Member, GymSettings, PaymentTransaction } from '../src/types';
 
@@ -508,6 +516,475 @@ describe('Money & Billing Logic — processRecurringBilling', () => {
   });
 });
 
+describe('resolveAdmissionStatus on member edits', () => {
+  it('never marks Pending admission as Paid when remainingDue is 0 if totalPaid is less than admissionFee', () => {
+    expect(
+      resolveAdmissionStatus({
+        currentStatus: 'Pending',
+        admissionFee: 500,
+        totalPaid: 0,
+        remainingDue: 0,
+        netPlanFee: 500,
+        preservePaidIfCovered: true,
+      })
+    ).toBe('Pending');
+  });
+
+  it('marks Pending admission as Paid when admissionFee is reduced to 0 or totalPaid covers admissionFee', () => {
+    expect(
+      resolveAdmissionStatus({
+        currentStatus: 'Pending',
+        admissionFee: 0,
+        totalPaid: 0,
+        remainingDue: 500,
+        netPlanFee: 500,
+        preservePaidIfCovered: true,
+      })
+    ).toBe('Paid');
+
+    expect(
+      resolveAdmissionStatus({
+        currentStatus: 'Pending',
+        admissionFee: 500,
+        totalPaid: 500,
+        remainingDue: 500,
+        netPlanFee: 500,
+        preservePaidIfCovered: true,
+      })
+    ).toBe('Paid');
+  });
+
+  it('preserves Waived status and preserves Paid status for covered members even with multi-month arrears', () => {
+    expect(
+      resolveAdmissionStatus({
+        currentStatus: 'Waived',
+        admissionFee: 500,
+        totalPaid: 0,
+        remainingDue: 500,
+        netPlanFee: 500,
+        preservePaidIfCovered: true,
+      })
+    ).toBe('Waived');
+
+    expect(
+      resolveAdmissionStatus({
+        currentStatus: 'Paid',
+        admissionFee: 500,
+        totalPaid: 1000,
+        remainingDue: 1000,
+        netPlanFee: 500,
+        preservePaidIfCovered: true,
+      })
+    ).toBe('Paid');
+  });
+
+  it('marks signup admission Paid when initial partial payment covers admissionFee and remainingDue <= netPlanFee', () => {
+    expect(
+      resolveAdmissionStatus({
+        currentStatus: 'Pending',
+        admissionFee: 500,
+        totalPaid: 700,
+        remainingDue: 300,
+        netPlanFee: 500,
+      })
+    ).toBe('Paid');
+  });
+});
+
+describe('resolveSyncedAnchorForStoredDue', () => {
+  it('excludes unpaid admission fee so Pay-Later dues never jump an extra free month', () => {
+    const synced = resolveSyncedAnchorForStoredDue({
+      baseAnchor: '2026-12-08',
+      storedDue: 1300, // 800 admission + 500 1M plan
+      netPlanCharge: 500,
+      admissionStatus: 'Pending',
+      admissionFee: 800,
+      totalPaid: 0,
+      durationMonths: 1,
+      preferredDay: 8,
+    });
+    expect(synced).toBe('2026-12-08');
+  });
+
+  it('handles partial admission paid without skipping an extra month', () => {
+    const synced = resolveSyncedAnchorForStoredDue({
+      baseAnchor: '2026-12-08',
+      storedDue: 1000, // 500 remaining admission + 500 1M plan
+      netPlanCharge: 500,
+      admissionStatus: 'Pending',
+      admissionFee: 800,
+      totalPaid: 300,
+      durationMonths: 1,
+      preferredDay: 8,
+    });
+    expect(synced).toBe('2026-12-08');
+  });
+
+  it('advances anchor across genuine multi-cycle accrued plan arrears', () => {
+    const synced = resolveSyncedAnchorForStoredDue({
+      baseAnchor: '2026-10-08',
+      storedDue: 1500, // 3 monthly cycles
+      netPlanCharge: 500,
+      admissionStatus: 'Paid',
+      admissionFee: 800,
+      totalPaid: 800,
+      durationMonths: 1,
+      preferredDay: 8,
+    });
+    expect(synced).toBe('2026-12-08');
+  });
+});
+
+describe('resolveEffectiveReceipt & legacy migration compatibility', () => {
+  it('updates refunded slip remainingDue using HIS-REF or postRefundDue for screen, WhatsApp, and PDF', () => {
+    const staleReceipt = {
+      receiptNumber: 'RG-2026-1010',
+      date: '08 Dec 2026',
+      time: '10:00 AM',
+      memberName: 'Aman Kumar',
+      phone: '9876543210',
+      memberId: 'M-101',
+      amount: 500,
+      totalFee: 500,
+      mode: 'UPI' as const,
+      plan: '1 Month Plan',
+      gymName: 'Royal Gym',
+      location: 'Bokaro',
+      remainingDue: 0, // Pre-refund snapshot
+    };
+
+    const refundedTxn: PaymentTransaction = {
+      id: 'TXN-1010',
+      receiptNumber: 'RG-2026-1010',
+      memberId: 'M-101',
+      memberName: 'Aman Kumar',
+      memberPhone: '9876543210',
+      memberInitials: 'AK',
+      amount: 500,
+      mode: 'UPI',
+      dateGroup: 'TODAY',
+      dateStr: '08 Dec 2026',
+      time: '10:00 AM',
+      status: 'Refunded',
+      remainingBalance: 0,
+    };
+
+    const memberWithLegacyRefundHistory = createMockMember({
+      dueAmount: 500,
+      history: [
+        {
+          id: 'HIS-REF-123',
+          monthYear: 'December 2026',
+          date: '08 Dec 2026',
+          status: 'Pending',
+          details: 'Payment Refunded: ₹500 (RG-2026-1010)',
+          amount: 0,
+          totalFee: 500,
+          remainingBalance: 500,
+          receiptNumber: 'RG-2026-1010',
+        },
+      ],
+    });
+
+    const resolved = resolveEffectiveReceipt(
+      staleReceipt,
+      refundedTxn,
+      memberWithLegacyRefundHistory
+    );
+
+    expect(resolved.isRefunded).toBe(true);
+    expect(resolved.effectiveRemainingDue).toBe(500);
+    expect(resolved.effectiveReceipt.status).toBe('Refunded');
+    expect(resolved.effectiveReceipt.remainingDue).toBe(500);
+  });
+
+  it('keeps remainingDue 0 when cancelling an Advance Credit auto-renewal', () => {
+    const staleReceipt = {
+      receiptNumber: 'RG-ADV-1',
+      date: '08 Dec 2026',
+      time: '10:00 AM',
+      memberName: 'Aman Kumar',
+      phone: '9876543210',
+      memberId: 'M-101',
+      amount: 500,
+      totalFee: 500,
+      mode: 'UPI' as const,
+      subMode: 'Advance Credit',
+      plan: '1 Month Plan',
+      gymName: 'Royal Gym',
+      location: 'Bokaro',
+      remainingDue: 0,
+    };
+
+    const advTxn: PaymentTransaction = {
+      id: 'TXN-ADV-1',
+      receiptNumber: 'RG-ADV-1',
+      memberId: 'M-101',
+      memberName: 'Aman Kumar',
+      memberPhone: '9876543210',
+      memberInitials: 'AK',
+      amount: 500,
+      mode: 'UPI',
+      subMode: 'Advance Credit',
+      dateGroup: 'TODAY',
+      dateStr: '08 Dec 2026',
+      time: '10:00 AM',
+      status: 'Refunded',
+      remainingBalance: 0,
+    };
+
+    const resolved = resolveEffectiveReceipt(staleReceipt, advTxn, createMockMember({ dueAmount: 0 }));
+    expect(resolved.isRefunded).toBe(true);
+    expect(resolved.effectiveRemainingDue).toBe(0);
+  });
+
+  it('migrates legacy v1/v2 PAID member without admissionStatus and preserves Paid on unrelated edits', () => {
+    const legacyMember = {
+      id: 'M-LEGACY',
+      fullName: 'Legacy User',
+      phone: '9876543210',
+      initials: 'LU',
+      status: 'PAID',
+      dueAmount: 0,
+      dueStatusText: 'Fees Cleared',
+      plan: '1 Month Plan',
+      planFee: 0, // Explicit zero fee must not revert to 500
+      totalPaid: 0,
+      joinedDate: '10 Jan 2025',
+      admissionFee: 500,
+      history: [],
+    } as unknown as Member;
+
+    const migrated = migrateToV3({
+      members: [legacyMember],
+      payments: [],
+      settings: mockSettings,
+    });
+
+    expect(migrated.members[0].admissionStatus).toBe('Paid');
+    expect(migrated.members[0].planFee).toBe(0);
+
+    expect(
+      resolveAdmissionStatus({
+        currentStatus: migrated.members[0].admissionStatus,
+        admissionFee: 500,
+        totalPaid: 0,
+        remainingDue: 0,
+        netPlanFee: 500,
+        preservePaidIfCovered: true,
+      })
+    ).toBe('Paid');
+  });
+
+  it('restores exact clamped month-end anchor (e.g., 31 Jan) when refunding a Cash/UPI advance payment', () => {
+    const member = createMockMember({
+      nextDueDate: '2026-02-28', // Stepped forward from 2026-01-31
+      totalPaid: 1000,
+      planFee: 500,
+      dueAmount: 0,
+      advanceCredit: 0,
+    });
+    const advPayTxn: PaymentTransaction = {
+      id: 'TXN-ADV-CASH',
+      receiptNumber: 'RG-2026-1099',
+      memberId: 'M-101',
+      memberName: 'Aman Kumar',
+      memberPhone: '9876543210',
+      memberInitials: 'AK',
+      amount: 500,
+      mode: 'UPI',
+      dateGroup: 'TODAY',
+      dateStr: '15 Jan 2026',
+      time: '10:00 AM',
+      status: 'Completed',
+      createdAt: new Date(2026, 0, 15, 10, 0, 0).toISOString(),
+      previousNextDueDate: '2026-01-31',
+    };
+
+    const refunded = applyRefundToMember(
+      member,
+      advPayTxn,
+      'Refund advance',
+      mockSettings,
+      new Date(2026, 0, 16, 10, 0, 0)
+    );
+    expect(refunded.nextDueDate).toBe('2026-01-31');
+    expect(refunded.dueAmount).toBe(0);
+    expect(refunded.advanceCredit).toBeUndefined();
+  });
+
+  it('resolves custom membership plan durations dynamically from settings', () => {
+    const customSettings: GymSettings = {
+      ...mockSettings,
+      plans: [
+        ...mockSettings.plans,
+        { id: 'plan_custom', name: 'Half Yearly VIP', durationMonths: 6, fee: 2700 },
+      ],
+    };
+    expect(resolvePlanDurationMonths('Half Yearly VIP', customSettings)).toBe(6);
+  });
+
+  it('detects Due Soon (next 3 days) only for settled active members not covered by advance', () => {
+    const refDate = new Date(2026, 11, 10, 12, 0, 0); // 2026-12-10
+    const dueIn2Days = createMockMember({
+      status: 'PAID',
+      dueAmount: 0,
+      nextDueDate: '2026-12-12',
+    });
+    const dueToday = createMockMember({
+      status: 'PAID',
+      dueAmount: 0,
+      nextDueDate: '2026-12-10',
+    });
+    const dueIn4Days = createMockMember({
+      status: 'PAID',
+      dueAmount: 0,
+      nextDueDate: '2026-12-14',
+    });
+    const alreadyPending = createMockMember({
+      status: 'PENDING',
+      dueAmount: 500,
+      nextDueDate: '2026-12-11',
+    });
+    const coveredByAdvance = createMockMember({
+      status: 'PAID',
+      dueAmount: 0,
+      planFee: 500,
+      advanceCredit: 500,
+      nextDueDate: '2026-12-11',
+    });
+    const absentMember = createMockMember({
+      status: 'PAID',
+      dueAmount: 0,
+      isAbsent: true,
+      nextDueDate: '2026-12-11',
+    });
+
+    expect(getDaysUntilNextDue(dueIn2Days, refDate)).toBe(2);
+    expect(isMemberDueSoon(dueIn2Days, mockSettings, 3, refDate)).toBe(true);
+    expect(isMemberDueSoon(dueToday, mockSettings, 3, refDate)).toBe(true);
+    expect(isMemberDueSoon(dueIn4Days, mockSettings, 3, refDate)).toBe(false);
+    expect(isMemberDueSoon(alreadyPending, mockSettings, 3, refDate)).toBe(false);
+    expect(isMemberDueSoon(coveredByAdvance, mockSettings, 3, refDate)).toBe(false);
+    expect(isMemberDueSoon(absentMember, mockSettings, 3, refDate)).toBe(false);
+  });
+});
+
 function statusTextCheck(text: string): boolean {
   return text === 'Due ₹300';
 }
+
+describe('Settled Pending Due Slip Pruning', () => {
+  it('removes 4 Dec Pending due slip once paid in full while keeping Cleared & Refund audit history', () => {
+    const history = [
+      {
+        id: 'H-ACCRUE-DEC',
+        monthYear: 'December 2026',
+        date: '04 Dec 2026',
+        status: 'Pending' as const,
+        details: '04 Dec • Plan Fee Accrued for December 2026 (₹500)',
+        amount: 0,
+        totalFee: 500,
+        remainingBalance: 500,
+      },
+      {
+        id: 'HIS-REF-OLD',
+        monthYear: 'November 2026',
+        date: '10 Nov 2026',
+        status: 'Pending' as const,
+        details: 'Payment Refunded: ₹500 (RG-1001) - Mistake',
+        amount: 0,
+        totalFee: 500,
+        remainingBalance: 500,
+        receiptNumber: 'RG-1001',
+      },
+      {
+        id: 'HIS-NOV',
+        monthYear: 'November 2026',
+        date: '04 Nov 2026',
+        status: 'Cleared' as const,
+        details: '1 Month Plan fee cleared',
+        amount: 500,
+        totalFee: 500,
+        remainingBalance: 0,
+      },
+    ];
+
+    const cleaned = pruneSettledPendingHistory(history, 0, 'December 2026');
+    expect(cleaned.map((h) => h.id)).toEqual(['HIS-REF-OLD', 'HIS-NOV']);
+  });
+
+  it('prunes redundant accrual slip during partial payment and cleans settled legacy history in migrateToV3', () => {
+    const partialPruned = pruneSettledPendingHistory(
+      [
+        {
+          id: 'H-ACCRUE-DEC',
+          monthYear: 'December 2026',
+          date: '04 Dec 2026',
+          status: 'Pending',
+          details: 'Plan Fee Accrued',
+          amount: 0,
+          totalFee: 500,
+          remainingBalance: 500,
+        },
+        {
+          id: 'HIS-NOV',
+          monthYear: 'November 2026',
+          date: '04 Nov 2026',
+          status: 'Cleared',
+          details: 'Cleared',
+          amount: 500,
+          totalFee: 500,
+          remainingBalance: 0,
+        },
+      ],
+      300,
+      'December 2026'
+    );
+    expect(partialPruned.map((h) => h.id)).toEqual(['HIS-NOV']);
+
+    const migrated = migrateToV3({
+      members: [
+        {
+          id: 'M-1',
+          fullName: 'Vikram',
+          phone: '9876543210',
+          initials: 'V',
+          status: 'PAID',
+          dueStatusText: 'Fees Cleared',
+          dueAmount: 0,
+          plan: '1 Month Plan',
+          planFee: 500,
+          totalPaid: 500,
+          joinedDate: '04 Nov 2026',
+          nextDueDate: '2027-01-04',
+          history: [
+            {
+              id: 'H-ACCRUE-OLD',
+              monthYear: 'December 2026',
+              date: '04 Dec 2026',
+              status: 'Pending',
+              details: '04 Dec • Plan Fee Accrued',
+              amount: 0,
+              totalFee: 500,
+              remainingBalance: 500,
+            },
+            {
+              id: 'HIS-CLEARED-DEC',
+              monthYear: 'December 2026',
+              date: '05 Dec 2026',
+              status: 'Cleared',
+              details: 'Fee cleared',
+              amount: 500,
+              totalFee: 500,
+              remainingBalance: 0,
+            },
+          ],
+        },
+      ],
+      payments: [],
+      settings: mockSettings,
+    });
+    expect(migrated.members[0].history.map((h) => h.id)).toEqual(['HIS-CLEARED-DEC']);
+  });
+});

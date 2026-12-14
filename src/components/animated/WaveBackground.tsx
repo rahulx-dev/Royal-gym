@@ -2,8 +2,10 @@ import React, { useEffect } from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
+  cancelAnimation,
   useSharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   withRepeat,
   withTiming,
   Easing,
@@ -18,6 +20,7 @@ export const WaveBackground: React.FC<WaveBackgroundProps> = ({
   color = '#10B981',
   duration = 8000,
 }) => {
+  const reducedMotion = useReducedMotion();
   const { width: screenWidth } = useWindowDimensions();
   const waveWidth = Math.max(screenWidth, 400);
 
@@ -25,37 +28,54 @@ export const WaveBackground: React.FC<WaveBackgroundProps> = ({
   const translateX2 = useSharedValue(-waveWidth / 2);
 
   useEffect(() => {
-    translateX1.value = 0;
-    translateX2.value = -waveWidth / 2;
+    if (reducedMotion) {
+      cancelAnimation(translateX1);
+      cancelAnimation(translateX2);
+      translateX1.set(0);
+      translateX2.set(-waveWidth / 2);
+      return;
+    }
 
-    translateX1.value = withRepeat(
-      withTiming(-waveWidth, {
-        duration,
-        easing: Easing.linear,
-      }),
-      -1,
-      false
+    translateX1.set(0);
+    translateX2.set(-waveWidth / 2);
+
+    translateX1.set(
+      withRepeat(
+        withTiming(-waveWidth, {
+          duration,
+          easing: Easing.linear,
+        }),
+        -1,
+        false
+      )
     );
 
-    translateX2.value = withRepeat(
-      withTiming(0, {
-        duration: duration * 1.3,
-        easing: Easing.linear,
-      }),
-      -1,
-      false
+    translateX2.set(
+      withRepeat(
+        withTiming(0, {
+          duration: duration * 1.3,
+          easing: Easing.linear,
+        }),
+        -1,
+        false
+      )
     );
-  }, [duration, waveWidth, translateX1, translateX2]);
+
+    return () => {
+      cancelAnimation(translateX1);
+      cancelAnimation(translateX2);
+    };
+  }, [duration, waveWidth, reducedMotion, translateX1, translateX2]);
 
   const wave1Style = useAnimatedStyle(() => {
     return {
-      transform: [{ translateX: translateX1.value }],
+      transform: [{ translateX: translateX1.get() }],
     };
   });
 
   const wave2Style = useAnimatedStyle(() => {
     return {
-      transform: [{ translateX: translateX2.value }],
+      transform: [{ translateX: translateX2.get() }],
     };
   });
 

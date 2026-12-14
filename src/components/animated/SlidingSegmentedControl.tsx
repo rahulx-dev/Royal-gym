@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,12 +9,19 @@ import {
   ViewStyle,
   Platform,
 } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
+  withTiming,
+  Easing,
+  ReduceMotion,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import { playTaptic } from '../../utils/haptics';
+import { Fonts } from '../../constants/typography';
 
 export interface TabItem {
   key: string;
@@ -30,24 +37,122 @@ interface SlidingSegmentedControlProps {
   style?: StyleProp<ViewStyle>;
 }
 
+const SEG_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+
+interface SegmentedTabButtonProps {
+  tab: TabItem;
+  isActive: boolean;
+  onPress: () => void;
+  reducedMotion: boolean;
+}
+
+const SegmentedTabButton: React.FC<SegmentedTabButtonProps> = ({
+  tab,
+  isActive,
+  onPress,
+  reducedMotion,
+}) => {
+  const pressScale = useSharedValue(1);
+
+  const animatedContentStyle = useAnimatedStyle(() => {
+    return {
+      transform: [{ scale: pressScale.get() }],
+    };
+  });
+
+  const handlePressIn = () => {
+    if (!reducedMotion) {
+      pressScale.set(withTiming(0.95, { duration: 80, easing: SEG_EASE }));
+    }
+  };
+
+  const handlePressOut = () => {
+    if (!reducedMotion) {
+      pressScale.set(
+        withSpring(1, {
+          duration: 180,
+          dampingRatio: 0.84,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
+    }
+  };
+
+  return (
+    <Pressable
+      style={styles.tabButton}
+      onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      android_ripple={{ color: 'transparent' }}
+      accessibilityRole="tab"
+      accessibilityState={isActive ? { selected: true } : {}}
+    >
+      <Animated.View style={[styles.tabContentRow, animatedContentStyle]} pointerEvents="none">
+        {tab.dotColor ? (
+          <View
+            style={[
+              styles.indicatorDot,
+              { backgroundColor: tab.dotColor },
+              isActive && styles.indicatorDotActive,
+            ]}
+          />
+        ) : null}
+
+        <Text
+          style={[
+            styles.tabLabel,
+            isActive ? styles.tabLabelActive : styles.tabLabelInactive,
+          ]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          allowFontScaling={false}
+        >
+          {tab.label}
+        </Text>
+
+        {typeof tab.count === 'number' && (
+          <View
+            style={[
+              styles.countBadge,
+              isActive ? styles.countBadgeActive : styles.countBadgeInactive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.countText,
+                isActive ? styles.countTextActive : styles.countTextInactive,
+              ]}
+              allowFontScaling={false}
+            >
+              {tab.count}
+            </Text>
+          </View>
+        )}
+      </Animated.View>
+    </Pressable>
+  );
+};
+
 export const SlidingSegmentedControl: React.FC<SlidingSegmentedControlProps> = ({
   tabs,
   activeKey,
   onChange,
   style,
 }) => {
+  const reducedMotion = useReducedMotion();
   const [containerWidth, setContainerWidth] = useState(0);
-  const pillTranslateX = useSharedValue(0);
+  const pillTranslateX = useSharedValue(4);
   const pillWidth = useSharedValue(0);
+  const prevIndexRef = useRef(-1);
 
-  const activeIndex = Math.max(
-    0,
-    tabs.findIndex((t) => t.key === activeKey)
-  );
+  const rawMatchIndex = tabs.findIndex((t) => t.key === activeKey);
+  const hasMatchedTab = rawMatchIndex >= 0;
+  const activeIndex = Math.max(0, rawMatchIndex);
 
   const handleContainerLayout = (e: LayoutChangeEvent) => {
     const width = e.nativeEvent.layout.width;
-    if (width > 0) {
+    if (width > 0 && Math.abs(width - containerWidth) > 0.5) {
       setContainerWidth(width);
     }
   };
@@ -59,90 +164,89 @@ export const SlidingSegmentedControl: React.FC<SlidingSegmentedControlProps> = (
       const tabWidth = availableWidth / tabs.length;
 
       const targetX = horizontalPadding + activeIndex * tabWidth;
-      pillWidth.value = tabWidth;
+      pillWidth.set(tabWidth);
+      const hasMoved = prevIndexRef.current !== -1 && prevIndexRef.current !== activeIndex;
+      prevIndexRef.current = activeIndex;
 
-      pillTranslateX.value = withSpring(targetX, {
-        damping: 24,
-        stiffness: 280,
-        mass: 0.7,
-      });
+      if (reducedMotion || !hasMoved) {
+        pillTranslateX.set(targetX);
+        return;
+      }
+
+      pillTranslateX.set(
+        withSpring(targetX, {
+          duration: 230,
+          dampingRatio: 0.85,
+          overshootClamping: true,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
     }
-  }, [activeIndex, containerWidth, tabs.length, pillTranslateX, pillWidth]);
+  }, [activeIndex, containerWidth, tabs.length, reducedMotion, pillTranslateX, pillWidth]);
 
   const animatedPillStyle = useAnimatedStyle(() => {
     return {
-      width: pillWidth.value,
-      transform: [{ translateX: pillTranslateX.value }],
+      width: pillWidth.get(),
+      transform: [{ translateX: pillTranslateX.get() }],
     };
   });
 
   return (
     <View style={[styles.container, style]} onLayout={handleContainerLayout}>
-      {/* Animated Sliding Pill */}
-      {containerWidth > 0 && (
-        <Animated.View style={[styles.slidingPill, animatedPillStyle]} />
+      {/* Frosted Glass Track Backdrop (iOS hardware BlurView; fast clean track on Android) */}
+      {Platform.OS === 'ios' && (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <BlurView
+            tint="systemChromeMaterialLight"
+            intensity={76}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+      )}
+      {Platform.OS !== 'android' && (
+        <LinearGradient
+          colors={['rgba(255, 255, 255, 0.56)', 'rgba(241, 245, 249, 0.28)']}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+      )}
+
+      {/* Animated Liquid-Glass Sliding Pill */}
+      {containerWidth > 0 && hasMatchedTab && (
+        <Animated.View style={[styles.slidingPill, animatedPillStyle]} pointerEvents="none">
+          {Platform.OS !== 'android' && (
+            <>
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0.98)', 'rgba(248, 250, 252, 0.92)']}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.pillTopHighlight} />
+            </>
+          )}
+        </Animated.View>
       )}
 
       {/* Tab Buttons */}
-      <View style={styles.tabsRow}>
+      <View style={styles.tabsRow} pointerEvents="box-none">
         {tabs.map((tab) => {
           const isActive = tab.key === activeKey;
           return (
-            <Pressable
+            <SegmentedTabButton
               key={tab.key}
-              style={styles.tabButton}
+              tab={tab}
+              isActive={isActive}
+              reducedMotion={reducedMotion}
               onPress={() => {
                 if (!isActive) {
                   playTaptic('selection');
                   onChange(tab.key);
                 }
               }}
-              android_ripple={{ color: 'transparent' }}
-            >
-              <View style={styles.tabContentRow}>
-                {tab.dotColor ? (
-                  <View
-                    style={[
-                      styles.indicatorDot,
-                      { backgroundColor: tab.dotColor },
-                      isActive && styles.indicatorDotActive,
-                    ]}
-                  />
-                ) : null}
-
-                <Text
-                  style={[
-                    styles.tabLabel,
-                    isActive ? styles.tabLabelActive : styles.tabLabelInactive,
-                  ]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit={true}
-                  minimumFontScale={0.85}
-                  allowFontScaling={false}
-                >
-                  {tab.label}
-                </Text>
-
-                {typeof tab.count === 'number' && (
-                  <View
-                    style={[
-                      styles.countBadge,
-                      isActive ? styles.countBadgeActive : styles.countBadgeInactive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.countText,
-                        isActive ? styles.countTextActive : styles.countTextInactive,
-                      ]}
-                      allowFontScaling={false}
-                    >
-                      {tab.count}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </Pressable>
+            />
           );
         })}
       </View>
@@ -152,33 +256,67 @@ export const SlidingSegmentedControl: React.FC<SlidingSegmentedControlProps> = (
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#EDEDF2',
-    borderRadius: 14,
+    backgroundColor: Platform.select({
+      ios: 'rgba(255, 255, 255, 0.44)',
+      android: '#E5ECF6',
+      web: 'rgba(255, 255, 255, 0.60)',
+    }),
+    borderRadius: 18,
     padding: 4,
     position: 'relative',
-    height: 44,
+    height: 46,
     justifyContent: 'center',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.9)' : 'rgba(255, 255, 255, 0.94)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.05,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 0,
+      },
+      web: {
+        backdropFilter: 'blur(20px) saturate(180%)',
+        boxShadow: '0 4px 14px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.94)',
+      },
+    }),
   },
   slidingPill: {
     position: 'absolute',
     top: 4,
     bottom: 4,
+    borderRadius: 13,
     backgroundColor: '#FFFFFF',
-    borderRadius: 11,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.8)' : 'rgba(255, 255, 255, 0.98)',
     ...Platform.select({
       ios: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 2 },
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 3 },
         shadowOpacity: 0.1,
-        shadowRadius: 4,
+        shadowRadius: 8,
       },
       android: {
-        elevation: 2,
+        elevation: 1,
       },
       web: {
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
+        boxShadow: '0 3px 12px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1)',
       },
     }),
+  },
+  pillTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 10,
+    right: 10,
+    height: 1.5,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 1)',
   },
   tabsRow: {
     flexDirection: 'row',
@@ -189,61 +327,73 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
+    minWidth: 0,
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+      },
+    }),
   },
   tabContentRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: 0,
+    maxWidth: '100%',
     gap: 3,
   },
   indicatorDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    opacity: 0.7,
+    opacity: 0.75,
+    flexShrink: 0,
   },
   indicatorDotActive: {
     opacity: 1,
-    transform: [{ scale: 1.15 }],
+    transform: [{ scale: 1.18 }],
   },
   tabLabel: {
     fontSize: 13,
     letterSpacing: -0.2,
+    flexShrink: 1,
   },
   tabLabelActive: {
-    fontWeight: '700',
-    color: '#111827',
+    fontFamily: Fonts.bold,
+    color: '#0F172A',
   },
   tabLabelInactive: {
-    fontWeight: '500',
-    color: '#6B7280',
+    fontFamily: Fonts.semiBold,
+    color: '#64748B',
   },
   countBadge: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
     paddingVertical: 1.5,
     borderRadius: 10,
     minWidth: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   countBadgeActive: {
-    backgroundColor: 'rgba(0, 0, 0, 0.06)',
+    backgroundColor: 'rgba(0, 122, 255, 0.12)',
   },
   countBadgeInactive: {
-    backgroundColor: 'rgba(0, 0, 0, 0.04)',
+    backgroundColor: 'rgba(15, 23, 42, 0.05)',
   },
   countText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontFamily: Fonts.bold,
+    fontVariant: ['tabular-nums'],
   },
   countTextActive: {
-    color: '#111827',
+    color: '#007AFF',
   },
   countTextInactive: {
-    color: '#8E8E93',
+    color: '#64748B',
   },
 });

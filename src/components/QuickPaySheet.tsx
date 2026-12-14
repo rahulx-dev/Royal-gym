@@ -1,5 +1,4 @@
-/* eslint-disable react-hooks/immutability */
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Modal,
   View,
@@ -13,14 +12,21 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
   withTiming,
-  runOnJS,
+  Easing,
+  ReduceMotion,
+  useReducedMotion,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Banknote, QrCode, ChevronRight, X, Clock } from 'lucide-react-native';
 import { Member } from '../types';
 import { formatRupees } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
 import { MemberAvatar } from './MemberAvatar';
+import { Fonts } from '../constants/typography';
+import { GlassPillButton } from '../constants/glass';
+
+const SHEET_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
 interface QuickPaySheetProps {
   member: Member | null;
@@ -35,49 +41,76 @@ export const QuickPaySheet: React.FC<QuickPaySheetProps> = ({
   onClose,
   onSelectMode,
 }) => {
+  const reducedMotion = useReducedMotion();
   const translateY = useSharedValue(400);
   const backdropOpacity = useSharedValue(0);
+  const hasActedRef = useRef(false);
 
   useEffect(() => {
     if (visible && member) {
+      hasActedRef.current = false;
       playTaptic('light');
-      backdropOpacity.value = withTiming(1, { duration: 200 });
-      translateY.value = withSpring(0, {
-        damping: 24,
-        stiffness: 280,
-        mass: 0.8,
-      });
+      if (reducedMotion) {
+        backdropOpacity.set(1);
+        translateY.set(0);
+        return;
+      }
+      backdropOpacity.set(withTiming(1, { duration: 190, easing: SHEET_EASE }));
+      translateY.set(
+        withSpring(0, {
+          duration: 300,
+          dampingRatio: 0.85,
+          overshootClamping: true,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
     } else {
-      translateY.value = 400;
-      backdropOpacity.value = 0;
+      translateY.set(400);
+      backdropOpacity.set(0);
     }
-  }, [visible, member, translateY, backdropOpacity]);
+  }, [visible, member, reducedMotion, translateY, backdropOpacity]);
 
   const handleClose = () => {
-    backdropOpacity.value = withTiming(0, { duration: 150 });
-    translateY.value = withTiming(380, { duration: 150 }, (finished) => {
-      if (finished) {
-        runOnJS(onClose)();
-      }
-    });
+    if (hasActedRef.current) return;
+    hasActedRef.current = true;
+    if (reducedMotion) {
+      onClose();
+      return;
+    }
+    backdropOpacity.set(withTiming(0, { duration: 150, easing: SHEET_EASE }));
+    translateY.set(
+      withTiming(380, { duration: 170, easing: SHEET_EASE }, (finished) => {
+        if (finished) {
+          scheduleOnRN(onClose);
+        }
+      })
+    );
   };
 
   const handleSelect = (mode: 'CASH' | 'UPI') => {
+    if (hasActedRef.current) return;
+    hasActedRef.current = true;
     playTaptic('selection');
-    backdropOpacity.value = withTiming(0, { duration: 120 });
-    translateY.value = withTiming(380, { duration: 120 }, (finished) => {
-      if (finished) {
-        runOnJS(onSelectMode)(mode);
-      }
-    });
+    if (reducedMotion) {
+      onSelectMode(mode);
+      return;
+    }
+    backdropOpacity.set(withTiming(0, { duration: 120, easing: SHEET_EASE }));
+    translateY.set(
+      withTiming(380, { duration: 140, easing: SHEET_EASE }, (finished) => {
+        if (finished) {
+          scheduleOnRN(onSelectMode, mode);
+        }
+      })
+    );
   };
 
   const animatedBackdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
+    opacity: backdropOpacity.get(),
   }));
 
   const animatedSheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+    transform: [{ translateY: translateY.get() }],
   }));
 
   if (!visible || !member) return null;
@@ -228,28 +261,31 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.42)',
   },
   sheetContainer: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.90)',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    borderTopWidth: 1,
+    borderColor: Platform.OS === 'android' ? 'rgba(226, 232, 240, 0.9)' : 'rgba(255, 255, 255, 0.96)',
     paddingTop: 12,
     paddingBottom: Platform.OS === 'ios' ? 36 : 24,
     paddingHorizontal: 20,
     ...Platform.select({
       ios: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: -4 },
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: -6 },
         shadowOpacity: 0.12,
-        shadowRadius: 16,
+        shadowRadius: 20,
       },
       android: {
         elevation: 16,
       },
       web: {
-        boxShadow: '0 -8px 30px rgba(0, 0, 0, 0.12)',
+        backdropFilter: 'blur(24px) saturate(180%)',
+        boxShadow: '0 -8px 30px rgba(15, 23, 42, 0.14)',
         maxWidth: 520,
         width: '100%',
         alignSelf: 'center',
-        borderRadius: 28,
+        borderRadius: 30,
         marginBottom: 20,
       },
     }),
@@ -263,13 +299,13 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   closeButton: {
+    ...GlassPillButton,
     position: 'absolute',
     top: 14,
     right: 18,
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#F3F4F6',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -297,7 +333,7 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#4F46E5',
   },
   memberMeta: {
@@ -305,15 +341,15 @@ const styles = StyleSheet.create({
   },
   memberName: {
     fontSize: 17,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
     letterSpacing: -0.3,
   },
   memberPlan: {
     fontSize: 12.5,
+    fontFamily: Fonts.medium,
     color: '#6B7280',
     marginTop: 2,
-    fontWeight: '500',
   },
   dueHighlightCard: {
     backgroundColor: '#FFF1F2',
@@ -331,7 +367,7 @@ const styles = StyleSheet.create({
   },
   dueLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#BE123C',
     letterSpacing: 0.8,
   },
@@ -346,18 +382,18 @@ const styles = StyleSheet.create({
   },
   statusPillText: {
     fontSize: 10.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#E11D48',
   },
   dueAmountText: {
     fontSize: 28,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#9F1239',
     letterSpacing: -0.5,
   },
   sectionTitle: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#6B7280',
     letterSpacing: 0.8,
     marginBottom: 10,
@@ -373,15 +409,15 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 18,
     borderWidth: 1.5,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
   cashCard: {
     borderColor: 'rgba(16, 185, 129, 0.25)',
-    backgroundColor: '#F0FDF4',
+    backgroundColor: 'rgba(240, 253, 244, 0.92)',
   },
   upiCard: {
     borderColor: 'rgba(0, 102, 255, 0.25)',
-    backgroundColor: '#F0F7FF',
+    backgroundColor: 'rgba(240, 247, 255, 0.92)',
   },
   iconCircle: {
     width: 44,
@@ -402,7 +438,7 @@ const styles = StyleSheet.create({
   },
   optionTitle: {
     fontSize: 15.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
     letterSpacing: -0.2,
   },
@@ -410,7 +446,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6B7280',
     marginTop: 2,
-    fontWeight: '400',
+    fontFamily: Fonts.regular,
   },
   arrowCircle: {
     width: 28,
@@ -427,6 +463,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#DBEAFE',
   },
   cancelButton: {
+    ...GlassPillButton,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -434,7 +471,7 @@ const styles = StyleSheet.create({
   },
   cancelButtonText: {
     fontSize: 14.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#6B7280',
   },
 });

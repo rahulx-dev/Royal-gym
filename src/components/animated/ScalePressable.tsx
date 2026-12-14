@@ -1,10 +1,13 @@
-/* eslint-disable react-hooks/immutability */
-import React from 'react';
+import React, { memo, useCallback } from 'react';
 import { Pressable, PressableProps, StyleProp, ViewStyle, GestureResponderEvent } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
+  withTiming,
+  Easing,
+  ReduceMotion,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import { playTaptic } from '../../utils/haptics';
 
@@ -16,8 +19,9 @@ interface ScalePressableProps extends PressableProps {
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const PRESS_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
-export const ScalePressable: React.FC<ScalePressableProps> = ({
+const ScalePressableInner: React.FC<ScalePressableProps> = ({
   style,
   scaleTo = 0.97,
   haptic = 'light',
@@ -26,42 +30,57 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
   children,
   ...props
 }) => {
+  const reducedMotion = useReducedMotion();
   const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => {
     return {
-      transform: [{ scale: scale.value }],
+      transform: [{ scale: scale.get() }],
     };
   });
 
-  const handlePressIn = (e: GestureResponderEvent) => {
-    scale.value = withSpring(scaleTo, {
-      damping: 24,
-      stiffness: 280,
-      mass: 0.8,
-    });
-    if (haptic !== 'none') {
-      playTaptic(haptic);
-    }
-    if (onPressIn) {
-      onPressIn(e);
-    }
-  };
+  const handlePressIn = useCallback(
+    (e: GestureResponderEvent) => {
+      if (!reducedMotion) {
+        scale.set(
+          withTiming(scaleTo, {
+            duration: 110,
+            easing: PRESS_EASE,
+          })
+        );
+      }
+      if (haptic !== 'none') {
+        playTaptic(haptic);
+      }
+      if (onPressIn) {
+        onPressIn(e);
+      }
+    },
+    [reducedMotion, scale, scaleTo, haptic, onPressIn]
+  );
 
-  const handlePressOut = (e: GestureResponderEvent) => {
-    scale.value = withSpring(1, {
-      damping: 24,
-      stiffness: 280,
-      mass: 0.8,
-    });
-    if (onPressOut) {
-      onPressOut(e);
-    }
-  };
+  const handlePressOut = useCallback(
+    (e: GestureResponderEvent) => {
+      if (!reducedMotion) {
+        scale.set(
+          withSpring(1, {
+            duration: 240,
+            dampingRatio: 0.82,
+            reduceMotion: ReduceMotion.System,
+          })
+        );
+      }
+      if (onPressOut) {
+        onPressOut(e);
+      }
+    },
+    [reducedMotion, scale, onPressOut]
+  );
 
   return (
     <AnimatedPressable
       {...props}
+      pressRetentionOffset={{ top: 12, bottom: 12, left: 12, right: 12 }}
       style={[style, animatedStyle]}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
@@ -70,3 +89,5 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
     </AnimatedPressable>
   );
 };
+
+export const ScalePressable = memo(ScalePressableInner);

@@ -1,14 +1,17 @@
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Animated, {
+  cancelAnimation,
   useSharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   withRepeat,
   withSequence,
   withTiming,
   Easing,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Fonts } from '../../constants/typography';
 
 interface FloatingCoinProps {
   theme?: 'green' | 'pink' | 'gold';
@@ -21,37 +24,54 @@ export const FloatingCoin: React.FC<FloatingCoinProps> = ({
   size = 34,
   delay = 0,
 }) => {
+  const reducedMotion = useReducedMotion();
   const translateY = useSharedValue(0);
   const rotate = useSharedValue(0);
 
   useEffect(() => {
+    if (reducedMotion) {
+      cancelAnimation(translateY);
+      cancelAnimation(rotate);
+      translateY.set(0);
+      rotate.set(0);
+      return;
+    }
+
     const timeout = setTimeout(() => {
-      translateY.value = withRepeat(
-        withSequence(
-          withTiming(-5, { duration: 1800, easing: Easing.inOut(Easing.quad) }),
-          withTiming(0, { duration: 1800, easing: Easing.inOut(Easing.quad) })
-        ),
-        -1,
-        true
+      translateY.set(
+        withRepeat(
+          withSequence(
+            withTiming(-5, { duration: 1800, easing: Easing.inOut(Easing.quad) }),
+            withTiming(0, { duration: 1800, easing: Easing.inOut(Easing.quad) })
+          ),
+          -1,
+          true
+        )
       );
-      rotate.value = withRepeat(
-        withSequence(
-          withTiming(4, { duration: 2200, easing: Easing.inOut(Easing.quad) }),
-          withTiming(-3, { duration: 2200, easing: Easing.inOut(Easing.quad) })
-        ),
-        -1,
-        true
+      rotate.set(
+        withRepeat(
+          withSequence(
+            withTiming(4, { duration: 2200, easing: Easing.inOut(Easing.quad) }),
+            withTiming(-3, { duration: 2200, easing: Easing.inOut(Easing.quad) })
+          ),
+          -1,
+          true
+        )
       );
     }, delay * 1000);
 
-    return () => clearTimeout(timeout);
-  }, [delay, translateY, rotate]);
+    return () => {
+      clearTimeout(timeout);
+      cancelAnimation(translateY);
+      cancelAnimation(rotate);
+    };
+  }, [delay, reducedMotion, translateY, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => {
     return {
       transform: [
-        { translateY: translateY.value },
-        { rotate: `${rotate.value}deg` },
+        { translateY: translateY.get() },
+        { rotate: `${rotate.get()}deg` },
       ],
     };
   });
@@ -172,7 +192,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 100,
   },
   symbol: {
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     includeFontPadding: false,
     textAlign: 'center',
   },

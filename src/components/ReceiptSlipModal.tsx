@@ -8,7 +8,6 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
-  Linking,
   Platform,
   useWindowDimensions,
 } from 'react-native';
@@ -17,25 +16,32 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
   withTiming,
+  Easing,
+  ReduceMotion,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import Svg, { Rect, Polygon } from 'react-native-svg';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 import {
-  Dumbbell,
   X,
   MessageCircle,
   Download,
   RotateCcw,
 } from 'lucide-react-native';
 import { PaymentReceipt } from '../types';
-import { formatRupees, getWhatsAppReceiptUrl } from '../utils/format';
+import { formatRupees, buildWhatsAppReceiptMessage } from '../utils/format';
+import { openWhatsAppChat } from '../utils/whatsapp';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
+import { RoyalCrestLogo } from './GlassIconBadge';
 import { generateThermalReceiptPdfUri } from '../services/pdfService';
 import { RoyalAlertDialog } from './RoyalActionSheet';
 import { useGym } from '../context/GymContext';
+import { resolveEffectiveReceipt } from '../utils/billing';
+import { Fonts } from '../constants/typography';
+import { GlassEmeraldButton, GlassGoldButton, GlassPillButton, GlassRoseButton } from '../constants/glass';
 
 interface ReceiptSlipModalProps {
   receipt: PaymentReceipt | null;
@@ -55,7 +61,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   const { width: windowWidth } = useWindowDimensions();
   const slipWidth = Math.min(336, Math.floor(windowWidth - 36));
 
-  const { refundPayment, payments } = useGym();
+  const { refundPayment, payments, members } = useGym();
   const slipViewRef = useRef<any>(null);
   const [isSharingWa, setIsSharingWa] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -70,33 +76,68 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
     message: '',
   });
 
+  const reducedMotion = useReducedMotion();
   const stampScale = useSharedValue(2.2);
   const stampOpacity = useSharedValue(0);
+  const slipTranslateY = useSharedValue(26);
+  const slipScale = useSharedValue(0.96);
+  const slipOpacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible && receipt) {
-      stampScale.value = 2.2;
-      stampOpacity.value = 0;
+      if (reducedMotion) {
+        slipOpacity.set(1);
+        slipTranslateY.set(0);
+        slipScale.set(1);
+        stampOpacity.set(1);
+        stampScale.set(1);
+        return;
+      }
+
+      slipOpacity.set(0);
+      slipTranslateY.set(26);
+      slipScale.set(0.96);
+      slipOpacity.set(withTiming(1, { duration: 190, easing: Easing.bezier(0.23, 1, 0.32, 1) }));
+      slipTranslateY.set(
+        withSpring(0, { damping: 24, stiffness: 280, reduceMotion: ReduceMotion.System })
+      );
+      slipScale.set(
+        withSpring(1, { damping: 24, stiffness: 280, reduceMotion: ReduceMotion.System })
+      );
+
+      stampScale.set(2.2);
+      stampOpacity.set(0);
 
       const timeout = setTimeout(() => {
         playTaptic('heavy');
-        stampOpacity.value = withTiming(1, { duration: 90 });
-        stampScale.value = withSpring(1, {
-          damping: 14,
-          stiffness: 280,
-          mass: 0.7,
-        });
+        stampOpacity.set(withTiming(1, { duration: 90 }));
+        stampScale.set(
+          withSpring(1, {
+            damping: 14,
+            stiffness: 280,
+            mass: 0.7,
+            reduceMotion: ReduceMotion.System,
+          })
+        );
       }, 150);
 
       return () => clearTimeout(timeout);
     }
-  }, [visible, receipt, stampScale, stampOpacity]);
+  }, [visible, receipt, reducedMotion, slipOpacity, slipScale, slipTranslateY, stampScale, stampOpacity]);
+
+  const animatedSlipStyle = useAnimatedStyle(() => ({
+    opacity: slipOpacity.get(),
+    transform: [
+      { translateY: slipTranslateY.get() },
+      { scale: slipScale.get() },
+    ],
+  }));
 
   const animatedStampStyle = useAnimatedStyle(() => ({
-    opacity: stampOpacity.value,
+    opacity: stampOpacity.get(),
     transform: [
       { rotate: '-10deg' },
-      { scale: stampScale.value },
+      { scale: stampScale.get() },
     ],
   }));
 
@@ -104,7 +145,18 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
     () => payments.find((p) => p.receiptNumber === receipt?.receiptNumber),
     [payments, receipt?.receiptNumber]
   );
-  const isRefunded = receipt?.status === 'Refunded' || matchedTxn?.status === 'Refunded';
+  const matchedMember = useMemo(
+    () =>
+      members.find(
+        (m) => m.id === receipt?.memberId || (matchedTxn && m.id === matchedTxn.memberId)
+      ),
+    [members, receipt?.memberId, matchedTxn]
+  );
+  const resolvedReceiptState = useMemo(
+    () => (receipt ? resolveEffectiveReceipt(receipt, matchedTxn, matchedMember) : null),
+    [receipt, matchedTxn, matchedMember]
+  );
+  const isRefunded = resolvedReceiptState?.isRefunded ?? false;
 
   // Deterministic barcode pattern derived from receiptNumber
   const barcodeBars = useMemo(() => {
@@ -138,14 +190,16 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
     typeof receipt.totalFee === 'number' && receipt.totalFee > 0
       ? receipt.totalFee
       : receipt.amount + (receipt.remainingDue || 0);
-  const remainingDue = Math.max(0, receipt.remainingDue || 0);
-  const isWaived = receipt.status === 'Waived' || (receipt.amount <= 0 && remainingDue === 0);
-  const isFullyPaid = remainingDue === 0 && receipt.amount > 0;
-  const isUnpaidDue = receipt.amount <= 0 && remainingDue > 0;
+  const remainingDue = resolvedReceiptState?.effectiveRemainingDue ?? Math.max(0, receipt.remainingDue || 0);
+  const isWaived =
+    !isRefunded && (receipt.status === 'Waived' || (receipt.amount <= 0 && remainingDue === 0));
+  const isFullyPaid = !isRefunded && remainingDue === 0 && receipt.amount > 0;
+  const isUnpaidDue = !isRefunded && receipt.amount <= 0 && remainingDue > 0;
 
-  const effectiveReceipt: PaymentReceipt = isRefunded
-    ? { ...receipt, status: 'Refunded' }
-    : receipt;
+  const effectiveReceipt: PaymentReceipt = resolvedReceiptState?.effectiveReceipt ?? {
+    ...receipt,
+    remainingDue,
+  };
 
   const stampConfig = isRefunded
     ? {
@@ -212,11 +266,12 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         }
       }
 
-      // Fallback: direct WhatsApp deep link with formatted receipt text
-      const waUrl = getWhatsAppReceiptUrl(effectiveReceipt);
-      try {
-        await Linking.openURL(waUrl);
-      } catch {
+      // Fallback: direct WhatsApp deep link with formatted receipt text (offline-friendly)
+      const waResult = await openWhatsAppChat(
+        effectiveReceipt.phone,
+        buildWhatsAppReceiptMessage(effectiveReceipt)
+      );
+      if (waResult === 'failed') {
         const pdfUri = await generateThermalReceiptPdfUri(effectiveReceipt);
         const canSharePdf = await Sharing.isAvailableAsync();
         if (canSharePdf) {
@@ -309,14 +364,18 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
             {/* ========================================================
                 THERMAL POS PAPER RECEIPT SLIP (Capturable via ViewShot)
                 ======================================================== */}
-            <View ref={slipViewRef} collapsable={false} style={styles.captureWrapper}>
-              <View style={styles.receiptPaperCard}>
-                {/* 1. Brand Header: Warm Champagne Bronze Dumbbell + ROYAL GYM */}
-                <View style={styles.brandHeader}>
-                  <View style={styles.dumbbellBadge}>
-                    <Dumbbell size={24} color="#C5A059" strokeWidth={2.4} />
-                  </View>
-                  <Text style={styles.gymTitleText}>
+            <Animated.View style={[{ width: '100%', maxWidth: 336, alignItems: 'center' }, animatedSlipStyle]}>
+              <View ref={slipViewRef} collapsable={false} style={styles.captureWrapper}>
+                <View style={styles.receiptPaperCard}>
+                  {/* 1. Brand Header: Royal Crest Dumbbell Emblem + ROYAL GYM */}
+                  <View style={styles.brandHeader}>
+                    <RoyalCrestLogo
+                      mode="dumbbell"
+                      size={44}
+                      showCrownSeal
+                      style={{ marginBottom: 12 }}
+                    />
+                    <Text style={styles.gymTitleText}>
                     {(receipt.gymName || 'ROYAL GYM').toUpperCase()}
                   </Text>
                   <Text style={styles.gymAddressSubtitle}>
@@ -394,7 +453,9 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                   </View>
 
                   <View style={[styles.fieldRow, { marginTop: 2 }]}>
-                    <Text style={styles.balanceLabel}>Balance (Baki)</Text>
+                    <Text style={styles.balanceLabel}>
+                      {remainingDue > 0 ? 'Balance Due' : 'Balance'}
+                    </Text>
                     <Text
                       style={[
                         styles.balanceValue,
@@ -473,6 +534,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                 </Svg>
               </View>
             </View>
+            </Animated.View>
 
             {/* ========================================================
                 ACTION BUTTONS BELOW SLIP
@@ -508,7 +570,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                   <ActivityIndicator size="small" color="#111827" />
                 ) : (
                   <>
-                    <Download size={18} color="#C5A059" strokeWidth={2.4} />
+                    <Download size={18} color="#0066FF" strokeWidth={2.4} />
                     <Text style={styles.downloadSlipBtnText}>
                       Download / Print Slip
                     </Text>
@@ -627,17 +689,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   closeRoundBtn: {
+    ...GlassPillButton,
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    elevation: 4,
   },
   scrollWrapper: {
     alignItems: 'center',
@@ -668,27 +725,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
-  dumbbellBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: 'rgba(197, 160, 89, 0.35)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
   gymTitleText: {
     fontSize: 22,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     letterSpacing: 1.4,
     color: '#111827',
     textAlign: 'center',
   },
   gymAddressSubtitle: {
     fontSize: 12.5,
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
     color: '#6B7280',
     marginTop: 3,
     textAlign: 'center',
@@ -707,7 +753,7 @@ const styles = StyleSheet.create({
   },
   sectionReceiptTitle: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 4.5,
     color: '#4B5563',
     textAlign: 'center',
@@ -723,45 +769,49 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
   },
   fieldLabel: {
     fontSize: 13,
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
     color: '#6B7280',
+    flexShrink: 0,
   },
   fieldValue: {
     fontSize: 13.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#111827',
+    flexShrink: 1,
     maxWidth: '64%',
     textAlign: 'right',
   },
   fieldValueBold: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
+    flexShrink: 1,
     maxWidth: '64%',
     textAlign: 'right',
   },
   fieldValueMono: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
     fontVariant: ['tabular-nums'],
   },
   receivedBronzeValue: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#C5A059',
   },
   balanceLabel: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#111827',
   },
   balanceValue: {
     fontSize: 16,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
   },
   balanceRed: {
     color: '#DC2626',
@@ -791,7 +841,7 @@ const styles = StyleSheet.create({
   },
   stampText: {
     fontSize: 18,
-    fontWeight: '900',
+    fontFamily: Fonts.extraBold,
     letterSpacing: 2.4,
     textTransform: 'uppercase',
   },
@@ -803,14 +853,14 @@ const styles = StyleSheet.create({
   },
   barcodeCodeSub: {
     fontSize: 10,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     letterSpacing: 2.2,
     color: '#9CA3AF',
     marginTop: 4,
   },
   thankYouFooter: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: 0.6,
     color: '#374151',
     marginTop: 8,
@@ -830,31 +880,25 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   whatsappShareBtn: {
-    backgroundColor: '#10B981',
+    ...GlassEmeraldButton,
     height: 52,
-    borderRadius: 14,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 9,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 4,
   },
   whatsappShareBtnText: {
     color: '#FFFFFF',
     fontSize: 15.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: -0.2,
   },
   downloadSlipBtn: {
-    backgroundColor: '#FFFFFF',
+    ...GlassPillButton,
     height: 48,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#C5A059',
+    borderRadius: 16,
+    borderColor: GlassGoldButton.borderColor,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -863,14 +907,14 @@ const styles = StyleSheet.create({
   downloadSlipBtnText: {
     color: '#111827',
     fontSize: 14.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   refundSlipBtn: {
-    backgroundColor: '#FFF1F2',
+    ...GlassPillButton,
+    backgroundColor: 'rgba(255, 241, 242, 0.92)',
     height: 48,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#FECDD3',
+    borderRadius: 16,
+    borderColor: GlassRoseButton.borderColor,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -880,7 +924,7 @@ const styles = StyleSheet.create({
   refundSlipBtnText: {
     color: '#DC2626',
     fontSize: 14.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
   refundedNoticePill: {
     backgroundColor: '#FEF2F2',
@@ -897,7 +941,7 @@ const styles = StyleSheet.create({
   },
   refundedNoticeText: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#DC2626',
   },
 });

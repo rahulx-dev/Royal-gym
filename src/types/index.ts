@@ -40,6 +40,7 @@ export interface Member {
   admissionStatus: 'Paid' | 'Waived' | 'Pending';
   photoUri?: string;
   discount?: number;
+  discountExplicit?: boolean;
   advanceCredit?: number;
   isArchived?: boolean;
   isAbsent?: boolean;
@@ -79,6 +80,7 @@ export interface PaymentTransaction {
   previousLastBilledPeriod?: string;
   refundedAt?: string;
   refundReason?: string;
+  postRefundDue?: number;
 }
 
 export interface PaymentReceipt {
@@ -101,6 +103,7 @@ export interface PaymentReceipt {
   status?: 'Completed' | 'Pending' | 'Refunded' | 'Waived';
   refundedAt?: string;
   refundReason?: string;
+  postRefundDue?: number;
 }
 
 export interface GymSettings {

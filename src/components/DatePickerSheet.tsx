@@ -18,8 +18,10 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { formatDate } from '../utils/format';
-import { parseFlexibleDate } from '../utils/migrations';
+import { parseFlexibleDate, clampDateSelectionToMax } from '../utils/migrations';
 import { playTaptic } from '../utils/haptics';
+import { Fonts } from '../constants/typography';
+import { GlassPillButton, GlassPrimaryButton, GlassSurface } from '../constants/glass';
 
 export interface DatePickerSheetProps {
   visible: boolean;
@@ -28,6 +30,7 @@ export interface DatePickerSheetProps {
   onSelectDate: (date: Date, formattedDate: string) => void;
   title?: string;
   subtitle?: string;
+  inline?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -158,35 +161,38 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
   const handleSelectMonth = (monthIdx: number) => {
     playTaptic('selection');
     if (selectedYear === currentYear && monthIdx > today.getMonth()) return;
-    setSelectedMonth(monthIdx);
-    const maxDays = new Date(selectedYear, monthIdx + 1, 0).getDate();
-    const clampedDay = Math.min(selectedDay, maxDays);
-    setSelectedDay(clampedDay);
-    const dd = String(clampedDay).padStart(2, '0');
-    const mm = String(monthIdx + 1).padStart(2, '0');
-    setManualInput(`${dd}/${mm}/${selectedYear}`);
+    const clamped = clampDateSelectionToMax(selectedYear, monthIdx, selectedDay, today);
+    setSelectedYear(clamped.year);
+    setSelectedMonth(clamped.month);
+    setSelectedDay(clamped.day);
+    const dd = String(clamped.day).padStart(2, '0');
+    const mm = String(clamped.month + 1).padStart(2, '0');
+    setManualInput(`${dd}/${mm}/${clamped.year}`);
   };
 
   const handleSelectYear = (year: number) => {
     playTaptic('selection');
     if (year > currentYear) return;
-    setSelectedYear(year);
-    const maxDays = new Date(year, selectedMonth + 1, 0).getDate();
-    const clampedDay = Math.min(selectedDay, maxDays);
-    setSelectedDay(clampedDay);
-    const dd = String(clampedDay).padStart(2, '0');
-    const mm = String(selectedMonth + 1).padStart(2, '0');
-    setManualInput(`${dd}/${mm}/${year}`);
+    const clamped = clampDateSelectionToMax(year, selectedMonth, selectedDay, today);
+    setSelectedYear(clamped.year);
+    setSelectedMonth(clamped.month);
+    setSelectedDay(clamped.day);
+    const dd = String(clamped.day).padStart(2, '0');
+    const mm = String(clamped.month + 1).padStart(2, '0');
+    setManualInput(`${dd}/${mm}/${clamped.year}`);
   };
 
   const handlePrevMonth = () => {
     playTaptic('selection');
-    if (selectedMonth === 0) {
-      setSelectedYear((y) => y - 1);
-      setSelectedMonth(11);
-    } else {
-      setSelectedMonth((m) => m - 1);
-    }
+    const rawYear = selectedMonth === 0 ? selectedYear - 1 : selectedYear;
+    const rawMonth = selectedMonth === 0 ? 11 : selectedMonth - 1;
+    const clamped = clampDateSelectionToMax(rawYear, rawMonth, selectedDay, today);
+    setSelectedYear(clamped.year);
+    setSelectedMonth(clamped.month);
+    setSelectedDay(clamped.day);
+    const dd = String(clamped.day).padStart(2, '0');
+    const mm = String(clamped.month + 1).padStart(2, '0');
+    setManualInput(`${dd}/${mm}/${clamped.year}`);
   };
 
   const handleNextMonth = () => {
@@ -200,14 +206,13 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     } else if (selectedYear === currentYear && nextMonth > today.getMonth()) {
       return;
     }
-    setSelectedYear(nextYear);
-    setSelectedMonth(nextMonth);
-    if (nextYear === currentYear && nextMonth === today.getMonth() && selectedDay > today.getDate()) {
-      setSelectedDay(today.getDate());
-      const dd = String(today.getDate()).padStart(2, '0');
-      const mm = String(nextMonth + 1).padStart(2, '0');
-      setManualInput(`${dd}/${mm}/${nextYear}`);
-    }
+    const clamped = clampDateSelectionToMax(nextYear, nextMonth, selectedDay, today);
+    setSelectedYear(clamped.year);
+    setSelectedMonth(clamped.month);
+    setSelectedDay(clamped.day);
+    const dd = String(clamped.day).padStart(2, '0');
+    const mm = String(clamped.month + 1).padStart(2, '0');
+    setManualInput(`${dd}/${mm}/${clamped.year}`);
   };
 
   // Preset Handlers
@@ -507,6 +512,14 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
 export const DatePickerSheet: React.FC<DatePickerSheetProps> = (props) => {
   if (!props.visible) return null;
 
+  if (props.inline) {
+    return (
+      <View style={styles.inlineOverlay}>
+        <DatePickerSheetContent {...props} />
+      </View>
+    );
+  }
+
   return (
     <Modal
       visible={props.visible}
@@ -520,13 +533,17 @@ export const DatePickerSheet: React.FC<DatePickerSheetProps> = (props) => {
 };
 
 const styles = StyleSheet.create({
+  inlineOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 9998,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'flex-end',
   },
   sheetContainer: {
-    backgroundColor: '#FFFFFF',
+    ...GlassSurface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingTop: 10,
@@ -534,11 +551,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 480,
     alignSelf: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
-    elevation: 10,
   },
   dragHandle: {
     width: 38,
@@ -570,20 +582,21 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#1C1C1E',
     letterSpacing: -0.3,
   },
   sheetSubtitle: {
     fontSize: 12,
+    fontFamily: Fonts.medium,
     color: '#8E8E93',
     marginTop: 2,
   },
   closeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#F2F2F7',
+    ...GlassPillButton,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -594,7 +607,7 @@ const styles = StyleSheet.create({
   },
   sectionLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#636366',
     letterSpacing: 0.7,
     marginBottom: 8,
@@ -609,28 +622,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   presetChip: {
+    ...GlassPillButton,
     flex: 1,
-    paddingVertical: 7,
+    paddingVertical: 8,
     paddingHorizontal: 6,
-    borderRadius: 10,
-    backgroundColor: '#F2F2F7',
-    borderWidth: 1,
-    borderColor: '#E5E5EA',
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   presetChipActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   presetChipText: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1C1C1E',
   },
   presetChipTextActive: {
     color: '#FFFFFF',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 
   /* Selection Preview Card */
@@ -650,7 +660,7 @@ const styles = StyleSheet.create({
   },
   previewDateText: {
     fontSize: 19,
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
     color: '#111827',
     letterSpacing: -0.4,
   },
@@ -664,13 +674,13 @@ const styles = StyleSheet.create({
   },
   relativePillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#007AFF',
   },
   previewSubtext: {
     fontSize: 12,
     color: '#6B7280',
-    fontWeight: '500',
+    fontFamily: Fonts.medium,
   },
 
   /* Year Selector */
@@ -682,25 +692,22 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   yearChip: {
+    ...GlassPillButton,
     paddingHorizontal: 15,
     paddingVertical: 7,
     borderRadius: 12,
-    backgroundColor: '#F2F2F7',
-    borderWidth: 1,
-    borderColor: '#E5E5EA',
   },
   yearChipActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   yearChipText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1C1C1E',
   },
   yearChipTextActive: {
     color: '#FFFFFF',
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
   },
 
   /* Month Selector */
@@ -714,10 +721,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   arrowBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#F2F2F7',
+    ...GlassPillButton,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -728,27 +735,24 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   monthChip: {
+    ...GlassPillButton,
     width: '23.5%',
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: '#F2F2F7',
-    borderWidth: 1,
-    borderColor: '#E5E5EA',
     alignItems: 'center',
     justifyContent: 'center',
   },
   monthChipActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   monthChipText: {
     fontSize: 12.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1C1C1E',
   },
   monthChipTextActive: {
     color: '#FFFFFF',
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
   },
 
   /* Day Selector Grid */
@@ -764,7 +768,7 @@ const styles = StyleSheet.create({
     width: '14.28%',
     textAlign: 'center',
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#8E8E93',
   },
   daysGrid: {
@@ -784,7 +788,7 @@ const styles = StyleSheet.create({
     marginVertical: 1,
   },
   dayCellActive: {
-    backgroundColor: '#007AFF',
+    ...GlassPrimaryButton,
   },
   dayCellToday: {
     borderWidth: 1.5,
@@ -792,16 +796,16 @@ const styles = StyleSheet.create({
   },
   dayText: {
     fontSize: 13.5,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1C1C1E',
   },
   dayTextActive: {
     color: '#FFFFFF',
-    fontWeight: '800',
+    fontFamily: Fonts.extraBold,
   },
   dayTextToday: {
     color: '#007AFF',
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
   },
 
   /* Manual Input */
@@ -813,7 +817,7 @@ const styles = StyleSheet.create({
   },
   manualInputLabel: {
     fontSize: 10.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     color: '#8E8E93',
     letterSpacing: 0.6,
     marginBottom: 6,
@@ -830,7 +834,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: Fonts.semiBold,
     color: '#1C1C1E',
     borderWidth: 1,
     borderColor: '#E5E5EA',
@@ -843,26 +847,21 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 24 : 16,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: '#E5E5EA',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
   },
   confirmButton: {
+    ...GlassPrimaryButton,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#007AFF',
     paddingVertical: 14,
     borderRadius: 16,
-    shadowColor: '#007AFF',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 3,
   },
   confirmButtonText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: Fonts.bold,
     letterSpacing: -0.2,
   },
 });

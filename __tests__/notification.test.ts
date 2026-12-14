@@ -1,4 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as Notifications from 'expo-notifications';
+
+vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
+}));
 
 vi.mock('expo-notifications', () => ({
   setNotificationHandler: vi.fn(),
@@ -12,7 +17,8 @@ vi.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DAILY: 'daily' },
 }));
 
-import { parseSummaryTime } from '../src/services/notificationService';
+import { parseSummaryTime, syncDueNotifications } from '../src/services/notificationService';
+import { Member } from '../src/types';
 
 describe('Notification Service — notificationService.ts', () => {
   it('parses morning 12-hour AM strings correctly', () => {
@@ -32,5 +38,51 @@ describe('Notification Service — notificationService.ts', () => {
     expect(parseSummaryTime('')).toEqual({ hour: 8, minute: 0 });
     expect(parseSummaryTime(undefined)).toEqual({ hour: 8, minute: 0 });
     expect(parseSummaryTime('INVALID')).toEqual({ hour: 8, minute: 0 });
+  });
+
+  describe('syncDueNotifications', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+    });
+
+    const baseMember: Member = {
+      id: 'M-101',
+      fullName: 'Rahul Sharma',
+      phone: '9876543210',
+      initials: 'RS',
+      status: 'PENDING',
+      dueAmount: 500,
+      dueStatusText: 'Due ₹500',
+      plan: '1 Month Plan',
+      planFee: 500,
+      totalPaid: 0,
+      joinedDate: '01 Dec 2026',
+      admissionFee: 0,
+      admissionStatus: 'Paid',
+      nextDueDate: '2099-01-01', // Rolled forward after recurring billing accrual
+      history: [],
+    };
+
+    it('schedules reminders for recurring PENDING members even after nextDueDate stepped into next month', async () => {
+      await syncDueNotifications([baseMember], true, '08:00 AM', 'Royal Gym', true);
+      expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+      const callArg = vi.mocked(Notifications.scheduleNotificationAsync).mock.calls[0][0];
+      expect(callArg.content.body).toContain('Rahul Sharma');
+      expect(callArg.content.body).toContain('₹500');
+    });
+
+    it('excludes archived and absent members when absentMonthPolicy is enabled', async () => {
+      await syncDueNotifications(
+        [
+          { ...baseMember, id: 'M-1', isArchived: true },
+          { ...baseMember, id: 'M-2', isAbsent: true },
+        ],
+        true,
+        '08:00 AM',
+        'Royal Gym',
+        true
+      );
+      expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+    });
   });
 });

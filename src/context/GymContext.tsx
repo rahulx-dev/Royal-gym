@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   Member,
   MemberHistoryItem,
@@ -40,6 +41,11 @@ import {
   advancePaidCycle,
   applyRefundToMember,
   rewindDueDate,
+  formatCycleValidityPeriod,
+  computeEffectiveReceiptTotalFee,
+  resolveAdmissionStatus,
+  resolveSyncedAnchorForStoredDue,
+  pruneSettledPendingHistory,
   BillingAccrualResult,
 } from '../utils/billing';
 import {
@@ -53,7 +59,19 @@ import {
   readAvatarAsBase64DataUri,
   deleteLocalAvatarFile,
   persistBase64AvatarToFile,
+  migrateLegacyAvatarToPersistentFile,
+  sanitizeAvatarUri,
 } from '../utils/avatarStorage';
+import { mapInBatches, normalizeBackupPayload } from '../utils/backup';
+import {
+  streamExportBackupToLocalFile,
+  streamParseBackupFileUri,
+  StreamingBackupProgress,
+} from '../utils/streamingBackup';
+import {
+  readDatabaseEnvelopeFromSqliteSafe,
+  writeDatabaseEnvelopeToSqlite,
+} from '../utils/sqliteStorage';
 
 export {
   computeMemberDueStatus,
@@ -64,12 +82,91 @@ export {
 export type { BillingAccrualResult };
 
 const STORAGE_KEY_DATABASE_V3 = '@royal_gym_database_v3';
+const STORAGE_KEY_DATABASE_OVERFLOW = '@royal_gym_database_v3_file_backed';
 const STORAGE_KEY_MEMBERS = '@royal_gym_members_v2';
 const STORAGE_KEY_PAYMENTS = '@royal_gym_payments_v2';
 const STORAGE_KEY_SETTINGS = '@royal_gym_settings_v2';
 const STORAGE_KEY_RECEIPT_SEQ = '@royal_gym_receipt_seq_v2';
 const STORAGE_KEY_MEMBER_SEQ = '@royal_gym_member_seq_v2';
 const STORAGE_KEY_SETUP_ONBOARDING_DONE = '@royal_gym_setup_onboarding_done';
+const ASYNC_STORAGE_SAFE_LIMIT = 1_500_000;
+
+const DB_FILE_URI = FileSystem.documentDirectory
+  ? `${FileSystem.documentDirectory}royal_gym_database_v3.json`
+  : '';
+const DB_TMP_FILE_URI = FileSystem.documentDirectory
+  ? `${FileSystem.documentDirectory}royal_gym_database_v3.tmp.json`
+  : '';
+
+async function readDatabaseEnvelopeFromFileSafe(): Promise<DatabaseEnvelope | null> {
+  if (Platform.OS === 'web' || !DB_FILE_URI) return null;
+  const tryParsePath = async (uri: string): Promise<DatabaseEnvelope | null> => {
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists) return null;
+
+    if ((info.size ?? 0) > ASYNC_STORAGE_SAFE_LIMIT) {
+      const streamed = await streamParseBackupFileUri(uri);
+      return {
+        version: 3,
+        timestamp: streamed.exportedAt,
+        settings: streamed.settings,
+        members: streamed.members,
+        payments: streamed.payments,
+        receiptSeq: streamed.receiptSeq,
+        memberSeq: streamed.memberSeq,
+      };
+    }
+
+    const raw = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+    const parsed = JSON.parse(raw) as DatabaseEnvelope;
+    if (parsed && parsed.version === 3 && Array.isArray(parsed.members)) {
+      return parsed;
+    }
+    return null;
+  };
+
+  try {
+    const primary = await tryParsePath(DB_FILE_URI);
+    if (primary) return primary;
+    if (DB_TMP_FILE_URI) {
+      return await tryParsePath(DB_TMP_FILE_URI);
+    }
+  } catch (err) {
+    console.warn('FileSystem DB read failed:', err);
+  }
+  return null;
+}
+
+async function writeDatabaseEnvelopeAtomically(envelope: DatabaseEnvelope): Promise<boolean> {
+  if (Platform.OS === 'web' || !DB_FILE_URI || !DB_TMP_FILE_URI) return false;
+  try {
+    // Stream envelope directly to temp file without allocating one huge JSON string in RAM
+    await streamExportBackupToLocalFile(DB_TMP_FILE_URI, {
+      version: 3,
+      timestamp: envelope.timestamp,
+      settings: envelope.settings,
+      members: envelope.members,
+      payments: envelope.payments,
+      receiptSeq: envelope.receiptSeq,
+      memberSeq: envelope.memberSeq,
+    });
+    await FileSystem.deleteAsync(DB_FILE_URI, { idempotent: true }).catch(() => {});
+    await FileSystem.moveAsync({ from: DB_TMP_FILE_URI, to: DB_FILE_URI });
+    return true;
+  } catch (err) {
+    console.warn('FileSystem streaming DB write failed, trying fallback:', err);
+    try {
+      await FileSystem.writeAsStringAsync(DB_FILE_URI, JSON.stringify(envelope), {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
 
 // Zero-default-data state as required by Architecture Rules
 const INITIAL_MEMBERS: Member[] = [];
@@ -167,10 +264,22 @@ interface GymContextType {
   undoDeleteMember: () => boolean;
   hasDeletedMemberToUndo: boolean;
   waiveMemberFee: (memberId: string, reason?: string) => boolean;
+  wipeMemberDue: (memberId: string) => Member | null;
+  wipeMemberAdvance: (memberId: string) => { snapshot: Member; wipedLabel: string } | null;
+  restoreMemberSnapshot: (snapshot: Member) => boolean;
   toggleMemberAbsent: (memberId: string) => boolean;
   exportBackup: () => Promise<GymBackupData>;
+  exportBackupToFile: (
+    destFileUri: string,
+    onProgress?: (progress: StreamingBackupProgress) => void
+  ) => Promise<void>;
   restoreBackup: (backup: GymBackupData) => Promise<boolean>;
+  restoreBackupFromFile: (
+    fileUri: string,
+    onProgress?: (progress: StreamingBackupProgress) => void
+  ) => Promise<{ membersCount: number; paymentsCount: number }>;
   updateSettings: (newSettings: Partial<GymSettings>) => void;
+  refreshLedger: () => void;
 }
 
 const GymContext = createContext<GymContextType | null>(null);
@@ -188,12 +297,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [memberSeq, setMemberSeq] = useState(101);
   const [isHydrated, setIsHydrated] = useState(false);
   const [isSessionUnlocked, setSessionUnlocked] = useState(Platform.OS === 'web');
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const receiptSeqRef = useRef(1001);
   const memberSeqRef = useRef(101);
   const membersRef = useRef<Member[]>(INITIAL_MEMBERS);
   const settingsRef = useRef<GymSettings>(INITIAL_SETTINGS);
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingEnvelopeRef = useRef<DatabaseEnvelope | null>(null);
+  const skipNextAutoSyncRef = useRef(false);
+  const lastNotificationSigRef = useRef<string>('');
 
   useEffect(() => {
     membersRef.current = members;
@@ -211,26 +325,62 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     memberSeqRef.current = memberSeq;
   }, [memberSeq]);
 
-  const enqueueEnvelopeWrite = (envelope: DatabaseEnvelope): Promise<void> => {
-    const serialized = JSON.stringify(envelope);
-    const writeOp = writeChainRef.current
-      .catch(() => {}) // Prevent previous transient rejection from permanently breaking the queue
-      .then(async () => {
-        try {
-          await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, serialized);
-        } catch {
-          // Retry once on transient storage failure
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, serialized);
-        }
+  const enqueueEnvelopeWrite = useCallback(
+    (envelope: DatabaseEnvelope, forceReplace = false): Promise<void> => {
+      const writeOp = writeChainRef.current
+        .catch(() => {}) // Prevent previous transient rejection from permanently breaking the queue
+        .then(async () => {
+          if (Platform.OS !== 'web') {
+            const wroteSqlite = await writeDatabaseEnvelopeToSqlite(envelope, forceReplace);
+            if (wroteSqlite) {
+              // Remove any oversized AsyncStorage row once SQLite holds the authoritative data
+              if (envelope.members.length > 250 || envelope.payments.length > 1000) {
+                await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_V3).catch(() => {});
+                await AsyncStorage.setItem(STORAGE_KEY_DATABASE_OVERFLOW, 'true').catch(() => {});
+              }
+              return;
+            }
+          }
+
+          // Fallback persistence (Web + unexpected SQLite fallback)
+          const wroteFile = await writeDatabaseEnvelopeAtomically(envelope);
+
+          const isCompactEnoughForAsync =
+            Platform.OS === 'web' ||
+            (envelope.members.length <= 250 && envelope.payments.length <= 1000);
+
+          if (isCompactEnoughForAsync) {
+            const serialized = JSON.stringify(envelope);
+            if (Platform.OS === 'web' || serialized.length <= ASYNC_STORAGE_SAFE_LIMIT) {
+              try {
+                await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, serialized);
+                if (wroteFile) {
+                  await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_OVERFLOW).catch(() => {});
+                }
+              } catch {
+                if (!wroteFile) {
+                  await new Promise((resolve) => setTimeout(resolve, 100));
+                  await AsyncStorage.setItem(STORAGE_KEY_DATABASE_V3, serialized);
+                }
+              }
+              return;
+            }
+          }
+
+          if (wroteFile) {
+            await AsyncStorage.removeItem(STORAGE_KEY_DATABASE_V3).catch(() => {});
+            await AsyncStorage.setItem(STORAGE_KEY_DATABASE_OVERFLOW, 'true').catch(() => {});
+          }
+        });
+
+      writeChainRef.current = writeOp.catch((err) => {
+        console.warn('DatabaseEnvelope write failed after retry:', err);
       });
 
-    writeChainRef.current = writeOp.catch((err) => {
-      console.warn('DatabaseEnvelope write failed after retry:', err);
-    });
-
-    return writeOp;
-  };
+      return writeOp;
+    },
+    []
+  );
 
   const getGymPrefix = (name?: string): string => {
     if (!name || !name.trim()) return 'RG';
@@ -255,26 +405,32 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return `M-${current}`;
   };
 
-  // Load from local AsyncStorage on initial launch
+  // Load from persistent file storage / local AsyncStorage on initial launch
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
+        const sqliteEnv = await readDatabaseEnvelopeFromSqliteSafe().catch(() => null);
+
         const [
+          fileEnv,
           storedEnvelope,
           storedMembers,
           storedPayments,
           storedSettings,
           storedReceiptSeq,
           storedMemberSeq,
-        ] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_KEY_DATABASE_V3),
-          AsyncStorage.getItem(STORAGE_KEY_MEMBERS),
-          AsyncStorage.getItem(STORAGE_KEY_PAYMENTS),
-          AsyncStorage.getItem(STORAGE_KEY_SETTINGS),
-          AsyncStorage.getItem(STORAGE_KEY_RECEIPT_SEQ),
-          AsyncStorage.getItem(STORAGE_KEY_MEMBER_SEQ),
-        ]);
+        ] = sqliteEnv
+          ? [null, null, null, null, null, null, null]
+          : await Promise.all([
+              readDatabaseEnvelopeFromFileSafe().catch(() => null),
+              AsyncStorage.getItem(STORAGE_KEY_DATABASE_V3).catch(() => null),
+              AsyncStorage.getItem(STORAGE_KEY_MEMBERS).catch(() => null),
+              AsyncStorage.getItem(STORAGE_KEY_PAYMENTS).catch(() => null),
+              AsyncStorage.getItem(STORAGE_KEY_SETTINGS).catch(() => null),
+              AsyncStorage.getItem(STORAGE_KEY_RECEIPT_SEQ).catch(() => null),
+              AsyncStorage.getItem(STORAGE_KEY_MEMBER_SEQ).catch(() => null),
+            ]);
 
         let rawMembers = INITIAL_MEMBERS;
         let rawPayments = INITIAL_PAYMENTS;
@@ -282,33 +438,60 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let rawReceiptSeq = 1001;
         let rawMemberSeq = 101;
         let loadedFromEnvelope = false;
+        let loadedFromSqlite = false;
 
-        if (storedEnvelope) {
+        const parseValidEnvelope = (rawStr: string | null): DatabaseEnvelope | null => {
+          if (!rawStr) return null;
           try {
-            const envelope: DatabaseEnvelope = JSON.parse(storedEnvelope);
-            if (envelope && envelope.version === 3 && Array.isArray(envelope.members)) {
-              loadedFromEnvelope = true;
-              rawMembers = envelope.members;
-              rawPayments = Array.isArray(envelope.payments) ? envelope.payments : [];
-              if (envelope.settings && typeof envelope.settings === 'object') {
-                rawSettings = {
-                  ...INITIAL_SETTINGS,
-                  ...envelope.settings,
-                  plans:
-                    Array.isArray(envelope.settings.plans) && envelope.settings.plans.length > 0
-                      ? envelope.settings.plans
-                      : DEFAULT_PLANS,
-                };
-              }
-              if (typeof envelope.receiptSeq === 'number' && envelope.receiptSeq > 0) {
-                rawReceiptSeq = envelope.receiptSeq;
-              }
-              if (typeof envelope.memberSeq === 'number' && envelope.memberSeq > 0) {
-                rawMemberSeq = envelope.memberSeq;
-              }
+            const parsed = JSON.parse(rawStr) as DatabaseEnvelope;
+            if (parsed && parsed.version === 3 && Array.isArray(parsed.members)) {
+              return parsed;
             }
           } catch (err) {
-            console.warn('Failed to parse database envelope, falling back to v2 keys:', err);
+            console.warn('Failed to parse database envelope:', err);
+          }
+          return null;
+        };
+
+        const asyncEnv = parseValidEnvelope(storedEnvelope);
+
+        let chosenEnvelope: DatabaseEnvelope | null = null;
+        if (sqliteEnv) {
+          chosenEnvelope = sqliteEnv;
+          loadedFromSqlite = true;
+        } else if (fileEnv && asyncEnv) {
+          const fileTs = Date.parse(fileEnv.timestamp || '');
+          const asyncTs = Date.parse(asyncEnv.timestamp || '');
+          if (!Number.isNaN(asyncTs) && (Number.isNaN(fileTs) || asyncTs > fileTs)) {
+            chosenEnvelope = asyncEnv;
+          } else {
+            chosenEnvelope = fileEnv;
+          }
+        } else if (fileEnv) {
+          chosenEnvelope = fileEnv;
+        } else if (asyncEnv) {
+          chosenEnvelope = asyncEnv;
+        }
+
+        if (chosenEnvelope) {
+          loadedFromEnvelope = true;
+          rawMembers = chosenEnvelope.members;
+          rawPayments = Array.isArray(chosenEnvelope.payments) ? chosenEnvelope.payments : [];
+          if (chosenEnvelope.settings && typeof chosenEnvelope.settings === 'object') {
+            rawSettings = {
+              ...INITIAL_SETTINGS,
+              ...chosenEnvelope.settings,
+              plans:
+                Array.isArray(chosenEnvelope.settings.plans) && chosenEnvelope.settings.plans.length > 0
+                  ? chosenEnvelope.settings.plans
+                  : DEFAULT_PLANS,
+            };
+          }
+          if (typeof chosenEnvelope.receiptSeq === 'number' && chosenEnvelope.receiptSeq > 0) {
+            rawReceiptSeq = chosenEnvelope.receiptSeq;
+          }
+          if (typeof chosenEnvelope.memberSeq === 'number' && chosenEnvelope.memberSeq > 0) {
+            rawMemberSeq = chosenEnvelope.memberSeq;
           }
         }
 
@@ -387,27 +570,48 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? [...newTransactions, ...migrated.payments]
             : migrated.payments;
 
+        let hasAvatarMigration = false;
+        const finalMembers = await mapInBatches(updatedMembers, 10, async (m) => {
+          if (!m.photoUri) return m;
+          const migratedPhoto = await migrateLegacyAvatarToPersistentFile(m.photoUri);
+          if (migratedPhoto !== m.photoUri) {
+            hasAvatarMigration = true;
+            return { ...m, photoUri: migratedPhoto };
+          }
+          return m;
+        });
+
         const hasBillingRollover =
           updatedMembers !== migrated.members || newTransactions.length > 0;
+        const needsSqliteMigration = Platform.OS !== 'web' && !loadedFromSqlite;
 
         if (isMounted) {
-          setMembers(updatedMembers);
+          setMembers(finalMembers);
           setPayments(finalPayments);
           setSettings(rawSettings);
         }
 
-        // Persist immediately on first launch or after rollover mutations via writeChainRef
-        if (!loadedFromEnvelope || hasBillingRollover) {
+        // Persist immediately on first launch, after rollover / avatar / schema migration, or when migrating JSON/AsyncStorage into SQLite
+        if (
+          !loadedFromEnvelope ||
+          hasBillingRollover ||
+          hasAvatarMigration ||
+          needsSqliteMigration ||
+          migrated.didHealLegacyData
+        ) {
           const initialEnvelope: DatabaseEnvelope = {
             version: 3,
             timestamp: new Date().toISOString(),
             settings: rawSettings,
-            members: updatedMembers,
+            members: finalMembers,
             payments: finalPayments,
             receiptSeq: receiptSeqRef.current,
             memberSeq: safeMemberSeq,
           };
-          await enqueueEnvelopeWrite(initialEnvelope);
+          await enqueueEnvelopeWrite(
+            initialEnvelope,
+            needsSqliteMigration || Boolean(migrated.didHealLegacyData)
+          );
         }
       } catch (err) {
         console.warn('AsyncStorage load failed:', err);
@@ -420,9 +624,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [enqueueEnvelopeWrite]);
 
-  // Chained sequential writes to AsyncStorage whenever local state changes
+  // Debounced background writes to FileSystem / AsyncStorage (prevents blocking UI thread on large datasets)
   const isFirstSyncRef = useRef(true);
   useEffect(() => {
     if (!isHydrated) return;
@@ -430,6 +634,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isFirstSyncRef.current = false;
       return;
     }
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+      return;
+    }
+
     const envelope: DatabaseEnvelope = {
       version: 3,
       timestamp: new Date().toISOString(),
@@ -439,15 +648,51 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       receiptSeq: Math.max(receiptSeq, receiptSeqRef.current),
       memberSeq: Math.max(memberSeq, memberSeqRef.current),
     };
-    enqueueEnvelopeWrite(envelope).catch((err) => {
-      console.warn('Auto-sync envelope write failed:', err);
-    });
-  }, [members, payments, settings, receiptSeq, memberSeq, isHydrated]);
+    pendingEnvelopeRef.current = envelope;
 
-  // Dynamically computed members with current due status
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      const latest = pendingEnvelopeRef.current;
+      pendingEnvelopeRef.current = null;
+      if (latest) {
+        enqueueEnvelopeWrite(latest).catch((err) => {
+          console.warn('Auto-sync envelope write failed:', err);
+        });
+      }
+    }, 120);
+  }, [members, payments, settings, receiptSeq, memberSeq, isHydrated, enqueueEnvelopeWrite]);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      const pending = pendingEnvelopeRef.current;
+      pendingEnvelopeRef.current = null;
+      if (pending) {
+        enqueueEnvelopeWrite(pending).catch(() => {});
+      }
+    };
+  }, [enqueueEnvelopeWrite]);
+
+  // Dynamically computed members with identity preservation (keeps React.memo list rows fast)
   const computedMembers = useMemo(() => {
-    return members.map((m) => {
-      const computed = computeMemberDueStatus(m, settings);
+    const referenceDate = refreshTick >= 0 ? new Date() : new Date();
+    let changed = false;
+    const next = members.map((m) => {
+      const computed = computeMemberDueStatus(m, settings, referenceDate);
+      if (
+        m.status === computed.status &&
+        m.dueAmount === computed.dueAmount &&
+        m.dueStatusText === computed.dueStatusText
+      ) {
+        return m;
+      }
+      changed = true;
       return {
         ...m,
         status: computed.status,
@@ -455,17 +700,41 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dueStatusText: computed.dueStatusText,
       };
     });
-  }, [members, settings]);
+    return changed ? next : members;
+  }, [members, settings, refreshTick]);
 
   // Dynamically computed gym financial stats
   const stats = useMemo(() => {
-    return calculateFinancialStats(computedMembers, payments);
-  }, [computedMembers, payments]);
+    const referenceDate = refreshTick >= 0 ? new Date() : new Date();
+    return calculateFinancialStats(computedMembers, payments, referenceDate);
+  }, [computedMembers, payments, refreshTick]);
 
-  // Debounced notification reminder sync
+  // Debounced & deduplicated notification reminder sync
   useEffect(() => {
     if (!isHydrated) return;
+
+    let dueCount = 0;
+    let dueSum = 0;
+    const previewNames: string[] = [];
+    for (let i = 0; i < computedMembers.length; i++) {
+      const m = computedMembers[i];
+      if (
+        !m.isArchived &&
+        (!settings.absentMonthPolicy || !m.isAbsent) &&
+        m.status !== 'PAID' &&
+        m.dueAmount > 0
+      ) {
+        dueCount++;
+        dueSum += m.dueAmount;
+        if (previewNames.length < 2) previewNames.push(m.fullName);
+      }
+    }
+
+    const sig = `${Boolean(settings.notificationReminders)}|${settings.dailySummaryTime}|${settings.gymName}|${Boolean(settings.absentMonthPolicy)}|${dueCount}|${dueSum}|${previewNames.join(',')}`;
+    if (sig === lastNotificationSigRef.current) return;
+
     const timer = setTimeout(() => {
+      lastNotificationSigRef.current = sig;
       syncDueNotifications(
         computedMembers,
         settings.notificationReminders,
@@ -477,34 +746,54 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => clearTimeout(timer);
   }, [computedMembers, settings, isHydrated]);
 
-  // Active AppState recurring billing re-check
+  const runLiveBillingCheck = useCallback(() => {
+    const currentMembers = membersRef.current;
+    const currentSettings = settingsRef.current;
+    const { updatedMembers, newTransactions } = processRecurringBilling(
+      currentMembers,
+      currentSettings,
+      () => {
+        const cur = receiptSeqRef.current;
+        receiptSeqRef.current = cur + 1;
+        setReceiptSeq(cur + 1);
+        return generateReceiptNumber(cur, getGymPrefix(currentSettings.gymName));
+      }
+    );
+    if (updatedMembers !== currentMembers) {
+      membersRef.current = updatedMembers;
+      setMembers(updatedMembers);
+    }
+    if (newTransactions.length > 0) {
+      setPayments((prev) => [...newTransactions, ...prev]);
+    }
+  }, []);
+
+  const refreshLedger = useCallback(() => {
+    if (!isHydrated) return;
+    runLiveBillingCheck();
+    setRefreshTick((t) => t + 1);
+  }, [isHydrated, runLiveBillingCheck]);
+
+  // Active AppState recurring billing re-check + background pending-write flush
   useEffect(() => {
     if (!isHydrated) return;
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'active') {
-        const currentMembers = membersRef.current;
-        const currentSettings = settingsRef.current;
-        const { updatedMembers, newTransactions } = processRecurringBilling(
-          currentMembers,
-          currentSettings,
-          () => {
-            const cur = receiptSeqRef.current;
-            receiptSeqRef.current = cur + 1;
-            setReceiptSeq(cur + 1);
-            return generateReceiptNumber(cur, getGymPrefix(currentSettings.gymName));
-          }
-        );
-        if (updatedMembers !== currentMembers) {
-          membersRef.current = updatedMembers;
-          setMembers(updatedMembers);
+        runLiveBillingCheck();
+      } else if (nextAppState === 'background' || nextAppState === 'inactive') {
+        if (syncTimerRef.current) {
+          clearTimeout(syncTimerRef.current);
+          syncTimerRef.current = null;
         }
-        if (newTransactions.length > 0) {
-          setPayments((prev) => [...newTransactions, ...prev]);
+        const pending = pendingEnvelopeRef.current;
+        pendingEnvelopeRef.current = null;
+        if (pending) {
+          enqueueEnvelopeWrite(pending).catch(() => {});
         }
       }
     });
     return () => subscription.remove();
-  }, [isHydrated]);
+  }, [isHydrated, runLiveBillingCheck, enqueueEnvelopeWrite]);
 
   // Mark Member Paid (Fixes double nextDueDate advancement & double advanceCredit deduction)
   const markMemberPaid = (memberId: string, mode: PaymentMode = 'UPI'): PaymentReceipt | null => {
@@ -560,22 +849,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
 
     if (!wasAlreadyAdvancedForAccruedDue && !isFrozen) {
-      let baseAnchor = targetMember.nextDueDate || todayIso;
-      if (storedDue > 0 && netPlanCharge > 0) {
-        const cyclesAlreadyInDue = Math.floor(storedDue / netPlanCharge);
-        if (cyclesAlreadyInDue > 1) {
-          let synced = baseAnchor;
-          for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
-            synced = calculateNextDueDate(
-              synced,
-              durationMonths,
-              settings.dueDatePolicy,
-              preferredDay
-            );
-          }
-          baseAnchor = synced;
-        }
-      }
+      const baseAnchor = resolveSyncedAnchorForStoredDue({
+        baseAnchor: targetMember.nextDueDate || todayIso,
+        storedDue,
+        netPlanCharge,
+        admissionStatus: targetMember.admissionStatus,
+        admissionFee: targetMember.admissionFee,
+        totalPaid: targetMember.totalPaid,
+        durationMonths,
+        dueDatePolicy: settings.dueDatePolicy,
+        preferredDay,
+      });
 
       const advancedCycle = advancePaidCycle({
         nextDueDate: baseAnchor,
@@ -587,6 +871,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       nextDueStr = advancedCycle.nextDueDate;
       billedPeriod = advancedCycle.billedPeriod;
+    } else if (wasAlreadyAdvancedForAccruedDue && !isFrozen && targetMember.nextDueDate) {
+      const settledCycleStartIso = rewindDueDate(targetMember.nextDueDate, durationMonths);
+      if (settledCycleStartIso) {
+        const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
+        if (!isNaN(parsedCycleStart.getTime())) {
+          billedPeriod = formatMonthYearPeriod(parsedCycleStart);
+        }
+      }
     }
 
     const historyItem: MemberHistoryItem = {
@@ -631,12 +923,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((m) => {
         if (m.id !== memberId) return m;
         const newTotalPaid = Number(m.totalPaid || 0) + paymentAmount;
-        const isAdmissionPaid: 'Waived' | 'Pending' | 'Paid' =
-          m.admissionStatus === 'Waived'
-            ? 'Waived'
-            : (m.admissionFee || 0) === 0 || newTotalPaid >= (m.admissionFee || 0)
-            ? 'Paid'
-            : 'Pending';
+        const isAdmissionPaid = resolveAdmissionStatus({
+          currentStatus: m.admissionStatus,
+          admissionFee: m.admissionFee,
+          totalPaid: newTotalPaid,
+          remainingDue: 0,
+          netPlanFee: netPlanCharge,
+        });
 
         return {
           ...m,
@@ -657,7 +950,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           absentFrom: m.absentFrom,
           absentUntil: m.absentUntil,
           updatedAt: now.toISOString(),
-          history: [historyItem, ...(m.history || [])],
+          history: [historyItem, ...pruneSettledPendingHistory(m.history, 0, currentPeriod)],
         };
       })
     );
@@ -666,12 +959,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPayments((prev) => [newPayment, ...prev]);
     }
 
-    const cycleStart = parseFlexibleDate(targetMember.billingStartDate || targetMember.joinedDate);
-    const cycleEnd = parseFlexibleDate(nextDueStr);
-    const validityPeriod =
-      !isNaN(cycleStart.getTime()) && !isNaN(cycleEnd.getTime())
-        ? `${formatFullDate(cycleStart)} to ${formatFullDate(cycleEnd)}`
-        : undefined;
+    const validityPeriod = formatCycleValidityPeriod(
+      nextDueStr,
+      durationMonths,
+      targetMember.billingStartDate || targetMember.joinedDate
+    );
 
     return {
       receiptNumber: settlementRef,
@@ -707,11 +999,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existingAdvance = Math.max(0, Number(targetMember.advanceCredit || 0));
     const storedDue = Math.max(0, Number(targetMember.dueAmount || 0));
     const planFee = Number(targetMember.planFee || settings.monthlyFee || 500);
+    const discount =
+      typeof targetMember.discount === 'number' && targetMember.discount > 0
+        ? targetMember.discount
+        : 0;
+    const netPlanCharge = Math.max(0, planFee - discount);
 
-    // Since `computed.dueAmount` already subtracts `existingAdvance` against `storedDue` or `planFee`,
+    // Since `computed.dueAmount` already subtracts `existingAdvance` against `storedDue` or `netPlanCharge`,
     // calculate only the unconsumed portion of `existingAdvance` so it is never kept twice.
     const grossChargeConsumedAgainstAdvance =
-      storedDue > 0 ? storedDue : computed.dueAmount > 0 ? planFee : 0;
+      storedDue > 0 ? storedDue : computed.dueAmount > 0 ? netPlanCharge : 0;
     const unconsumedAdvance = Math.max(0, existingAdvance - grossChargeConsumedAgainstAdvance);
 
     const now = new Date();
@@ -732,11 +1029,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     const preferredDay =
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
-    const discount =
-      typeof targetMember.discount === 'number' && targetMember.discount > 0
-        ? targetMember.discount
-        : 0;
-    const netPlanCharge = Math.max(0, planFee - discount);
 
     let nextDueStr = targetMember.nextDueDate;
     let finalRemainingDue = 0;
@@ -780,22 +1072,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
         let cursor = targetMember.nextDueDate || todayIso;
         if (!wasAlreadyAdvancedForAccruedDue) {
-          let baseAnchor = targetMember.nextDueDate || todayIso;
-          if (storedDue > 0 && netPlanCharge > 0) {
-            const cyclesAlreadyInDue = Math.floor(storedDue / netPlanCharge);
-            if (cyclesAlreadyInDue > 1) {
-              let synced = baseAnchor;
-              for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
-                synced = calculateNextDueDate(
-                  synced,
-                  durationMonths,
-                  settings.dueDatePolicy,
-                  preferredDay
-                );
-              }
-              baseAnchor = synced;
-            }
-          }
+          const baseAnchor = resolveSyncedAnchorForStoredDue({
+            baseAnchor: targetMember.nextDueDate || todayIso,
+            storedDue,
+            netPlanCharge,
+            admissionStatus: targetMember.admissionStatus,
+            admissionFee: targetMember.admissionFee,
+            totalPaid: targetMember.totalPaid,
+            durationMonths,
+            dueDatePolicy: settings.dueDatePolicy,
+            preferredDay,
+          });
 
           const advancedCycle = advancePaidCycle({
             nextDueDate: baseAnchor,
@@ -807,6 +1094,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           cursor = advancedCycle.nextDueDate;
           finalBilledPeriod = advancedCycle.billedPeriod;
+        } else if (targetMember.nextDueDate) {
+          const settledCycleStartIso = rewindDueDate(targetMember.nextDueDate, durationMonths);
+          if (settledCycleStartIso) {
+            const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
+            if (!isNaN(parsedCycleStart.getTime())) {
+              finalBilledPeriod = formatMonthYearPeriod(parsedCycleStart);
+            }
+          }
         }
 
         const excess = amount - computed.dueAmount;
@@ -819,6 +1114,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               settings.dueDatePolicy,
               preferredDay
             );
+          }
+          const lastCoveredStartIso = rewindDueDate(cursor, durationMonths);
+          if (lastCoveredStartIso) {
+            const parsedCovered = parseFlexibleDate(lastCoveredStartIso);
+            if (!isNaN(parsedCovered.getTime())) {
+              finalBilledPeriod = formatMonthYearPeriod(parsedCovered);
+            }
           }
           finalAdvance = excess % netPlanCharge;
         } else {
@@ -840,22 +1142,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           storedDue > 0 && Boolean(targetMember.nextDueDate && targetMember.nextDueDate > todayIso);
 
         if (!wasAlreadyAdvancedForAccruedDue) {
-          let baseAnchor = targetMember.nextDueDate || todayIso;
-          if (storedDue > 0 && netPlanCharge > 0) {
-            const cyclesAlreadyInDue = Math.floor(storedDue / netPlanCharge);
-            if (cyclesAlreadyInDue > 1) {
-              let synced = baseAnchor;
-              for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
-                synced = calculateNextDueDate(
-                  synced,
-                  durationMonths,
-                  settings.dueDatePolicy,
-                  preferredDay
-                );
-              }
-              baseAnchor = synced;
-            }
-          }
+          const baseAnchor = resolveSyncedAnchorForStoredDue({
+            baseAnchor: targetMember.nextDueDate || todayIso,
+            storedDue,
+            netPlanCharge,
+            admissionStatus: targetMember.admissionStatus,
+            admissionFee: targetMember.admissionFee,
+            totalPaid: targetMember.totalPaid,
+            durationMonths,
+            dueDatePolicy: settings.dueDatePolicy,
+            preferredDay,
+          });
 
           const advancedCycle = advancePaidCycle({
             nextDueDate: baseAnchor,
@@ -869,6 +1166,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           finalBilledPeriod = advancedCycle.billedPeriod;
         } else {
           nextDueStr = targetMember.nextDueDate;
+          if (targetMember.nextDueDate) {
+            const settledCycleStartIso = rewindDueDate(targetMember.nextDueDate, durationMonths);
+            if (settledCycleStartIso) {
+              const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
+              if (!isNaN(parsedCycleStart.getTime())) {
+                finalBilledPeriod = formatMonthYearPeriod(parsedCycleStart);
+              }
+            }
+          }
         }
       }
     } else {
@@ -898,8 +1204,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const status: 'Cleared' | 'Partial' = finalRemainingDue === 0 ? 'Cleared' : 'Partial';
-    const effectiveTotalFee =
-      storedDue > 0 ? storedDue : computed.dueAmount > 0 ? planFee : amount;
+    const effectiveTotalFee = computeEffectiveReceiptTotalFee(
+      storedDue,
+      computed.dueAmount,
+      netPlanCharge,
+      amount
+    );
 
     const defaultDetails =
       computed.dueAmount === 0
@@ -948,14 +1258,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((m) => {
         if (m.id !== memberId) return m;
         const newTotalPaid = Number(m.totalPaid || 0) + amount;
-        const isAdmissionPaid: 'Waived' | 'Pending' | 'Paid' =
-          m.admissionStatus === 'Waived'
-            ? 'Waived'
-            : (m.admissionFee || 0) === 0 ||
-              (newTotalPaid >= (m.admissionFee || 0) &&
-                (finalRemainingDue === 0 || finalRemainingDue <= netPlanCharge))
-            ? 'Paid'
-            : 'Pending';
+        const isAdmissionPaid = resolveAdmissionStatus({
+          currentStatus: m.admissionStatus,
+          admissionFee: m.admissionFee,
+          totalPaid: newTotalPaid,
+          remainingDue: finalRemainingDue,
+          netPlanFee: netPlanCharge,
+        });
 
         const remainingPausedDue =
           m.isAbsent && typeof m.pausedDueAmount === 'number'
@@ -976,19 +1285,21 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nextDueDate: nextDueStr,
           lastBilledPeriod: finalBilledPeriod,
           updatedAt: now.toISOString(),
-          history: [historyItem, ...(m.history || [])],
+          history: [
+            historyItem,
+            ...pruneSettledPendingHistory(m.history, finalRemainingDue, currentPeriod),
+          ],
         };
       })
     );
 
     setPayments((prev) => [newPayment, ...prev]);
 
-    const cycleStart = parseFlexibleDate(targetMember.billingStartDate || targetMember.joinedDate);
-    const cycleEnd = parseFlexibleDate(nextDueStr);
-    const validityPeriod =
-      !isNaN(cycleStart.getTime()) && !isNaN(cycleEnd.getTime())
-        ? `${formatFullDate(cycleStart)} to ${formatFullDate(cycleEnd)}`
-        : undefined;
+    const validityPeriod = formatCycleValidityPeriod(
+      nextDueStr,
+      durationMonths,
+      targetMember.billingStartDate || targetMember.joinedDate
+    );
 
     return {
       receiptNumber: receiptNum,
@@ -1021,7 +1332,14 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date();
     const refundTimeStr = now.toISOString();
 
-    // 1. Mark transaction as Refunded
+    // 1. Adjust target member's financial state first so we know exact post-refund balance
+    const updatedMembers = members.map((m) => {
+      if (m.id !== targetTxn.memberId) return m;
+      return applyRefundToMember(m, targetTxn, reason, settings, now);
+    });
+    const updatedTargetMember = updatedMembers.find((m) => m.id === targetTxn.memberId);
+
+    // 2. Mark transaction as Refunded & snapshot post-refund member due for receipt slips
     const updatedPayments = payments.map((p) => {
       if (p.id !== targetTxn.id) return p;
       return {
@@ -1029,15 +1347,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: 'Refunded' as const,
         refundedAt: refundTimeStr,
         refundReason: reason,
+        postRefundDue: updatedTargetMember ? updatedTargetMember.dueAmount : undefined,
       };
     });
 
-    // 2. Adjust target member's financial state
-    const updatedMembers = members.map((m) => {
-      if (m.id !== targetTxn.memberId) return m;
-      return applyRefundToMember(m, targetTxn, reason, settings, now);
-    });
-
+    skipNextAutoSyncRef.current = true;
     setPayments(updatedPayments);
     setMembers(updatedMembers);
 
@@ -1193,9 +1507,18 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalPaid: initialPaid,
       joinedDate: displayJoinDate,
       admissionFee,
-      admissionStatus: admissionFee === 0 || initialPaid >= totalInitialDue ? 'Paid' : 'Pending',
+      admissionStatus: resolveAdmissionStatus({
+        currentStatus: 'Pending',
+        admissionFee,
+        totalPaid: initialPaid,
+        remainingDue,
+        netPlanFee: Math.max(0, planFee - discount),
+        joiningDiscount: discount,
+        planFee,
+      }),
       photoUri,
       discount: Math.max(0, Math.min(planFee > 0 ? planFee - 1 : 0, recurringDiscount || 0)),
+      discountExplicit: recurringDiscount > 0 ? true : undefined,
       advanceCredit: advanceCredit > 0 ? advanceCredit : undefined,
       billingStartDate: effectiveJoinIso,
       nextDueDate: nextDue,
@@ -1272,6 +1595,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const oldNet = Math.max(0, (target.planFee || 500) - (target.discount || 0));
     const newNet = Math.max(0, updates.planFee - clampedDiscount);
+    const effectiveAdmissionFeePreview =
+      typeof updates.admissionFee === 'number' ? updates.admissionFee : target.admissionFee;
     const planFeeDiff = newNet - oldNet;
     let admissionDiff = 0;
     if (typeof updates.admissionFee === 'number' && target.admissionStatus === 'Pending') {
@@ -1279,7 +1604,19 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const feeDiff = planFeeDiff + admissionDiff;
     const newDue = target.dueAmount > 0 ? Math.max(0, target.dueAmount + feeDiff) : 0;
-    const newStatus = (newDue > 0 ? (target.totalPaid > 0 ? 'PARTIAL' : 'PENDING') : 'PAID') as PaymentStatus;
+    const oldFullCycle =
+      oldNet + (target.admissionStatus === 'Pending' ? (target.admissionFee || 0) : 0);
+    const newFullCycle =
+      newNet + (target.admissionStatus === 'Pending' ? (effectiveAdmissionFeePreview || 0) : 0);
+    const wasTruePartial =
+      target.status === 'PARTIAL' && target.dueAmount > 0 && target.dueAmount < oldFullCycle;
+    const newStatus = (
+      newDue > 0
+        ? wasTruePartial && newDue < newFullCycle
+          ? 'PARTIAL'
+          : 'PENDING'
+        : 'PAID'
+    ) as PaymentStatus;
     const newDueStatusText =
       newDue > 0
         ? `Due ₹${newDue}`
@@ -1307,12 +1644,36 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (m.id !== memberId) return m;
       const effectiveAdmissionFee =
         typeof updates.admissionFee === 'number' ? updates.admissionFee : m.admissionFee;
-      const newAdmissionStatus: 'Paid' | 'Waived' | 'Pending' =
-        m.admissionStatus === 'Waived'
-          ? 'Waived'
-          : (effectiveAdmissionFee || 0) === 0 || newDue === 0
-          ? 'Paid'
-          : m.admissionStatus;
+      const admissionFeeIncreased =
+        typeof updates.admissionFee === 'number' &&
+        updates.admissionFee > (m.admissionFee || 0);
+      const newAdmissionStatus = resolveAdmissionStatus({
+        currentStatus: m.admissionStatus,
+        admissionFee: effectiveAdmissionFee,
+        totalPaid: m.totalPaid,
+        remainingDue: newDue,
+        netPlanFee: newNet,
+        preservePaidIfCovered: !admissionFeeIncreased,
+      });
+
+      const updatedHistory =
+        m.dueAmount > 0 && newDue !== m.dueAmount && Array.isArray(m.history)
+          ? m.history.map((h) => {
+              if (
+                h.status === 'Pending' &&
+                h.id?.startsWith('H-ACCRUE') &&
+                (h.totalFee === m.dueAmount || h.remainingBalance === m.dueAmount)
+              ) {
+                return {
+                  ...h,
+                  totalFee: newDue,
+                  remainingBalance: newDue,
+                  details: (h.details || '').replace(`₹${m.dueAmount}`, `₹${newDue}`),
+                };
+              }
+              return h;
+            })
+          : m.history;
 
       return {
         ...m,
@@ -1325,10 +1686,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         admissionFee: effectiveAdmissionFee,
         admissionStatus: newAdmissionStatus,
         discount: clampedDiscount,
+        discountExplicit: clampedDiscount > 0 ? true : undefined,
         nextDueDate: updatedNextDueDate,
         dueAmount: newDue,
+        pausedDueAmount: m.isAbsent ? newDue : m.pausedDueAmount,
         status: newStatus,
-        dueStatusText: newDueStatusText,
+        dueStatusText: m.isAbsent ? 'Absent (Fee Paused by Policy)' : newDueStatusText,
+        history: updatedHistory,
         updatedAt: now.toISOString(),
       };
     });
@@ -1342,6 +1706,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
 
+    skipNextAutoSyncRef.current = true;
     setMembers(updatedMembers);
     setPayments(updatedPayments);
 
@@ -1445,6 +1810,67 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
+  // Shared helper to advance an overdue nextDueDate strictly past todayIso
+  const advanceDueDatePastToday = (
+    target: Member,
+    todayIso: string
+  ): {
+    nextDueStr: string | undefined;
+    steppedPeriods: string[];
+    primaryPeriod: string;
+  } => {
+    const durationMonths = resolvePlanDurationMonths(
+      target.plan,
+      settings,
+      target.planDurationMonths
+    );
+    const parsedBase = parseFlexibleDate(target.joinedDate || target.billingStartDate);
+    const preferredDay =
+      !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
+
+    const currentPeriod = formatMonthYearPeriod(new Date());
+    const steppedPeriods: string[] = [];
+    let nextDueStr = target.nextDueDate;
+    let primaryPeriod = currentPeriod;
+
+    if (!nextDueStr || nextDueStr <= todayIso) {
+      steppedPeriods.push(currentPeriod);
+      let cursor = nextDueStr || todayIso;
+      let isFirst = true;
+      while (cursor <= todayIso) {
+        const parsedCursor = parseFlexibleDate(cursor);
+        if (!isNaN(parsedCursor.getTime())) {
+          const p = formatMonthYearPeriod(parsedCursor);
+          steppedPeriods.push(p);
+          if (isFirst) {
+            primaryPeriod = p;
+            isFirst = false;
+          }
+        }
+        const nextCandidate = calculateNextDueDate(
+          cursor,
+          durationMonths,
+          settings.dueDatePolicy,
+          preferredDay
+        );
+        if (nextCandidate <= cursor) break;
+        cursor = nextCandidate;
+      }
+      nextDueStr = cursor;
+    } else if (nextDueStr) {
+      const settledCycleStartIso = rewindDueDate(nextDueStr, durationMonths);
+      if (settledCycleStartIso) {
+        const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
+        if (!isNaN(parsedCycleStart.getTime())) {
+          primaryPeriod = formatMonthYearPeriod(parsedCycleStart);
+          steppedPeriods.push(primaryPeriod);
+        }
+      }
+    }
+
+    return { nextDueStr, steppedPeriods, primaryPeriod };
+  };
+
   // Waive Member Fee (Fixes missing waivedPeriods, lastBilledPeriod, and nextDueDate advancement)
   const waiveMemberFee = (memberId: string, reason = 'Fee waived by admin'): boolean => {
     const target = members.find((m) => m.id === memberId);
@@ -1462,44 +1888,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
-    const durationMonths = resolvePlanDurationMonths(
-      target.plan,
-      settings,
-      target.planDurationMonths
-    );
-    const parsedBase = parseFlexibleDate(
-      target.joinedDate || target.billingStartDate
-    );
-    const preferredDay =
-      !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
-
-    const waivedPeriodsToRecord: string[] = [currentPeriod];
-    let nextDueStr = target.nextDueDate;
-    let primaryWaivedPeriod = currentPeriod;
-    if (!nextDueStr || nextDueStr <= todayIso) {
-      let cursor = nextDueStr || todayIso;
-      let isFirst = true;
-      while (cursor <= todayIso) {
-        const parsedCursor = parseFlexibleDate(cursor);
-        if (!isNaN(parsedCursor.getTime())) {
-          const p = formatMonthYearPeriod(parsedCursor);
-          waivedPeriodsToRecord.push(p);
-          if (isFirst) {
-            primaryWaivedPeriod = p;
-            isFirst = false;
-          }
-        }
-        const nextCandidate = calculateNextDueDate(
-          cursor,
-          durationMonths,
-          settings.dueDatePolicy,
-          preferredDay
-        );
-        if (nextCandidate <= cursor) break;
-        cursor = nextCandidate;
-      }
-      nextDueStr = cursor;
-    }
+    const { nextDueStr, steppedPeriods: waivedPeriodsToRecord, primaryPeriod: primaryWaivedPeriod } =
+      advanceDueDatePastToday(target, todayIso);
 
     const historyItem: MemberHistoryItem = {
       id: generateUniqueId('HIS'),
@@ -1526,13 +1916,120 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           dueStatusText: 'Waived',
           admissionStatus: m.admissionStatus === 'Pending' ? 'Waived' : m.admissionStatus,
           nextDueDate: nextDueStr,
-          lastBilledPeriod: currentPeriod,
+          lastBilledPeriod: primaryWaivedPeriod,
           waivedPeriods: updatedWaivedPeriods,
           updatedAt: now.toISOString(),
-          history: [historyItem, ...(m.history || [])],
+          history: [historyItem, ...pruneSettledPendingHistory(m.history, 0, currentPeriod)],
         };
       })
     );
+    return true;
+  };
+
+  // Silently wipes accidental due with ZERO payment/waiver record and returns pre-wipe snapshot for Undo
+  const wipeMemberDue = (memberId: string): Member | null => {
+    const target = members.find((m) => m.id === memberId);
+    if (!target) return null;
+
+    const now = new Date();
+    const todayIso = toLocalISODate(now);
+    const computed = computeMemberDueStatus(target, settings);
+    const effectiveDue = computed.dueAmount > 0 ? computed.dueAmount : target.dueAmount;
+    if (effectiveDue <= 0) return null;
+
+    const snapshot: Member = {
+      ...target,
+      history: target.history ? [...target.history] : [],
+      waivedPeriods: target.waivedPeriods ? [...target.waivedPeriods] : undefined,
+    };
+
+    const { nextDueStr, primaryPeriod: primaryWaivedPeriod } = advanceDueDatePastToday(
+      target,
+      todayIso
+    );
+
+    setMembers((prev) =>
+      prev.map((m) => {
+        if (m.id !== memberId) return m;
+        const cleanedHistory = (m.history || []).filter((h) => h.status !== 'Pending');
+        return {
+          ...m,
+          status: 'PAID',
+          dueAmount: 0,
+          dueStatusText:
+            m.advanceCredit && m.advanceCredit > 0 ? `Advance: ₹${m.advanceCredit}` : 'Fees Cleared',
+          admissionStatus: m.admissionStatus === 'Pending' ? 'Waived' : m.admissionStatus,
+          nextDueDate: nextDueStr,
+          lastBilledPeriod: primaryWaivedPeriod,
+          history: cleanedHistory,
+          updatedAt: now.toISOString(),
+        };
+      })
+    );
+
+    return snapshot;
+  };
+
+  // Silently wipes accidental advance credit or extra advance cycle with ZERO record and returns snapshot for Undo
+  const wipeMemberAdvance = (
+    memberId: string
+  ): { snapshot: Member; wipedLabel: string } | null => {
+    const target = members.find((m) => m.id === memberId);
+    if (!target) return null;
+
+    const now = new Date();
+    const todayIso = toLocalISODate(now);
+    const computed = computeMemberDueStatus(target, settings, now);
+    if (computed.dueAmount > 0 || target.dueAmount > 0) return null;
+
+    const existingAdvance =
+      typeof target.advanceCredit === 'number' && target.advanceCredit > 0
+        ? target.advanceCredit
+        : 0;
+    const durationMonths = resolvePlanDurationMonths(
+      target.plan,
+      settings,
+      target.planDurationMonths
+    );
+    const rewoundOnce = target.nextDueDate
+      ? rewindDueDate(target.nextDueDate, durationMonths)
+      : undefined;
+    const hasExtraFutureCycle = Boolean(rewoundOnce && rewoundOnce > todayIso);
+
+    if (existingAdvance <= 0 && !hasExtraFutureCycle) {
+      return null;
+    }
+
+    const snapshot: Member = {
+      ...target,
+      history: target.history ? [...target.history] : [],
+      waivedPeriods: target.waivedPeriods ? [...target.waivedPeriods] : undefined,
+    };
+
+    const isFrozen = Boolean(settings.absentMonthPolicy && target.isAbsent);
+    const nextDueDateUpdated = existingAdvance > 0 ? target.nextDueDate : rewoundOnce;
+    const wipedLabel =
+      existingAdvance > 0 ? `Advance ₹${existingAdvance}` : 'Queued advance cycle';
+
+    setMembers((prev) =>
+      prev.map((m) => {
+        if (m.id !== memberId) return m;
+        return {
+          ...m,
+          advanceCredit: existingAdvance > 0 ? undefined : m.advanceCredit,
+          nextDueDate: nextDueDateUpdated,
+          dueStatusText: isFrozen ? 'Absent (Fee Paused by Policy)' : 'Fees Cleared',
+          updatedAt: now.toISOString(),
+        };
+      })
+    );
+
+    return { snapshot, wipedLabel };
+  };
+
+  const restoreMemberSnapshot = (snapshot: Member): boolean => {
+    if (!snapshot || !snapshot.id) return false;
+    setMembers((prev) => prev.map((m) => (m.id === snapshot.id ? snapshot : m)));
     return true;
   };
 
@@ -1550,12 +2047,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (m.id !== memberId) return m;
 
         if (isGoingAbsent) {
+          const liveDue =
+            m.dueAmount > 0
+              ? m.dueAmount
+              : computeMemberDueStatus({ ...m, isAbsent: false }, settings, now).dueAmount;
           return {
             ...m,
             isAbsent: true,
             absentFrom: todayIso,
             absentUntil: undefined,
-            pausedDueAmount: m.dueAmount,
+            pausedDueAmount: liveDue,
             dueStatusText: 'Absent (Fee Paused by Policy)',
             updatedAt: now.toISOString(),
           };
@@ -1598,7 +2099,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           lastBilledPeriod: currentPeriod,
           nextDueDate: resumedNextDue,
           status: restoredDue > 0 ? ('PENDING' as const) : ('PAID' as const),
-          dueStatusText: restoredDue > 0 ? `Due ₹${restoredDue}` : 'Fees Cleared',
+          dueStatusText:
+            restoredDue > 0
+              ? `Due ₹${restoredDue}`
+              : m.advanceCredit && m.advanceCredit > 0
+              ? `Advance: ₹${m.advanceCredit}`
+              : 'Fees Cleared',
           updatedAt: now.toISOString(),
         };
       })
@@ -1606,18 +2112,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Full Database Backup Export (Embeds portable Base64 data URIs for local avatars)
+  // Full Database Backup Export (Batched avatar Base64 encoding to stay smooth on large rosters)
   const exportBackup = async (): Promise<GymBackupData> => {
-    const portableMembers = await Promise.all(
-      members.map(async (m) => {
-        if (!m.photoUri) return m;
-        const base64Uri = await readAvatarAsBase64DataUri(m.photoUri);
-        return {
-          ...m,
-          photoUri: base64Uri || m.photoUri,
-        };
-      })
-    );
+    const portableMembers = await mapInBatches(members, 10, async (m) => {
+      if (!m.photoUri) return m;
+      const base64Uri = await readAvatarAsBase64DataUri(m.photoUri);
+      return {
+        ...m,
+        photoUri: base64Uri || m.photoUri,
+      };
+    });
 
     return {
       app: 'RoyalGym',
@@ -1631,43 +2135,74 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // Safe Database Restore (Validates app tag, migrates v2/v3 schema, advances sequences, chains write)
-  const restoreBackup = async (backup: GymBackupData): Promise<boolean> => {
-    if (
-      !backup ||
-      typeof backup !== 'object' ||
-      backup.app !== 'RoyalGym' ||
-      !Array.isArray(backup.members) ||
-      !Array.isArray(backup.payments)
-    ) {
-      throw new Error('Invalid Royal Gym backup file structure.');
-    }
-
-    const mergedSettings: GymSettings = backup.settings
-      ? {
-          ...INITIAL_SETTINGS,
-          ...backup.settings,
-          plans:
-            Array.isArray(backup.settings.plans) && backup.settings.plans.length > 0
-              ? backup.settings.plans
-              : settings.plans || DEFAULT_PLANS,
-        }
-      : settings;
-
-    const membersWithPersistedPhotos = await Promise.all(
-      backup.members.map(async (m) => {
-        if (!m.photoUri || !m.photoUri.startsWith('data:image/')) return m;
-        const fileUri = await persistBase64AvatarToFile(m.photoUri);
-        return {
-          ...m,
-          photoUri: fileUri || m.photoUri,
-        };
-      })
+  // Streaming Backup Export directly to a local file URI (supports 100 MB+ backups with <10 MB RAM)
+  const exportBackupToFile = async (
+    destFileUri: string,
+    onProgress?: (progress: StreamingBackupProgress) => void
+  ): Promise<void> => {
+    await streamExportBackupToLocalFile(
+      destFileUri,
+      {
+        settings,
+        members,
+        payments,
+        receiptSeq: Math.max(receiptSeq, receiptSeqRef.current),
+        memberSeq: Math.max(memberSeq, memberSeqRef.current),
+      },
+      readAvatarAsBase64DataUri,
+      onProgress
     );
+  };
+
+  // Shared helper that validates, migrates, bills, and commits a normalized backup payload
+  const applyRestoredBackup = async (
+    backup: GymBackupData,
+    avatarsAlreadyPersisted = false
+  ): Promise<{ membersCount: number; paymentsCount: number }> => {
+    const mergedSettings: GymSettings =
+      backup.settings && typeof backup.settings === 'object' && !Array.isArray(backup.settings)
+        ? {
+            ...INITIAL_SETTINGS,
+            ...backup.settings,
+            plans:
+              Array.isArray(backup.settings.plans) && backup.settings.plans.length > 0
+                ? backup.settings.plans
+                : settings.plans && settings.plans.length > 0
+                ? settings.plans
+                : DEFAULT_PLANS,
+          }
+        : settings;
+
+    const safeInputMembers = backup.members.filter(
+      (m): m is Member => Boolean(m && typeof m === 'object' && !Array.isArray(m))
+    );
+    const safeInputPayments = backup.payments.filter(
+      (p): p is PaymentTransaction => Boolean(p && typeof p === 'object' && !Array.isArray(p))
+    );
+
+    const membersWithPersistedPhotos = avatarsAlreadyPersisted
+      ? safeInputMembers
+      : await mapInBatches(safeInputMembers, 10, async (m) => {
+          const safePhoto = sanitizeAvatarUri(m.photoUri);
+          if (!safePhoto) {
+            return { ...m, photoUri: undefined };
+          }
+          if (!safePhoto.startsWith('data:image/')) {
+            return { ...m, photoUri: safePhoto };
+          }
+          const fileUri = await persistBase64AvatarToFile(safePhoto);
+          return {
+            ...m,
+            photoUri: fileUri || safePhoto,
+          };
+        });
+
+    // Yield one tick before CPU-heavy schema migration & billing rollover on large datasets
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     const migrated = migrateToV3({
       members: membersWithPersistedPhotos,
-      payments: backup.payments,
+      payments: safeInputPayments,
       settings: mergedSettings,
       receiptSeq: backup.receiptSeq,
       memberSeq: backup.memberSeq,
@@ -1687,27 +2222,81 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     memberSeqRef.current = safeMemberSeq;
     setMemberSeq(safeMemberSeq);
 
+    const { updatedMembers, newTransactions } = processRecurringBilling(
+      migrated.members,
+      mergedSettings,
+      () => {
+        const cur = receiptSeqRef.current;
+        receiptSeqRef.current = cur + 1;
+        setReceiptSeq(cur + 1);
+        return generateReceiptNumber(cur, getGymPrefix(mergedSettings.gymName));
+      }
+    );
+
+    const finalPayments =
+      newTransactions.length > 0
+        ? [...newTransactions, ...migrated.payments]
+        : migrated.payments;
+
+    skipNextAutoSyncRef.current = true;
     setDeletedBackup(null);
-    setMembers(migrated.members);
-    setPayments(migrated.payments);
+    setMembers(updatedMembers);
+    setPayments(finalPayments);
     setSettings(mergedSettings);
 
     const envelope: DatabaseEnvelope = {
       version: 3,
       timestamp: new Date().toISOString(),
       settings: mergedSettings,
-      members: migrated.members,
-      payments: migrated.payments,
-      receiptSeq: safeReceiptSeq,
+      members: updatedMembers,
+      payments: finalPayments,
+      receiptSeq: receiptSeqRef.current,
       memberSeq: safeMemberSeq,
     };
 
-    await enqueueEnvelopeWrite(envelope);
+    await enqueueEnvelopeWrite(envelope, true);
     await AsyncStorage.setItem(STORAGE_KEY_SETUP_ONBOARDING_DONE, 'true').catch(() => {});
+    return {
+      membersCount: updatedMembers.length,
+      paymentsCount: finalPayments.length,
+    };
+  };
+
+  // Safe Database Restore (Normalizes v1/v2/v3 schemas, batches avatar writes, yields UI, writes atomically)
+  const restoreBackup = async (rawBackup: GymBackupData): Promise<boolean> => {
+    const backup = normalizeBackupPayload(rawBackup);
+    await applyRestoredBackup(backup, false);
     return true;
   };
 
-  const updateSettings = (newSettings: Partial<GymSettings>) => {
+  // Streaming Database Restore directly from picked .json URI (handles 100 MB+ files cleanly)
+  const restoreBackupFromFile = async (
+    fileUri: string,
+    onProgress?: (progress: StreamingBackupProgress) => void
+  ): Promise<{ membersCount: number; paymentsCount: number }> => {
+    const persistAvatar = async (m: Member): Promise<Member> => {
+      const safePhoto = sanitizeAvatarUri(m.photoUri);
+      if (!safePhoto) {
+        return { ...m, photoUri: undefined };
+      }
+      if (!safePhoto.startsWith('data:image/')) {
+        return { ...m, photoUri: safePhoto };
+      }
+      const persistedUri = await persistBase64AvatarToFile(safePhoto);
+      return {
+        ...m,
+        photoUri: persistedUri || safePhoto,
+      };
+    };
+
+    const parsedBackup = await streamParseBackupFileUri(fileUri, {
+      transformMember: persistAvatar,
+      onProgress,
+    });
+    return applyRestoredBackup(parsedBackup, true);
+  };
+
+  const updateSettings = useCallback((newSettings: Partial<GymSettings>) => {
     setSettings((prev) => {
       const updated = { ...prev, ...newSettings };
       if (newSettings.location && !newSettings.gymAddress) {
@@ -1735,7 +2324,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return updated;
     });
-  };
+  }, []);
 
   return (
     <GymContext.Provider
@@ -1758,10 +2347,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         undoDeleteMember,
         hasDeletedMemberToUndo: Boolean(deletedBackup),
         waiveMemberFee,
+        wipeMemberDue,
+        wipeMemberAdvance,
+        restoreMemberSnapshot,
         toggleMemberAbsent,
         exportBackup,
+        exportBackupToFile,
         restoreBackup,
+        restoreBackupFromFile,
         updateSettings,
+        refreshLedger,
       }}
     >
       {children}
@@ -1802,10 +2397,16 @@ const FALLBACK_GYM_CONTEXT: GymContextType = {
   undoDeleteMember: () => false,
   hasDeletedMemberToUndo: false,
   waiveMemberFee: () => false,
+  wipeMemberDue: () => null,
+  wipeMemberAdvance: () => null,
+  restoreMemberSnapshot: () => false,
   toggleMemberAbsent: () => false,
   exportBackup: async () => ({} as GymBackupData),
+  exportBackupToFile: async () => {},
   restoreBackup: async () => false,
+  restoreBackupFromFile: async () => ({ membersCount: 0, paymentsCount: 0 }),
   updateSettings: () => {},
+  refreshLedger: () => {},
 };
 
 export const useGym = (): GymContextType => {

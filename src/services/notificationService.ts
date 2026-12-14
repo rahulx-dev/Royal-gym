@@ -6,7 +6,6 @@ import {
 } from 'expo-notifications';
 import { Platform } from 'react-native';
 import { Member } from '../types';
-import { toLocalISODate } from '../utils/format';
 
 export const NOTIFICATION_CHANNEL_ID = 'royal-gym-dues';
 
@@ -110,16 +109,12 @@ export const syncDueNotifications = async (
 
   await cancelAllDueNotifications();
 
-  const now = new Date();
-  const todayIso = toLocalISODate(now);
-
   const dueOrOverdue = members.filter(
     (m) =>
       !m.isArchived &&
       (!absentMonthPolicy || !m.isAbsent) &&
       m.status !== 'PAID' &&
-      m.dueAmount > 0 &&
-      (m.status === 'PARTIAL' || Boolean(m.nextDueDate && m.nextDueDate <= todayIso))
+      m.dueAmount > 0
   );
 
   if (dueOrOverdue.length === 0) return;

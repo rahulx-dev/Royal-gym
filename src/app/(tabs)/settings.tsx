@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,37 +12,184 @@ import {
   Platform,
   KeyboardAvoidingView,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  Tag,
-  Banknote,
-  Moon,
-  MessageSquare,
-  Bell,
-  Clock,
+  Gem,
+  Wallet,
+  CalendarOff,
+  Send,
+  BellRing,
+  AlarmClock,
   Check,
   ChevronRight,
   X,
   Plus,
   Trash2,
   FileSpreadsheet,
-  Download,
+  HardDriveDownload,
   UploadCloud,
-  HardDrive,
+  ShieldCheck,
+  FolderDown,
+  Share2,
+  AlertTriangle,
 } from 'lucide-react-native';
 import { useGym } from '../../context/GymContext';
 import { GymPlanConfig } from '../../types';
 import { ScalePressable } from '../../components/animated/ScalePressable';
+import { GlassScreenBackdrop } from '../../components/GlassScreenBackdrop';
+import {
+  GlassIconBadge,
+  RoyalCrestLogo,
+  TONE_ICON_COLOR,
+} from '../../components/GlassIconBadge';
+import { Fonts } from '../../constants/typography';
 import { playTaptic } from '../../utils/haptics';
 import { styles } from './settings.styles';
 import { requestNotificationPermission, cancelAllDueNotifications } from '../../services/notificationService';
 import { useRoyalAlert } from '../../context/AlertContext';
-import { RoyalAlertDialog } from '../../components/RoyalActionSheet';
+import { RoyalActionSheet } from '../../components/RoyalActionSheet';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { toLocalISODate } from '../../utils/format';
+import { toLocalISODate, escapeCsvCell } from '../../utils/format';
+import { formatBytesLabel, parseBackupJsonSafely } from '../../utils/backup';
+import {
+  streamCopyFileToSafUri,
+  writeLargeUtf8FileChunked,
+  StreamingBackupProgress,
+} from '../../utils/streamingBackup';
+
+const getErrorMessage = (err: unknown, fallback: string) =>
+  err instanceof Error && err.message.trim() ? err.message : fallback;
+
+const ModalCloseButton: React.FC<{ onPress: () => void }> = ({ onPress }) => (
+  <TouchableOpacity
+    onPress={onPress}
+    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+    accessibilityRole="button"
+    accessibilityLabel="Close modal"
+    activeOpacity={0.7}
+    style={localStyles.modalCloseBtn}
+  >
+    <X size={17} color="#475569" strokeWidth={2.2} />
+  </TouchableOpacity>
+);
+
+const localStyles = StyleSheet.create({
+  modalCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(241, 245, 249, 0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(226, 232, 240, 0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  pickedFileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 14,
+  },
+  pickedFileName: {
+    fontSize: 14,
+    fontFamily: Fonts.semiBold,
+    color: '#0F172A',
+  },
+  pickedFileMeta: {
+    fontSize: 12,
+    fontFamily: Fonts.medium,
+    color: '#0066FF',
+    marginTop: 2,
+  },
+  pickedFileClearBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  modalErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontFamily: Fonts.medium,
+    color: '#DC2626',
+  },
+  inlineConfirmBox: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+  },
+  inlineConfirmTitle: {
+    fontSize: 14,
+    fontFamily: Fonts.semiBold,
+    color: '#92400E',
+    marginBottom: 4,
+  },
+  inlineConfirmText: {
+    fontSize: 12.5,
+    fontFamily: Fonts.regular,
+    color: '#78350F',
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  inlineConfirmRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  inlineConfirmCancelBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  inlineConfirmCancelText: {
+    fontSize: 13.5,
+    fontFamily: Fonts.semiBold,
+    color: '#334155',
+  },
+  inlineConfirmDestructiveBtn: {
+    flex: 1.25,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+  },
+  inlineConfirmDestructiveText: {
+    fontSize: 13.5,
+    fontFamily: Fonts.semiBold,
+    color: '#FFFFFF',
+  },
+});
 
 export default function SettingsScreen() {
   const {
@@ -51,7 +198,9 @@ export default function SettingsScreen() {
     members,
     payments,
     exportBackup,
+    exportBackupToFile,
     restoreBackup,
+    restoreBackupFromFile,
   } = useGym();
   const { showAlert } = useRoyalAlert();
 
@@ -70,7 +219,31 @@ export default function SettingsScreen() {
   const [gymNameInput, setGymNameInput] = useState(settings.gymName);
   const [locationInput, setLocationInput] = useState(settings.location);
   const [restoreJsonInput, setRestoreJsonInput] = useState('');
+  const [pickedBackupFile, setPickedBackupFile] = useState<{
+    uri: string;
+    name: string;
+    sizeBytes: number;
+  } | null>(null);
+  const pickedBackupUriRef = useRef<string | null>(null);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [backupProgressText, setBackupProgressText] = useState('');
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const [backupExportSheetOpen, setBackupExportSheetOpen] = useState(false);
+  const [ledgerExportSheetOpen, setLedgerExportSheetOpen] = useState(false);
+
+  useEffect(() => {
+    pickedBackupUriRef.current = pickedBackupFile?.uri ?? null;
+  }, [pickedBackupFile]);
+
+  useEffect(() => {
+    return () => {
+      if (pickedBackupUriRef.current) {
+        FileSystem.deleteAsync(pickedBackupUriRef.current, { idempotent: true }).catch(() => {});
+      }
+    };
+  }, []);
 
   // Plans & Admission form state
   const [editablePlans, setEditablePlans] = useState<GymPlanConfig[]>(settings.plans || []);
@@ -92,18 +265,17 @@ export default function SettingsScreen() {
   const handleOpenProfileModal = () => {
     setGymNameInput(settings.gymName);
     setLocationInput(settings.location);
+    setModalError('');
     setActiveModal('profile');
   };
 
   const handleSaveProfile = () => {
     if (!gymNameInput.trim()) {
-      showAlert({
-        title: 'Gym Name Required',
-        message: 'Please provide a valid gym name.',
-        type: 'warning',
-      });
+      setModalError('Please provide a valid gym name.');
+      playTaptic('warning');
       return;
     }
+    setModalError('');
     updateSettings({
       gymName: gymNameInput.trim(),
       location: locationInput.trim(),
@@ -120,38 +292,48 @@ export default function SettingsScreen() {
 
   const handleOpenPlansModal = () => {
     setEditablePlans(JSON.parse(JSON.stringify(settings.plans || [])));
+    setModalError('');
     setActiveModal('membership');
   };
 
-  const handleSavePlans = () => {
-    if (editablePlans.length === 0) {
-      showAlert({
-        title: 'Plans Required',
-        message: 'You must have at least one membership plan.',
-        type: 'warning',
-      });
-      return;
-    }
-    const sanitizedPlans = editablePlans.map((p) => {
+  const sanitizePlansList = (plansList: GymPlanConfig[]): GymPlanConfig[] =>
+    plansList.map((p) => {
       const duration = Math.max(1, p.durationMonths || 1);
+      const nextSubtitle =
+        !p.subtitle || /^(?:Valid for \d+ months?|Billed every)/i.test(p.subtitle.trim())
+          ? duration === 1
+            ? 'Billed every 1 month (30 days)'
+            : `Valid for ${duration} months`
+          : p.subtitle;
       return {
         ...p,
         name: p.name.trim() || `${duration} ${duration === 1 ? 'Month' : 'Months'} Plan`,
         durationMonths: duration,
         fee: Math.max(0, p.fee || 0),
+        subtitle: nextSubtitle,
       };
     });
+
+  const handleSavePlans = () => {
+    if (editablePlans.length === 0) {
+      setModalError('You must have at least one membership plan.');
+      playTaptic('warning');
+      return;
+    }
+    setModalError('');
+    const sanitizedPlans = sanitizePlansList(editablePlans);
     updateSettings({ plans: sanitizedPlans });
     playTaptic('success');
     setActiveModal(null);
     showAlert({
       title: 'Plans Updated',
-      message: `${sanitizedPlans.length} plans successfully saved.`,
+      message: `${sanitizedPlans.length} ${sanitizedPlans.length === 1 ? 'plan' : 'plans'} successfully saved.`,
       type: 'success',
     });
   };
 
   const handleAddPlan = () => {
+    setModalError('');
     const nextIdx = editablePlans.length + 1;
     const newPlan: GymPlanConfig = {
       id: `plan_custom_${Date.now()}`,
@@ -166,31 +348,29 @@ export default function SettingsScreen() {
 
   const handleRemovePlan = (id: string) => {
     if (editablePlans.length <= 1) {
-      showAlert({
-        title: 'Cannot Delete',
-        message: 'Keep at least one plan active.',
-        type: 'warning',
-      });
+      setModalError('Keep at least one plan active.');
+      playTaptic('warning');
       return;
     }
+    setModalError('');
     setEditablePlans(editablePlans.filter((p) => p.id !== id));
+    playTaptic('light');
   };
 
   const handleOpenAdmissionModal = () => {
     setAdmissionFeeInput(settings.admissionFee.toString());
+    setModalError('');
     setActiveModal('admission');
   };
 
   const handleSaveAdmission = () => {
     const feeNum = parseInt(admissionFeeInput, 10);
     if (isNaN(feeNum) || feeNum < 0) {
-      showAlert({
-        title: 'Invalid Fee',
-        message: 'Please enter a valid numeric admission fee.',
-        type: 'warning',
-      });
+      setModalError('Please enter a valid numeric admission fee.');
+      playTaptic('warning');
       return;
     }
+    setModalError('');
     updateSettings({ admissionFee: feeNum });
     playTaptic('success');
     setActiveModal(null);
@@ -203,28 +383,24 @@ export default function SettingsScreen() {
 
   const handleOpenWhatsAppModal = () => {
     setWhatsAppTemplateInput(settings.whatsAppTemplate);
+    setModalError('');
     setActiveModal('whatsApp');
   };
 
   const handleSaveWhatsApp = () => {
     if (!whatsAppTemplateInput.trim()) {
-      showAlert({
-        title: 'Empty Template',
-        message: 'Please provide a reminder message template.',
-        type: 'warning',
-      });
+      setModalError('Please provide a reminder message template.');
+      playTaptic('warning');
       return;
     }
     const requiredTags = ['{name}', '{amount}', '{gym}'];
     const missingTags = requiredTags.filter((tag) => !whatsAppTemplateInput.includes(tag));
     if (missingTags.length > 0) {
-      showAlert({
-        title: 'Required Variables Missing',
-        message: `Keep these variables in the message: ${missingTags.join(', ')}`,
-        type: 'warning',
-      });
+      setModalError(`Keep these variables in the message: ${missingTags.join(', ')}`);
+      playTaptic('warning');
       return;
     }
+    setModalError('');
     updateSettings({ whatsAppTemplate: whatsAppTemplateInput.trim() });
     playTaptic('success');
     setActiveModal(null);
@@ -259,14 +435,73 @@ export default function SettingsScreen() {
     updateSettings({ absentMonthPolicy: val });
   };
 
-  // Full Database Backup Export (Zero Server)
-  const handleExportFullBackup = async () => {
-    playTaptic('medium');
-    try {
-      const backup = await exportBackup();
-      const jsonContent = JSON.stringify(backup, null, 2);
+  const formatProgressLabel = (prefix: string, p: StreamingBackupProgress) => {
+    const pct =
+      p.totalBytes > 0
+        ? ` (${Math.min(99, Math.round((p.processedBytes / p.totalBytes) * 100))}%)`
+        : '';
+    return `${prefix}${pct} • ${p.membersProcessed} members`;
+  };
 
+  const executeSaveBackupToDevice = async () => {
+    if (isExportingBackup) return;
+    setIsExportingBackup(true);
+    setBackupProgressText('Preparing backup...');
+    const baseFileName = `Royal_Gym_Backup_${toLocalISODate(new Date())}`;
+    const cacheFileUri = `${FileSystem.cacheDirectory}${baseFileName}.json`;
+    try {
+      let initialDirUri: string | undefined;
+      try {
+        initialDirUri = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
+      } catch {
+        // Fallback to default picker root on OEMs where 'Download' root isn't resolved
+      }
+
+      const permissions = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(
+        initialDirUri
+      );
+      if (!permissions.granted) return;
+
+      await exportBackupToFile(cacheFileUri, (p) => {
+        setBackupProgressText(formatProgressLabel('Writing', p));
+      });
+
+      const destUri = await FileSystem.StorageAccessFramework.createFileAsync(
+        permissions.directoryUri,
+        baseFileName,
+        'application/json'
+      );
+
+      setBackupProgressText('Saving to device folder...');
+      await streamCopyFileToSafUri(cacheFileUri, destUri);
+
+      playTaptic('success');
+      showAlert({
+        title: 'Backup Saved to Device',
+        message: `${baseFileName}.json saved to your selected folder.`,
+        type: 'success',
+      });
+    } catch (err: unknown) {
+      showAlert({
+        title: 'Save Failed',
+        message: getErrorMessage(err, 'Could not save backup file to the selected folder.'),
+        type: 'error',
+      });
+    } finally {
+      await FileSystem.deleteAsync(cacheFileUri, { idempotent: true }).catch(() => {});
+      setIsExportingBackup(false);
+      setBackupProgressText('');
+    }
+  };
+
+  const executeShareBackup = async () => {
+    if (isExportingBackup) return;
+    setIsExportingBackup(true);
+    setBackupProgressText('Preparing backup...');
+    try {
       if (Platform.OS === 'web') {
+        const backup = await exportBackup();
+        const jsonContent = JSON.stringify(backup);
         const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -278,6 +513,7 @@ export default function SettingsScreen() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
         showAlert({
           title: 'Backup Exported',
           message: 'Full gym database backup downloaded as JSON.',
@@ -286,111 +522,189 @@ export default function SettingsScreen() {
       } else {
         const fileName = `Royal_Gym_Backup_${toLocalISODate(new Date())}.json`;
         const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
-        await FileSystem.writeAsStringAsync(fileUri, jsonContent, {
-          encoding: FileSystem.EncodingType.UTF8,
-        });
+        try {
+          await exportBackupToFile(fileUri, (p) => {
+            setBackupProgressText(formatProgressLabel('Preparing', p));
+          });
 
-        const canShare = await Sharing.isAvailableAsync().catch(() => false);
-        if (canShare) {
-          await Sharing.shareAsync(fileUri, {
-            mimeType: 'application/json',
-            dialogTitle: 'Save Royal Gym Full Backup File',
-            UTI: 'public.json',
-          });
-          showAlert({
-            title: 'Backup Ready',
-            message: 'Full gym database backup exported as JSON file.',
-            type: 'success',
-          });
-        } else {
-          await Share.share({
-            message: jsonContent,
-            title: 'Royal Gym Full Backup',
-          });
+          const canShare = await Sharing.isAvailableAsync().catch(() => false);
+          if (canShare) {
+            await Sharing.shareAsync(fileUri, {
+              mimeType: 'application/json',
+              dialogTitle: 'Save Royal Gym Full Backup File',
+              UTI: 'public.json',
+            });
+          } else {
+            const info = await FileSystem.getInfoAsync(fileUri);
+            if (info.exists && (info.size ?? 0) > 1_000_000) {
+              throw new Error('Sharing is unavailable for large backup files on this device.');
+            }
+            const fallbackStr = await FileSystem.readAsStringAsync(fileUri);
+            await Share.share({
+              message: fallbackStr,
+              title: 'Royal Gym Full Backup',
+            });
+          }
+        } finally {
+          await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
         }
       }
-    } catch {
+    } catch (err: unknown) {
       showAlert({
         title: 'Export Failed',
-        message: 'Could not export backup data.',
+        message: getErrorMessage(err, 'Could not export backup data.'),
         type: 'error',
       });
+    } finally {
+      setIsExportingBackup(false);
+      setBackupProgressText('');
     }
+  };
+
+  // Full Database Backup Export (Zero Server)
+  const handleExportFullBackup = async () => {
+    if (isExportingBackup) return;
+    playTaptic('medium');
+    if (Platform.OS === 'android') {
+      setBackupExportSheetOpen(true);
+      return;
+    }
+    await executeShareBackup();
+  };
+
+  const clearPickedBackupFile = async () => {
+    const uriToRemove = pickedBackupFile?.uri;
+    setPickedBackupFile(null);
+    setRestoreConfirmOpen(false);
+    setModalError('');
+    if (uriToRemove) {
+      await FileSystem.deleteAsync(uriToRemove, { idempotent: true }).catch(() => {});
+    }
+  };
+
+  const closeRestoreModal = () => {
+    if (isRestoringBackup) return;
+    setActiveModal(null);
+    setRestoreConfirmOpen(false);
+    setModalError('');
+    clearPickedBackupFile();
+    setRestoreJsonInput('');
   };
 
   // Safe Database Restore (Zero Server)
   const handlePerformRestore = async () => {
+    if (isRestoringBackup) return;
+    setModalError('');
+
+    if (pickedBackupFile) {
+      setRestoreConfirmOpen(true);
+      return;
+    }
+
     if (!restoreJsonInput.trim()) {
-      showAlert({
-        title: 'Empty Input',
-        message: 'Please paste your Royal Gym backup JSON string.',
-        type: 'warning',
-      });
+      playTaptic('warning');
+      setModalError('Pick a .json backup file or paste your Royal Gym backup JSON.');
       return;
     }
 
     try {
-      JSON.parse(restoreJsonInput.trim());
+      parseBackupJsonSafely(restoreJsonInput);
       setRestoreConfirmOpen(true);
     } catch (err: unknown) {
       playTaptic('warning');
       const msg = err instanceof Error ? err.message : 'Invalid Royal Gym backup JSON.';
-      showAlert({
-        title: 'Restore Failed',
-        message: msg,
-        type: 'error',
-      });
+      setModalError(msg);
     }
   };
 
   const confirmRestore = async () => {
+    if (isRestoringBackup) return;
     setRestoreConfirmOpen(false);
+    setModalError('');
+    setIsRestoringBackup(true);
+    setBackupProgressText('Reading backup...');
     try {
-      const parsed = JSON.parse(restoreJsonInput.trim());
-      await restoreBackup(parsed);
+      let restoredMembers = 0;
+      let restoredPayments = 0;
+
+      if (pickedBackupFile) {
+        const uri = pickedBackupFile.uri;
+        try {
+          const res = await restoreBackupFromFile(uri, (p) => {
+            setBackupProgressText(formatProgressLabel('Restoring', p));
+          });
+          restoredMembers = res.membersCount;
+          restoredPayments = res.paymentsCount;
+        } finally {
+          setPickedBackupFile(null);
+          await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+        }
+      } else {
+        const parsed = parseBackupJsonSafely(restoreJsonInput);
+        await restoreBackup(parsed);
+        restoredMembers = parsed.members.length;
+        restoredPayments = parsed.payments.length;
+      }
+
       playTaptic('success');
       setActiveModal(null);
       setRestoreJsonInput('');
       showAlert({
         title: 'Restore Complete',
-        message: `Successfully restored ${parsed.members?.length || 0} members and ${parsed.payments?.length || 0} payment records.`,
+        message: `Successfully restored ${restoredMembers} members and ${restoredPayments} payment records.`,
         type: 'success',
       });
     } catch (err: unknown) {
       playTaptic('warning');
       const msg = err instanceof Error ? err.message : 'Invalid Royal Gym backup JSON.';
-      showAlert({ title: 'Restore Failed', message: msg, type: 'error' });
+      setModalError(msg);
+    } finally {
+      setIsRestoringBackup(false);
+      setBackupProgressText('');
     }
   };
 
   const handlePickBackupFile = async () => {
+    if (isRestoringBackup) return;
+    setModalError('');
+    setRestoreConfirmOpen(false);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: 'application/json',
+        type: ['application/json', 'text/plain', 'application/octet-stream', '*/*'],
         copyToCacheDirectory: true,
         multiple: false,
       });
       if (result.canceled) return;
       const file = result.assets[0];
-      const content = await FileSystem.readAsStringAsync(file.uri);
-      setRestoreJsonInput(content);
-      showAlert({ title: 'Backup Selected', message: `${file.name} is ready to restore.`, type: 'success' });
-    } catch (error) {
-      showAlert({
-        title: 'File Selection Failed',
-        message: error instanceof Error ? error.message : 'Could not read the selected JSON file.',
-        type: 'error',
+
+      // Clean up any previously picked cached file before storing the new selection
+      if (pickedBackupFile?.uri && pickedBackupFile.uri !== file.uri) {
+        await FileSystem.deleteAsync(pickedBackupFile.uri, { idempotent: true }).catch(() => {});
+      }
+
+      let sizeBytes = typeof file.size === 'number' ? file.size : 0;
+      if (sizeBytes <= 0 && file.uri) {
+        const info = await FileSystem.getInfoAsync(file.uri).catch(() => null);
+        if (info && info.exists && 'size' in info && typeof info.size === 'number') {
+          sizeBytes = info.size;
+        }
+      }
+
+      setPickedBackupFile({
+        uri: file.uri,
+        name: file.name || 'Royal_Gym_Backup.json',
+        sizeBytes,
       });
+      setRestoreJsonInput('');
+      playTaptic('selection');
+    } catch (error) {
+      setModalError(
+        error instanceof Error ? error.message : 'Could not select the JSON backup file.'
+      );
     }
   };
 
-  const handleExportReport = async () => {
-    playTaptic('medium');
-    const escapeCsvCell = (val: string | number | undefined): string => {
-      const raw = String(val ?? '').replace(/"/g, '""');
-      const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
-      return `"${safe}"`;
-    };
+  const buildLedgerCsv = () => {
     const header = 'Receipt,Member,Phone,Amount,Mode,Date,Status\n';
     const rows = payments
       .map(
@@ -398,8 +712,54 @@ export default function SettingsScreen() {
           `${escapeCsvCell(p.receiptNumber)},${escapeCsvCell(p.memberName)},${escapeCsvCell(p.memberPhone)},${p.amount},${escapeCsvCell(p.mode)},${escapeCsvCell(p.dateStr)},${escapeCsvCell(p.status)}`
       )
       .join('\n');
-    const csvContent = header + rows;
+    return header + rows;
+  };
 
+  const executeSaveReportToDevice = async () => {
+    const baseFileName = `Royal_Gym_Ledger_${toLocalISODate(new Date())}`;
+    const cacheCsvUri = `${FileSystem.cacheDirectory}${baseFileName}.csv`;
+    try {
+      let initialDirUri: string | undefined;
+      try {
+        initialDirUri = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
+      } catch {
+        // Fallback to default picker root
+      }
+
+      const permissions = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(
+        initialDirUri
+      );
+      if (!permissions.granted) return;
+
+      const csvContent = buildLedgerCsv();
+      await writeLargeUtf8FileChunked(cacheCsvUri, csvContent);
+
+      const destUri = await FileSystem.StorageAccessFramework.createFileAsync(
+        permissions.directoryUri,
+        baseFileName,
+        'text/csv'
+      );
+      await streamCopyFileToSafUri(cacheCsvUri, destUri);
+
+      playTaptic('success');
+      showAlert({
+        title: 'Ledger Saved to Device',
+        message: `${baseFileName}.csv saved to your selected folder.`,
+        type: 'success',
+      });
+    } catch (err: unknown) {
+      showAlert({
+        title: 'Save Failed',
+        message: getErrorMessage(err, 'Could not save ledger CSV to the selected folder.'),
+        type: 'error',
+      });
+    } finally {
+      await FileSystem.deleteAsync(cacheCsvUri, { idempotent: true }).catch(() => {});
+    }
+  };
+
+  const executeShareReport = async () => {
+    const csvContent = buildLedgerCsv();
     try {
       if (Platform.OS === 'web') {
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -413,40 +773,54 @@ export default function SettingsScreen() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
         showAlert({ title: 'Export Complete', message: 'Ledger report downloaded as CSV.', type: 'success' });
       } else {
         const fileName = `Royal_Gym_Ledger_${toLocalISODate(new Date())}.csv`;
         const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
-        await FileSystem.writeAsStringAsync(fileUri, csvContent, {
-          encoding: FileSystem.EncodingType.UTF8,
-        });
+        try {
+          await FileSystem.writeAsStringAsync(fileUri, csvContent, {
+            encoding: FileSystem.EncodingType.UTF8,
+          });
 
-        const canShare = await Sharing.isAvailableAsync().catch(() => false);
-        if (canShare) {
-          await Sharing.shareAsync(fileUri, {
-            mimeType: 'text/csv',
-            dialogTitle: 'Share Royal Gym Ledger CSV',
-            UTI: 'public.comma-separated-values-text',
-          });
-          showAlert({
-            title: 'Ledger Exported',
-            message: 'Ledger CSV file generated and ready to share or view in Excel/Sheets.',
-            type: 'success',
-          });
-        } else {
-          await Share.share({
-            message: csvContent,
-            title: 'Royal Gym Ledger Export',
-          });
+          const canShare = await Sharing.isAvailableAsync().catch(() => false);
+          if (canShare) {
+            await Sharing.shareAsync(fileUri, {
+              mimeType: 'text/csv',
+              dialogTitle: 'Share Royal Gym Ledger CSV',
+              UTI: 'public.comma-separated-values-text',
+            });
+          } else {
+            await Share.share({
+              message: csvContent,
+              title: 'Royal Gym Ledger Export',
+            });
+          }
+        } finally {
+          await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
         }
       }
-    } catch {
-      showAlert({ title: 'Export', message: 'Ledger ready for export.', type: 'info' });
+    } catch (err: unknown) {
+      showAlert({
+        title: 'Export Failed',
+        message: getErrorMessage(err, 'Could not export ledger report.'),
+        type: 'error',
+      });
     }
+  };
+
+  const handleExportReport = async () => {
+    playTaptic('medium');
+    if (Platform.OS === 'android') {
+      setLedgerExportSheetOpen(true);
+      return;
+    }
+    await executeShareReport();
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <GlassScreenBackdrop />
       {/* Top Header */}
       <View style={styles.topHeader}>
         <Text style={styles.titleText}>Settings</Text>
@@ -463,9 +837,7 @@ export default function SettingsScreen() {
             onPress={handleOpenProfileModal}
             haptic="light"
           >
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarText}>{initials}</Text>
-            </View>
+            <RoyalCrestLogo initials={initials} size={58} />
             <View style={styles.profileInfo}>
               <Text style={styles.gymName} numberOfLines={1}>
                 {settings.gymName}
@@ -474,7 +846,9 @@ export default function SettingsScreen() {
                 {settings.location}
               </Text>
             </View>
-            <ChevronRight size={18} color="#C7C7CC" strokeWidth={2.2} />
+            <View style={styles.chevronGlassPill}>
+              <ChevronRight size={16} color="#64748B" strokeWidth={2.4} />
+            </View>
           </ScalePressable>
 
           {/* =====================================
@@ -489,17 +863,24 @@ export default function SettingsScreen() {
               onPress={handleOpenPlansModal}
               haptic="light"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#C5A059' }]}>
-                <Tag size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="indigo" style={styles.iconBoxSlot}>
+                <Gem size={18} color={TONE_ICON_COLOR.indigo} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.cellTitle} numberOfLines={1}>Membership Plans</Text>
                   <Text style={styles.cellSub} numberOfLines={1}>
-                    {settings.plans?.length || 3} Plans Active (1M, 3M, 12M)
+                    {settings.plans?.length || 3} {(settings.plans?.length || 3) === 1 ? 'Plan' : 'Plans'} Active (
+                    {(settings.plans && settings.plans.length > 0
+                      ? settings.plans.map((p) => `${p.durationMonths}M`)
+                      : ['1M', '3M', '12M']
+                    ).join(', ')}
+                    )
                   </Text>
                 </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                <View style={styles.chevronGlassPill}>
+                  <ChevronRight size={15} color="#64748B" strokeWidth={2.4} />
+                </View>
               </View>
             </ScalePressable>
 
@@ -511,15 +892,17 @@ export default function SettingsScreen() {
               onPress={handleOpenAdmissionModal}
               haptic="light"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#34C759' }]}>
-                <Banknote size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="emerald" style={styles.iconBoxSlot}>
+                <Wallet size={18} color={TONE_ICON_COLOR.emerald} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.cellTitle} numberOfLines={1}>Admission Fee</Text>
                   <Text style={styles.cellSub} numberOfLines={1}>₹{settings.admissionFee} one-time charge</Text>
                 </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                <View style={styles.chevronGlassPill}>
+                  <ChevronRight size={15} color="#64748B" strokeWidth={2.4} />
+                </View>
               </View>
             </ScalePressable>
           </View>
@@ -532,13 +915,13 @@ export default function SettingsScreen() {
           <View style={styles.groupedCard}>
             {/* Absent Month Policy */}
             <View style={styles.cellRow}>
-              <View style={[styles.iconBox, { backgroundColor: '#AF52DE' }]}>
-                <Moon size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="purple" style={styles.iconBoxSlot}>
+                <CalendarOff size={18} color={TONE_ICON_COLOR.purple} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.cellTitle}>Absent Month Policy</Text>
-                  <Text style={styles.cellSub}>Skip charging inactive members</Text>
+                  <Text style={styles.cellSub}>Skip billing absent members</Text>
                 </View>
                 <Switch
                   value={settings.absentMonthPolicy}
@@ -557,9 +940,9 @@ export default function SettingsScreen() {
               onPress={handleOpenWhatsAppModal}
               haptic="light"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#25D366' }]}>
-                <MessageSquare size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="jade" style={styles.iconBoxSlot}>
+                <Send size={17} color={TONE_ICON_COLOR.jade} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.cellTitle}>WhatsApp Reminder Template</Text>
@@ -567,7 +950,9 @@ export default function SettingsScreen() {
                     {settings.whatsAppTemplate}
                   </Text>
                 </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                <View style={styles.chevronGlassPill}>
+                  <ChevronRight size={15} color="#64748B" strokeWidth={2.4} />
+                </View>
               </View>
             </ScalePressable>
 
@@ -575,13 +960,13 @@ export default function SettingsScreen() {
 
             {/* Due Notifications */}
             <View style={styles.cellRow}>
-              <View style={[styles.iconBox, { backgroundColor: '#FF9500' }]}>
-                <Bell size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="coral" style={styles.iconBoxSlot}>
+                <BellRing size={18} color={TONE_ICON_COLOR.coral} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.cellTitle}>Notification Reminders</Text>
-                  <Text style={styles.cellSub}>Daily alerts on phone for overdue fees</Text>
+                  <Text style={styles.cellSub}>Daily overdue fee alerts</Text>
                 </View>
                 <Switch
                   value={settings.notificationReminders}
@@ -603,15 +988,17 @@ export default function SettingsScreen() {
               }}
               haptic="light"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#FF3B30' }]}>
-                <Clock size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="crimson" style={styles.iconBoxSlot}>
+                <AlarmClock size={18} color={TONE_ICON_COLOR.crimson} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
-                <View>
+                <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
                   <Text style={styles.cellTitle}>Daily Summary Alert Time</Text>
                   <Text style={styles.cellSub}>{settings.dailySummaryTime || '08:00 AM'}</Text>
                 </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                <View style={styles.chevronGlassPill}>
+                  <ChevronRight size={15} color="#64748B" strokeWidth={2.4} />
+                </View>
               </View>
             </ScalePressable>
           </View>
@@ -624,15 +1011,21 @@ export default function SettingsScreen() {
           {/* Local Status Banner */}
           <View style={[styles.groupedCard, { padding: 16, marginBottom: 14 }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <View style={[styles.iconBox, { backgroundColor: '#10B981', marginRight: 12 }]}>
-                <HardDrive size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 16, fontWeight: '700', color: '#111827', letterSpacing: -0.3 }}>
-                  100% Offline Local Storage
-                </Text>
-                <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 2 }}>
-                  {members.length} members &amp; {payments.length} receipts stored securely on device
+              <GlassIconBadge tone="emerald" style={{ marginRight: 14 }}>
+                <ShieldCheck size={19} color={TONE_ICON_COLOR.emerald} strokeWidth={1.9} />
+              </GlassIconBadge>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={styles.offlineTitleRow}>
+                  <Text style={{ fontSize: 16, fontFamily: Fonts.bold, color: '#0F172A', letterSpacing: -0.3 }}>
+                    Local Storage
+                  </Text>
+                  <View style={styles.offlineBadgePill}>
+                    <Text style={styles.offlineBadgeText}>OFFLINE</Text>
+                  </View>
+                </View>
+                <Text style={{ fontSize: 13, fontFamily: Fonts.regular, color: '#64748B', marginTop: 3 }}>
+                  {members.length} {members.length === 1 ? 'member' : 'members'} • {payments.length}{' '}
+                  {payments.length === 1 ? 'receipt' : 'receipts'}
                 </Text>
               </View>
             </View>
@@ -645,15 +1038,25 @@ export default function SettingsScreen() {
               onPress={handleExportFullBackup}
               haptic="medium"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#C5A059' }]}>
-                <Download size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="slate" style={styles.iconBoxSlot}>
+                <HardDriveDownload size={18} color={TONE_ICON_COLOR.slate} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
-                <View>
+                <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
                   <Text style={styles.cellTitle}>Export Full Backup (JSON)</Text>
-                  <Text style={styles.cellSub}>Share or save complete backup to WhatsApp / Files</Text>
+                  <Text style={styles.cellSub} numberOfLines={1}>
+                    {isExportingBackup && backupProgressText
+                      ? backupProgressText
+                      : 'Save to phone or share (streaming)'}
+                  </Text>
                 </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                {isExportingBackup ? (
+                  <ActivityIndicator size="small" color="#0066FF" />
+                ) : (
+                  <View style={styles.chevronGlassPill}>
+                    <ChevronRight size={15} color="#64748B" strokeWidth={2.4} />
+                  </View>
+                )}
               </View>
             </ScalePressable>
 
@@ -665,15 +1068,19 @@ export default function SettingsScreen() {
               onPress={handleExportReport}
               haptic="light"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#10B981' }]}>
-                <FileSpreadsheet size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="emerald" style={styles.iconBoxSlot}>
+                <FileSpreadsheet size={18} color={TONE_ICON_COLOR.emerald} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
-                <View>
+                <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
                   <Text style={styles.cellTitle}>Export Payment Ledger (CSV)</Text>
-                  <Text style={styles.cellSub}>CSV file ({payments.length} txns) — open in Excel or share via WhatsApp</Text>
+                  <Text style={styles.cellSub}>
+                    {payments.length} {payments.length === 1 ? 'txn' : 'txns'} • Open in Excel or share
+                  </Text>
                 </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                <View style={styles.chevronGlassPill}>
+                  <ChevronRight size={15} color="#64748B" strokeWidth={2.4} />
+                </View>
               </View>
             </ScalePressable>
 
@@ -684,30 +1091,34 @@ export default function SettingsScreen() {
               style={styles.cellRow}
               onPress={() => {
                 playTaptic('light');
+                setModalError('');
+                setRestoreConfirmOpen(false);
                 setActiveModal('restore');
               }}
               haptic="light"
             >
-              <View style={[styles.iconBox, { backgroundColor: '#007AFF' }]}>
-                <UploadCloud size={18} color="#FFFFFF" strokeWidth={2.2} />
-              </View>
+              <GlassIconBadge tone="sapphire" style={styles.iconBoxSlot}>
+                <UploadCloud size={18} color={TONE_ICON_COLOR.sapphire} strokeWidth={1.9} />
+              </GlassIconBadge>
               <View style={styles.cellContent}>
-                <View>
-                  <Text style={styles.cellTitle}>Restore from Backup JSON</Text>
-                  <Text style={styles.cellSub}>Import previously exported backup</Text>
+                <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                  <Text style={styles.cellTitle}>Restore from Backup</Text>
+                  <Text style={styles.cellSub}>Import backup JSON</Text>
                 </View>
-                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.2} />
+                <View style={styles.chevronGlassPill}>
+                  <ChevronRight size={15} color="#64748B" strokeWidth={2.4} />
+                </View>
               </View>
             </ScalePressable>
           </View>
 
           {/* App Info Footer */}
-          <View style={{ alignItems: 'center', marginTop: 32, marginBottom: 16 }}>
-            <Text style={{ fontSize: 13, fontWeight: '700', color: '#9CA3AF', letterSpacing: 0.5 }}>
-              ROYAL GYM • 100% OFFLINE EDITION
+          <View style={{ alignItems: 'center', marginTop: 28, marginBottom: 16 }}>
+            <Text style={{ fontSize: 12.5, fontFamily: Fonts.bold, color: '#9CA3AF', letterSpacing: 0.6 }}>
+              ROYAL GYM • OFFLINE
             </Text>
-            <Text style={{ fontSize: 12, color: '#D1D5DB', marginTop: 4 }}>
-              Version 1.0.0 • No Server Dependency
+            <Text style={{ fontSize: 11.5, fontFamily: Fonts.regular, color: '#94A3B8', marginTop: 3 }}>
+              Version 1.0.5
             </Text>
           </View>
         </View>
@@ -723,20 +1134,26 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Gym Profile</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
+                <View style={styles.modalHeaderLeft}>
+                  <RoyalCrestLogo initials={initials} size={34} showCrownSeal={false} />
+                  <Text style={styles.modalTitle} numberOfLines={1}>Gym Profile</Text>
+                </View>
+                <ModalCloseButton onPress={() => setActiveModal(null)} />
               </View>
 
               <Text style={styles.inputLabel}>GYM NAME</Text>
               <TextInput
                 style={styles.textInput}
                 value={gymNameInput}
-                onChangeText={setGymNameInput}
+                onChangeText={(text) => {
+                  setModalError('');
+                  setGymNameInput(text);
+                }}
                 placeholder="Enter gym name"
                 placeholderTextColor="#94A3B8"
               />
@@ -745,10 +1162,20 @@ export default function SettingsScreen() {
               <TextInput
                 style={styles.textInput}
                 value={locationInput}
-                onChangeText={setLocationInput}
+                onChangeText={(text) => {
+                  setModalError('');
+                  setLocationInput(text);
+                }}
                 placeholder="Enter gym address or city"
                 placeholderTextColor="#94A3B8"
               />
+
+              {modalError ? (
+                <View style={localStyles.modalErrorBanner}>
+                  <AlertTriangle size={15} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={localStyles.modalErrorText}>{modalError}</Text>
+                </View>
+              ) : null}
 
               <ScalePressable
                 style={styles.saveActionBtn}
@@ -757,20 +1184,79 @@ export default function SettingsScreen() {
               >
                 <Text style={styles.saveActionText}>Save Changes</Text>
               </ScalePressable>
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
-      <RoyalAlertDialog
-        visible={restoreConfirmOpen}
-        title="Replace Current Gym Data?"
-        message="This will replace the members, payments, and settings currently stored on this device. Continue only if this backup is the one you want."
-        confirmText="Replace Data"
-        cancelText="Cancel"
-        destructive
-        onCancel={() => setRestoreConfirmOpen(false)}
-        onConfirm={confirmRestore}
+      <RoyalActionSheet
+        visible={backupExportSheetOpen}
+        title="Export Full Backup (JSON)"
+        subtitle="Save directly to a folder on this device or share the backup file."
+        options={[
+          {
+            id: 'save-device',
+            title: 'Save to Device (Downloads / Folder)',
+            subtitle: 'Pick a phone folder to save .json backup locally',
+            icon: <FolderDown size={20} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#0F172A',
+            onPress: () => {
+              setBackupExportSheetOpen(false);
+              setTimeout(() => {
+                executeSaveBackupToDevice();
+              }, 120);
+            },
+          },
+          {
+            id: 'share-backup',
+            title: 'Share Backup File',
+            subtitle: 'Send via WhatsApp, Google Drive, or Email',
+            icon: <Share2 size={20} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#007AFF',
+            onPress: () => {
+              setBackupExportSheetOpen(false);
+              setTimeout(() => {
+                executeShareBackup();
+              }, 120);
+            },
+          },
+        ]}
+        onCancel={() => setBackupExportSheetOpen(false)}
+      />
+
+      <RoyalActionSheet
+        visible={ledgerExportSheetOpen}
+        title="Export Payment Ledger (CSV)"
+        subtitle="Save directly to a folder on this device or share via Excel/WhatsApp."
+        options={[
+          {
+            id: 'save-csv-device',
+            title: 'Save CSV to Device (Downloads / Folder)',
+            subtitle: 'Pick a phone folder to save .csv report locally',
+            icon: <FolderDown size={20} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#10B981',
+            onPress: () => {
+              setLedgerExportSheetOpen(false);
+              setTimeout(() => {
+                executeSaveReportToDevice();
+              }, 120);
+            },
+          },
+          {
+            id: 'share-csv',
+            title: 'Share CSV File',
+            subtitle: 'Send via WhatsApp, Sheets, Excel, or Drive',
+            icon: <Share2 size={20} color="#FFFFFF" strokeWidth={2.2} />,
+            iconBgColor: '#007AFF',
+            onPress: () => {
+              setLedgerExportSheetOpen(false);
+              setTimeout(() => {
+                executeShareReport();
+              }, 120);
+            },
+          },
+        ]}
+        onCancel={() => setLedgerExportSheetOpen(false)}
       />
 
       {/* ========================================================
@@ -783,26 +1269,47 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable
-              style={[styles.modalSheet, { maxHeight: '85%' }]}
-              onPress={(e) => e.stopPropagation()}
-            >
+          <View style={styles.modalOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
+            <View style={[styles.modalSheet, { maxHeight: '86%' }]}>
+              <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Membership Plans</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
+                <View style={styles.modalHeaderLeft}>
+                  <GlassIconBadge tone="indigo" size={34}>
+                    <Gem size={16} color={TONE_ICON_COLOR.indigo} strokeWidth={2} />
+                  </GlassIconBadge>
+                  <Text style={styles.modalTitle} numberOfLines={1}>Membership Plans</Text>
+                </View>
+                <ModalCloseButton onPress={() => setActiveModal(null)} />
               </View>
 
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <ScrollView
+                style={{ flexShrink: 1 }}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
                 {editablePlans.map((plan, index) => (
                   <View key={plan.id} style={styles.planEditCard}>
                     <View style={styles.planEditHeader}>
                       <Text style={styles.planEditNumber}>PLAN {index + 1}</Text>
                       {editablePlans.length > 1 && (
-                        <TouchableOpacity onPress={() => handleRemovePlan(plan.id)}>
-                          <Trash2 size={16} color="#DC2626" />
+                        <TouchableOpacity
+                          onPress={() => handleRemovePlan(plan.id)}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            borderRadius: 8,
+                            backgroundColor: '#FEE2E2',
+                          }}
+                        >
+                          <Trash2 size={14} color="#DC2626" />
+                          <Text style={{ fontSize: 11.5, fontFamily: Fonts.semiBold, color: '#DC2626' }}>
+                            Remove
+                          </Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -812,9 +1319,9 @@ export default function SettingsScreen() {
                       style={styles.textInput}
                       value={plan.name}
                       onChangeText={(text) => {
-                        const copy = [...editablePlans];
-                        copy[index].name = text;
-                        setEditablePlans(copy);
+                        setEditablePlans((prev) =>
+                          prev.map((item, idx) => (idx === index ? { ...item, name: text } : item))
+                        );
                       }}
                       placeholder="Enter plan name"
                       placeholderTextColor="#94A3B8"
@@ -827,10 +1334,13 @@ export default function SettingsScreen() {
                           style={styles.textInput}
                           value={plan.durationMonths === 0 ? '' : plan.durationMonths.toString()}
                           onChangeText={(text) => {
-                            const copy = [...editablePlans];
                             const cleaned = text.replace(/[^0-9]/g, '');
-                            copy[index].durationMonths = cleaned === '' ? 0 : parseInt(cleaned, 10);
-                            setEditablePlans(copy);
+                            const nextVal = cleaned === '' ? 0 : parseInt(cleaned, 10);
+                            setEditablePlans((prev) =>
+                              prev.map((item, idx) =>
+                                idx === index ? { ...item, durationMonths: nextVal } : item
+                              )
+                            );
                           }}
                           keyboardType="numeric"
                           placeholder="Duration (months)"
@@ -843,10 +1353,13 @@ export default function SettingsScreen() {
                           style={styles.textInput}
                           value={plan.fee === 0 ? '' : plan.fee.toString()}
                           onChangeText={(text) => {
-                            const copy = [...editablePlans];
                             const cleaned = text.replace(/[^0-9]/g, '');
-                            copy[index].fee = cleaned === '' ? 0 : parseInt(cleaned, 10);
-                            setEditablePlans(copy);
+                            const nextVal = cleaned === '' ? 0 : parseInt(cleaned, 10);
+                            setEditablePlans((prev) =>
+                              prev.map((item, idx) =>
+                                idx === index ? { ...item, fee: nextVal } : item
+                              )
+                            );
                           }}
                           keyboardType="numeric"
                           placeholder="Plan fee in ₹"
@@ -863,15 +1376,24 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               </ScrollView>
 
+              {modalError ? (
+                <View style={localStyles.modalErrorBanner}>
+                  <AlertTriangle size={15} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={localStyles.modalErrorText}>{modalError}</Text>
+                </View>
+              ) : null}
+
               <ScalePressable
                 style={styles.saveActionBtn}
                 onPress={handleSavePlans}
                 haptic="success"
               >
-                <Text style={styles.saveActionText}>Save All Plans</Text>
+                <Text style={styles.saveActionText}>
+                  Save {editablePlans.length} {editablePlans.length === 1 ? 'Plan' : 'Plans'}
+                </Text>
               </ScalePressable>
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -885,24 +1407,40 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Admission Fee</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
+                <View style={styles.modalHeaderLeft}>
+                  <GlassIconBadge tone="emerald" size={34}>
+                    <Wallet size={16} color={TONE_ICON_COLOR.emerald} strokeWidth={2} />
+                  </GlassIconBadge>
+                  <Text style={styles.modalTitle} numberOfLines={1}>Admission Fee</Text>
+                </View>
+                <ModalCloseButton onPress={() => setActiveModal(null)} />
               </View>
+
+              <Text style={styles.modalSubHeader}>
+                Set a one-time registration charge for new members (enter 0 for free admission).
+              </Text>
 
               <Text style={styles.inputLabel}>ONE-TIME ADMISSION CHARGE (₹)</Text>
               <TextInput
                 style={styles.textInput}
                 value={admissionFeeInput}
-                onChangeText={setAdmissionFeeInput}
+                onChangeText={(text) => setAdmissionFeeInput(text.replace(/[^0-9]/g, ''))}
                 keyboardType="numeric"
                 placeholder="Enter admission fee in ₹"
                 placeholderTextColor="#94A3B8"
               />
+
+              {modalError ? (
+                <View style={localStyles.modalErrorBanner}>
+                  <AlertTriangle size={15} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={localStyles.modalErrorText}>{modalError}</Text>
+                </View>
+              ) : null}
 
               <ScalePressable
                 style={styles.saveActionBtn}
@@ -911,8 +1449,8 @@ export default function SettingsScreen() {
               >
                 <Text style={styles.saveActionText}>Save Fee</Text>
               </ScalePressable>
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -926,28 +1464,56 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>WhatsApp Reminder</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
+                <View style={styles.modalHeaderLeft}>
+                  <GlassIconBadge tone="jade" size={34}>
+                    <Send size={16} color={TONE_ICON_COLOR.jade} strokeWidth={2} />
+                  </GlassIconBadge>
+                  <Text style={styles.modalTitle} numberOfLines={1}>WhatsApp Reminder</Text>
+                </View>
+                <ModalCloseButton onPress={() => setActiveModal(null)} />
               </View>
 
               <Text style={styles.inputLabel}>MESSAGE TEMPLATE</Text>
               <TextInput
-                style={[styles.textInput, { height: 100, textAlignVertical: 'top' }]}
+                style={[styles.textInput, { height: 110, textAlignVertical: 'top' }]}
                 value={whatsAppTemplateInput}
                 onChangeText={setWhatsAppTemplateInput}
-                placeholder="Enter message template: Dear {name}, your fee of {amount} is due for {gym}"
+                placeholder="Enter message template: Hello {name}, your fee of {amount} is due for {gym}"
                 placeholderTextColor="#94A3B8"
                 multiline
               />
 
               <Text style={styles.templateHelpText}>
-                Supported tags: {'{name}'}, {'{amount}'}, {'{gym}'}
+                Tap a variable below to insert it into your reminder message:
               </Text>
+              <View style={styles.tagChipRow}>
+                {['{name}', '{amount}', '{gym}'].map((tag) => (
+                  <TouchableOpacity
+                    key={tag}
+                    style={styles.tagChip}
+                    onPress={() => {
+                      playTaptic('selection');
+                      setWhatsAppTemplateInput((prev) =>
+                        prev.endsWith(' ') || prev.length === 0 ? `${prev}${tag}` : `${prev} ${tag}`
+                      );
+                    }}
+                  >
+                    <Text style={styles.tagChipText}>+ {tag}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {modalError ? (
+                <View style={localStyles.modalErrorBanner}>
+                  <AlertTriangle size={15} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={localStyles.modalErrorText}>{modalError}</Text>
+                </View>
+              ) : null}
 
               <ScalePressable
                 style={styles.saveActionBtn}
@@ -956,8 +1522,8 @@ export default function SettingsScreen() {
               >
                 <Text style={styles.saveActionText}>Save Template</Text>
               </ScalePressable>
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -971,13 +1537,18 @@ export default function SettingsScreen() {
         onRequestClose={() => setActiveModal(null)}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
+            <View style={styles.modalSheet}>
+              <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Daily Alert Time</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
+                <View style={styles.modalHeaderLeft}>
+                  <GlassIconBadge tone="crimson" size={34}>
+                    <AlarmClock size={16} color={TONE_ICON_COLOR.crimson} strokeWidth={2} />
+                  </GlassIconBadge>
+                  <Text style={styles.modalTitle} numberOfLines={1}>Daily Alert Time</Text>
+                </View>
+                <ModalCloseButton onPress={() => setActiveModal(null)} />
               </View>
 
               {['07:00 AM', '08:00 AM', '09:00 AM', '10:00 AM', '06:00 PM', '08:00 PM'].map((t) => {
@@ -1002,7 +1573,7 @@ export default function SettingsScreen() {
                     <Text
                       style={{
                         fontSize: 16,
-                        fontWeight: isSelected ? '700' : '500',
+                        fontFamily: isSelected ? Fonts.bold : Fonts.medium,
                         color: isSelected ? '#007AFF' : '#111827',
                       }}
                     >
@@ -1012,8 +1583,8 @@ export default function SettingsScreen() {
                   </TouchableOpacity>
                 );
               })}
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1024,55 +1595,139 @@ export default function SettingsScreen() {
         visible={activeModal === 'restore'}
         animationType="slide"
         transparent
-        onRequestClose={() => setActiveModal(null)}
+        onRequestClose={closeRestoreModal}
       >
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={styles.modalOverlay} onPress={() => setActiveModal(null)}>
-            <Pressable style={styles.modalSheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.modalOverlay}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={closeRestoreModal} />
+            <View style={styles.modalSheet}>
+              <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Restore Database Backup</Text>
-                <TouchableOpacity onPress={() => setActiveModal(null)}>
-                  <X size={20} color="#64748B" />
-                </TouchableOpacity>
+                <View style={styles.modalHeaderLeft}>
+                  <GlassIconBadge tone="sapphire" size={34}>
+                    <UploadCloud size={16} color={TONE_ICON_COLOR.sapphire} strokeWidth={2} />
+                  </GlassIconBadge>
+                  <Text style={styles.modalTitle} numberOfLines={1}>Restore Backup</Text>
+                </View>
+                <ModalCloseButton onPress={closeRestoreModal} />
               </View>
 
               <Text style={styles.modalSubHeader}>
-                Pick the exported .json backup file from your phone. You can paste JSON manually only if needed.
+                Pick any exported .json backup file (supports 100 MB+ files via streaming).
               </Text>
 
-              <ScalePressable style={[styles.saveActionBtn, { backgroundColor: '#007AFF', marginBottom: 14 }]} onPress={handlePickBackupFile} haptic="light">
-                <Text style={styles.saveActionText}>Pick Backup File</Text>
-              </ScalePressable>
-
-              <Text style={styles.inputLabel}>BACKUP JSON DATA</Text>
-              <TextInput
-                style={[
-                  styles.textInput,
-                  {
-                    height: 120,
-                    textAlignVertical: 'top',
-                    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-                    fontSize: 12,
-                  },
-                ]}
-                value={restoreJsonInput}
-                onChangeText={setRestoreJsonInput}
-                placeholder='{"app": "RoyalGym", "version": "3.0", "members": [...], "payments": [...] }'
-                placeholderTextColor="#94A3B8"
-                multiline
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-
               <ScalePressable
-                style={[styles.saveActionBtn, { backgroundColor: '#10B981' }]}
-                onPress={handlePerformRestore}
-                haptic="success"
+                style={[styles.saveActionBtn, { marginBottom: 14, marginTop: 4 }, isRestoringBackup && { opacity: 0.55 }]}
+                onPress={handlePickBackupFile}
+                disabled={isRestoringBackup}
+                haptic="light"
               >
-                <Text style={styles.saveActionText}>Restore Records</Text>
+                <Text style={styles.saveActionText}>
+                  {pickedBackupFile ? 'Choose Another .json File' : 'Pick Backup File (.json)'}
+                </Text>
               </ScalePressable>
-            </Pressable>
-          </Pressable>
+
+              {pickedBackupFile ? (
+                <View style={localStyles.pickedFileCard}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={localStyles.pickedFileName} numberOfLines={1}>
+                      {pickedBackupFile.name}
+                    </Text>
+                    <Text style={localStyles.pickedFileMeta}>
+                      {pickedBackupFile.sizeBytes > 0
+                        ? `${formatBytesLabel(pickedBackupFile.sizeBytes)} • Ready to stream-restore`
+                        : 'Selected JSON file • Ready to restore'}
+                    </Text>
+                  </View>
+                  {!isRestoringBackup && (
+                    <TouchableOpacity
+                      onPress={clearPickedBackupFile}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      style={localStyles.pickedFileClearBtn}
+                    >
+                      <X size={15} color="#475569" strokeWidth={2.2} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.inputLabel}>OR PASTE SMALL JSON SNIPPET</Text>
+                  <TextInput
+                    style={[
+                      styles.textInput,
+                      {
+                        height: 100,
+                        textAlignVertical: 'top',
+                        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+                        fontSize: 12,
+                      },
+                    ]}
+                    value={restoreJsonInput}
+                    onChangeText={(text) => {
+                      setModalError('');
+                      setRestoreConfirmOpen(false);
+                      setRestoreJsonInput(text);
+                    }}
+                    placeholder='{"app": "RoyalGym", "version": "3.0", "members": [...], "payments": [...] }'
+                    placeholderTextColor="#94A3B8"
+                    multiline
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                </>
+              )}
+
+              {modalError ? (
+                <View style={localStyles.modalErrorBanner}>
+                  <AlertTriangle size={15} color="#DC2626" strokeWidth={2.2} />
+                  <Text style={localStyles.modalErrorText}>{modalError}</Text>
+                </View>
+              ) : null}
+
+              {restoreConfirmOpen ? (
+                <View style={localStyles.inlineConfirmBox}>
+                  <Text style={localStyles.inlineConfirmTitle}>Replace Current Gym Data?</Text>
+                  <Text style={localStyles.inlineConfirmText}>
+                    This will replace the members, payments, and settings currently stored on this device.
+                  </Text>
+                  <View style={localStyles.inlineConfirmRow}>
+                    <ScalePressable
+                      style={localStyles.inlineConfirmCancelBtn}
+                      onPress={() => setRestoreConfirmOpen(false)}
+                      haptic="light"
+                    >
+                      <Text style={localStyles.inlineConfirmCancelText}>Cancel</Text>
+                    </ScalePressable>
+                    <ScalePressable
+                      style={localStyles.inlineConfirmDestructiveBtn}
+                      onPress={confirmRestore}
+                      haptic="warning"
+                    >
+                      <Text style={localStyles.inlineConfirmDestructiveText}>Yes, Replace Data</Text>
+                    </ScalePressable>
+                  </View>
+                </View>
+              ) : (
+                <ScalePressable
+                  style={[
+                    styles.saveActionBtn,
+                    { backgroundColor: '#10B981', borderColor: 'rgba(255,255,255,0.45)', flexDirection: 'row', gap: 8 },
+                    isRestoringBackup && { opacity: 0.75 },
+                  ]}
+                  onPress={handlePerformRestore}
+                  disabled={isRestoringBackup}
+                  haptic="success"
+                >
+                  {isRestoringBackup && <ActivityIndicator size="small" color="#FFFFFF" />}
+                  <Text style={styles.saveActionText} numberOfLines={1}>
+                    {isRestoringBackup
+                      ? backupProgressText || 'Restoring...'
+                      : 'Restore Records'}
+                  </Text>
+                </ScalePressable>
+              )}
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 

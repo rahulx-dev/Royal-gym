@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef, useDeferredValue, memo } from 'react';
 import {
   Modal,
   View,
@@ -7,10 +7,10 @@ import {
   Pressable,
   TextInput,
   ScrollView,
-  FlatList,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import {
   IndianRupee,
   X,
@@ -27,6 +27,7 @@ import { formatRupees, formatDate } from '../utils/format';
 import { parseFlexibleDate } from '../utils/migrations';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
+import { SlidingSegmentedControl } from './animated/SlidingSegmentedControl';
 import { RoyalAlertDialog } from './RoyalActionSheet';
 import { MemberAvatar } from './MemberAvatar';
 import { styles } from './RecordPaymentModal.styles';
@@ -38,6 +39,59 @@ interface RecordPaymentModalProps {
   preSelectedMemberId?: string;
   onRecord: (memberId: string, amount: number, mode: PaymentMode, note?: string) => void;
 }
+
+interface PickerMemberRowProps {
+  member: Member;
+  isSelected: boolean;
+  onSelect: (member: Member) => void;
+}
+
+const PickerMemberRow = memo<PickerMemberRowProps>(({ member: m, isSelected, onSelect }) => {
+  const handlePress = useCallback(() => onSelect(m), [onSelect, m]);
+  return (
+    <ScalePressable
+      style={[styles.memberRowItem, isSelected && styles.memberRowItemSelected]}
+      onPress={handlePress}
+      haptic="light"
+    >
+      <View style={[styles.rowAvatar, isSelected && styles.rowAvatarSelected, { overflow: 'hidden' }]}>
+        <MemberAvatar
+          photoUri={m.photoUri}
+          initials={m.initials}
+          imageStyle={{ width: '100%', height: '100%' }}
+          textStyle={[styles.rowAvatarText, isSelected && styles.rowAvatarTextSelected]}
+        />
+      </View>
+
+      <View style={styles.rowMemberInfo}>
+        <Text style={styles.rowMemberName} numberOfLines={1}>
+          {m.fullName}
+        </Text>
+        <Text style={styles.rowMemberSub} numberOfLines={1}>
+          +91 {m.phone || 'No phone'} • {m.plan}
+        </Text>
+      </View>
+
+      <View style={styles.rowRight}>
+        {m.dueAmount > 0 ? (
+          <View style={styles.rowDueBadge}>
+            <Text style={styles.rowDueText}>{formatRupees(m.dueAmount)} Due</Text>
+          </View>
+        ) : (
+          <View style={styles.rowPaidBadge}>
+            <Text style={styles.rowPaidText}>Paid</Text>
+          </View>
+        )}
+        {isSelected && (
+          <View style={styles.checkIconCircle}>
+            <Check size={14} color="#FFFFFF" strokeWidth={3} />
+          </View>
+        )}
+      </View>
+    </ScalePressable>
+  );
+});
+PickerMemberRow.displayName = 'PickerMemberRow';
 
 export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   visible,
@@ -69,6 +123,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   // In-Modal Search & Picker View State (avoids nested iOS <Modal> freeze)
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [pickerFilter, setPickerFilter] = useState<'PENDING' | 'ALL'>('PENDING');
 
   const activeMembers = useMemo(() => {
@@ -90,7 +145,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (m && m.dueAmount > 0) {
       setAmountStr(m.dueAmount.toString());
     } else if (m) {
-      setAmountStr(String(m.planFee || 500));
+      const netPlan = Math.max(0, (m.planFee || 500) - (m.discount || 0));
+      setAmountStr(String(netPlan));
     } else {
       setAmountStr('');
     }
@@ -99,11 +155,18 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     setIsPickerOpen(false);
   }, [preSelectedMemberId, activeMembers]);
 
+  const prevVisibleRef = useRef(false);
+  const submitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (visible) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+    return () => {
+      if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    };
+  }, []);
+  useEffect(() => {
+    if (visible && !prevVisibleRef.current) {
       initializeSelection();
     }
+    prevVisibleRef.current = visible;
   }, [visible, initializeSelection]);
 
   const selectedMember = useMemo(() => {
@@ -112,27 +175,28 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
   const filteredMembers = useMemo(() => {
     const baseList = pickerFilter === 'PENDING' ? pendingMembers : activeMembers;
-    if (!searchQuery.trim()) return baseList;
-    const q = searchQuery.toLowerCase().trim();
+    if (!deferredSearchQuery.trim()) return baseList;
+    const q = deferredSearchQuery.toLowerCase().trim();
     return baseList.filter(
       (m) =>
         (m.fullName && m.fullName.toLowerCase().includes(q)) ||
         (m.phone && m.phone.toLowerCase().includes(q)) ||
         (m.id && m.id.toLowerCase().includes(q))
     );
-  }, [activeMembers, pendingMembers, pickerFilter, searchQuery]);
+  }, [activeMembers, pendingMembers, pickerFilter, deferredSearchQuery]);
 
-  const handleSelectMember = (member: Member) => {
+  const handleSelectMember = useCallback((member: Member) => {
     playTaptic('selection');
     setSelectedMemberId(member.id);
     if (member.dueAmount > 0) {
       setAmountStr(member.dueAmount.toString());
     } else {
-      setAmountStr(String(member.planFee || 500));
+      const netPlan = Math.max(0, (member.planFee || 500) - (member.discount || 0));
+      setAmountStr(String(netPlan));
     }
     setIsPickerOpen(false);
     setSearchQuery('');
-  };
+  }, []);
 
   const proceedRecord = (amount: number) => {
     if (!selectedMember || isSubmitting) return;
@@ -144,7 +208,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       onClose();
       setAmountStr('');
       setNote('');
-      setTimeout(() => setIsSubmitting(false), 600);
+      if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+      submitTimerRef.current = setTimeout(() => setIsSubmitting(false), 600);
     }
   };
 
@@ -204,7 +269,6 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           onClose();
         }
       }}
-      onShow={initializeSelection}
     >
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -252,52 +316,34 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   )}
                 </View>
 
-                {/* Segmented Filter Tabs */}
-                <View style={styles.pickerFilterTrack}>
-                  <TouchableOpacity
-                    style={[styles.pickerFilterTab, pickerFilter === 'PENDING' && styles.pickerFilterTabActive]}
-                    onPress={() => {
-                      playTaptic('selection');
-                      setPickerFilter('PENDING');
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerFilterText,
-                        pickerFilter === 'PENDING' && styles.pickerFilterTextActiveRed,
-                      ]}
-                    >
-                      Pending Dues ({pendingMembers.length})
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.pickerFilterTab, pickerFilter === 'ALL' && styles.pickerFilterTabActive]}
-                    onPress={() => {
-                      playTaptic('selection');
-                      setPickerFilter('ALL');
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.pickerFilterText,
-                        pickerFilter === 'ALL' && styles.pickerFilterTextActiveBlue,
-                      ]}
-                    >
-                      All Active ({activeMembers.length})
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                {/* Frosted Glass Segmented Filter Tabs */}
+                <SlidingSegmentedControl
+                  tabs={[
+                    {
+                      key: 'PENDING',
+                      label: 'Pending Dues',
+                      count: pendingMembers.length,
+                      dotColor: '#E11D48',
+                    },
+                    {
+                      key: 'ALL',
+                      label: 'All Active',
+                      count: activeMembers.length,
+                      dotColor: '#007AFF',
+                    },
+                  ]}
+                  activeKey={pickerFilter}
+                  onChange={(key) => setPickerFilter(key as 'PENDING' | 'ALL')}
+                  style={{ marginBottom: 12 }}
+                />
 
                 {/* Virtualized Member List */}
-                <FlatList
+                <FlashList
                   data={filteredMembers}
                   keyExtractor={(item) => item.id}
+                  drawDistance={350}
                   showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
-                  initialNumToRender={15}
-                  maxToRenderPerBatch={15}
-                  windowSize={5}
                   contentContainerStyle={styles.pickerListContent}
                   ListEmptyComponent={
                     <View style={styles.emptyState}>
@@ -306,51 +352,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       <Text style={styles.emptyStateSub}>Try searching with a different name or number</Text>
                     </View>
                   }
-                  renderItem={({ item: m }) => {
-                    const isSelected = m.id === selectedMember?.id;
-                    return (
-                      <ScalePressable
-                        style={[styles.memberRowItem, isSelected && styles.memberRowItemSelected]}
-                        onPress={() => handleSelectMember(m)}
-                        haptic="light"
-                      >
-                        <View style={[styles.rowAvatar, isSelected && styles.rowAvatarSelected, { overflow: 'hidden' }]}>
-                          <MemberAvatar
-                            photoUri={m.photoUri}
-                            initials={m.initials}
-                            imageStyle={{ width: '100%', height: '100%' }}
-                            textStyle={[styles.rowAvatarText, isSelected && styles.rowAvatarTextSelected]}
-                          />
-                        </View>
-
-                        <View style={styles.rowMemberInfo}>
-                          <Text style={styles.rowMemberName} numberOfLines={1}>
-                            {m.fullName}
-                          </Text>
-                          <Text style={styles.rowMemberSub}>
-                            +91 {m.phone || 'No phone'} • {m.plan}
-                          </Text>
-                        </View>
-
-                        <View style={styles.rowRight}>
-                          {m.dueAmount > 0 ? (
-                            <View style={styles.rowDueBadge}>
-                              <Text style={styles.rowDueText}>{formatRupees(m.dueAmount)} Due</Text>
-                            </View>
-                          ) : (
-                            <View style={styles.rowPaidBadge}>
-                              <Text style={styles.rowPaidText}>Paid</Text>
-                            </View>
-                          )}
-                          {isSelected && (
-                            <View style={styles.checkIconCircle}>
-                              <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                            </View>
-                          )}
-                        </View>
-                      </ScalePressable>
-                    );
-                  }}
+                  renderItem={({ item: m }) => (
+                    <PickerMemberRow
+                      member={m}
+                      isSelected={m.id === selectedMember?.id}
+                      onSelect={handleSelectMember}
+                    />
+                  )}
                 />
               </View>
             ) : (
@@ -641,6 +649,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
       {/* Royal iOS Alert Dialog */}
       <RoyalAlertDialog
+        inline
         visible={alertDialog.visible}
         title={alertDialog.title}
         message={alertDialog.message}
