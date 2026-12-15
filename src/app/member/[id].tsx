@@ -81,10 +81,12 @@ import {
   formatCycleValidityPeriod,
   buildReceiptFromHistoryItem,
   resolveEffectivePlanFee,
+  resolveAdmissionDisplay,
   findDuplicatePhoneMember,
   buildEditablePlanOptions,
 } from '../../utils/billing';
 import { playTaptic } from '../../utils/haptics';
+import { canNavigate, canRunTap } from '../../utils/navigationGuard';
 import { Member, MemberHistoryItem, PaymentReceipt } from '../../types';
 
 export default function MemberDetailScreen() {
@@ -352,7 +354,7 @@ export default function MemberDetailScreen() {
   };
 
   const handleOpenEdit = () => {
-    if (!member) return;
+    if (!member || !canRunTap()) return;
     playTaptic('selection');
     setEditName(member.fullName);
     setEditPhone(member.phone || '');
@@ -581,7 +583,10 @@ export default function MemberDetailScreen() {
       <View style={styles.topNav}>
         <TouchableOpacity
           style={styles.backBtn}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (!canNavigate()) return;
+            router.back();
+          }}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
           <ChevronLeft size={24} color="#1C1C1E" />
@@ -605,6 +610,7 @@ export default function MemberDetailScreen() {
           <TouchableOpacity
             style={styles.navActionBtn}
             onPress={() => {
+              if (!canRunTap()) return;
               playTaptic('light');
               setIsRecordOpen(true);
             }}
@@ -1030,9 +1036,14 @@ export default function MemberDetailScreen() {
               </View>
               <Text style={styles.detailLabel}>Admission Fee</Text>
             </View>
-            <Text style={styles.detailValue}>
-              {formatRupees(member.admissionFee || 0)} ({member.admissionStatus || 'Paid'})
-            </Text>
+            {(() => {
+              const admInfo = resolveAdmissionDisplay(member, settings);
+              return (
+                <Text style={[styles.detailValue, { color: admInfo.toneColor }]}>
+                  {admInfo.label}
+                </Text>
+              );
+            })()}
           </View>
 
           <View style={styles.detailDivider} />

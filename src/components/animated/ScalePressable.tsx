@@ -1,4 +1,4 @@
-import React, { memo, useCallback } from 'react';
+import React, { memo, useCallback, useRef } from 'react';
 import { Pressable, PressableProps, StyleProp, ViewStyle, GestureResponderEvent } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -10,11 +10,15 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import { playTaptic } from '../../utils/haptics';
+import { canRunTap } from '../../utils/navigationGuard';
 
 interface ScalePressableProps extends PressableProps {
   style?: StyleProp<ViewStyle>;
   scaleTo?: number;
   haptic?: 'light' | 'medium' | 'heavy' | 'selection' | 'success' | 'warning' | 'error' | 'none';
+  debounceMs?: number;
+  globalLockMs?: number;
+  allowRapidPress?: boolean;
   children: React.ReactNode;
 }
 
@@ -25,6 +29,10 @@ const ScalePressableInner: React.FC<ScalePressableProps> = ({
   style,
   scaleTo = 0.97,
   haptic = 'light',
+  debounceMs = 550,
+  globalLockMs = 320,
+  allowRapidPress = false,
+  onPress,
   onPressIn,
   onPressOut,
   children,
@@ -32,6 +40,7 @@ const ScalePressableInner: React.FC<ScalePressableProps> = ({
 }) => {
   const reducedMotion = useReducedMotion();
   const scale = useSharedValue(1);
+  const lastPressAtRef = useRef(0);
 
   const animatedStyle = useAnimatedStyle(() => {
     return {
@@ -77,11 +86,30 @@ const ScalePressableInner: React.FC<ScalePressableProps> = ({
     [reducedMotion, scale, onPressOut]
   );
 
+  const handlePress = useCallback(
+    (e: GestureResponderEvent) => {
+      if (!onPress || props.disabled) return;
+      if (!allowRapidPress) {
+        const now = Date.now();
+        if (now - lastPressAtRef.current < debounceMs) {
+          return;
+        }
+        if (globalLockMs > 0 && !canRunTap(globalLockMs, now)) {
+          return;
+        }
+        lastPressAtRef.current = now;
+      }
+      onPress(e);
+    },
+    [onPress, props.disabled, allowRapidPress, debounceMs, globalLockMs]
+  );
+
   return (
     <AnimatedPressable
       {...props}
       pressRetentionOffset={{ top: 12, bottom: 12, left: 12, right: 12 }}
       style={[style, animatedStyle]}
+      onPress={onPress ? handlePress : undefined}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
     >

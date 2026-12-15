@@ -48,6 +48,7 @@ import { isMemberDueSoon } from '../../utils/billing';
 import { openPhoneDialer } from '../../utils/whatsapp';
 import { useLedgerRefresh } from '../../hooks/useLedgerRefresh';
 import { playTaptic } from '../../utils/haptics';
+import { safeRouterPush } from '../../utils/navigationGuard';
 import { Member, CelebrationEventState } from '../../types';
 
 export default function OverviewScreen() {
@@ -165,8 +166,8 @@ export default function OverviewScreen() {
   }, []);
 
   const handleOpenMemberDetail = useCallback((member: Member) => {
+    if (!safeRouterPush(router, { pathname: '/member/[id]', params: { id: member.id } })) return;
     playTaptic('light');
-    router.push({ pathname: '/member/[id]', params: { id: member.id } } as any);
   }, []);
 
   const currentMonthName = formatMonthYearPeriod(new Date()).split(' ')[0].toUpperCase();
@@ -215,8 +216,8 @@ export default function OverviewScreen() {
             <View style={styles.headerRight}>
               <ScalePressable
                 onPress={() => {
+                  if (!safeRouterPush(router, '/(tabs)/settings')) return;
                   playTaptic('selection');
-                  router.push('/(tabs)/settings');
                 }}
                 haptic="selection"
               >
@@ -232,8 +233,8 @@ export default function OverviewScreen() {
             <ScalePressable
               style={styles.glanceSegment}
               onPress={() => {
+                if (!safeRouterPush(router, { pathname: '/(tabs)/members', params: { filter: 'all' } })) return;
                 playTaptic('selection');
-                router.push({ pathname: '/(tabs)/members', params: { filter: 'all' } });
               }}
               scaleTo={0.97}
               haptic="none"
@@ -255,8 +256,8 @@ export default function OverviewScreen() {
             <ScalePressable
               style={styles.glanceSegment}
               onPress={() => {
+                if (!safeRouterPush(router, { pathname: '/(tabs)/members', params: { filter: 'paid' } })) return;
                 playTaptic('selection');
-                router.push({ pathname: '/(tabs)/members', params: { filter: 'paid' } });
               }}
               scaleTo={0.97}
               haptic="none"
@@ -278,8 +279,8 @@ export default function OverviewScreen() {
             <ScalePressable
               style={styles.glanceSegment}
               onPress={() => {
+                if (!safeRouterPush(router, { pathname: '/(tabs)/members', params: { filter: 'pending' } })) return;
                 playTaptic('selection');
-                router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
               }}
               scaleTo={0.97}
               haptic="none"
@@ -301,8 +302,8 @@ export default function OverviewScreen() {
             <ScalePressable
               style={styles.glanceSegment}
               onPress={() => {
+                if (!safeRouterPush(router, { pathname: '/(tabs)/members', params: { filter: 'due_soon' } })) return;
                 playTaptic('selection');
-                router.push({ pathname: '/(tabs)/members', params: { filter: 'due_soon' } });
               }}
               scaleTo={0.97}
               haptic="none"
@@ -369,8 +370,8 @@ export default function OverviewScreen() {
               <ScalePressable
                 style={styles.greenCardWrapper}
                 onPress={() => {
+                  if (!safeRouterPush(router, '/(tabs)/payments')) return;
                   playTaptic('selection');
-                  router.push('/(tabs)/payments');
                 }}
                 scaleTo={0.97}
                 haptic="none"
@@ -433,8 +434,8 @@ export default function OverviewScreen() {
               <ScalePressable
                 style={styles.pinkCardWrapper}
                 onPress={() => {
+                  if (!safeRouterPush(router, { pathname: '/(tabs)/members', params: { filter: 'pending' } })) return;
                   playTaptic('selection');
-                  router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
                 }}
                 scaleTo={0.97}
                 haptic="none"
@@ -583,8 +584,8 @@ export default function OverviewScreen() {
             <TouchableOpacity
               style={styles.seeAllBtn}
               onPress={() => {
+                if (!safeRouterPush(router, { pathname: '/(tabs)/members', params: { filter: 'pending' } })) return;
                 playTaptic('selection');
-                router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
               }}
             >
               <Text style={styles.seeAllText}>See all</Text>
@@ -694,8 +695,8 @@ export default function OverviewScreen() {
                 <ScalePressable
                   style={styles.viewAllPendingFooter}
                   onPress={() => {
+                    if (!safeRouterPush(router, { pathname: '/(tabs)/members', params: { filter: 'pending' } })) return;
                     playTaptic('selection');
-                    router.push({ pathname: '/(tabs)/members', params: { filter: 'pending' } });
                   }}
                   scaleTo={0.98}
                   haptic="none"

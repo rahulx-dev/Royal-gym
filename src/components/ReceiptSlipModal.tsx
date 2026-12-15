@@ -39,7 +39,11 @@ import { RoyalCrestLogo } from './GlassIconBadge';
 import { generateThermalReceiptPdfUri } from '../services/pdfService';
 import { RoyalAlertDialog } from './RoyalActionSheet';
 import { useGym } from '../context/GymContext';
-import { resolveEffectiveReceipt, buildRefundConfirmationContent } from '../utils/billing';
+import {
+  resolveEffectiveReceipt,
+  buildRefundConfirmationContent,
+  buildReceiptBreakdown,
+} from '../utils/billing';
 import { Fonts } from '../constants/typography';
 import { GlassEmeraldButton, GlassGoldButton, GlassPillButton, GlassRoseButton } from '../constants/glass';
 
@@ -204,14 +208,27 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
       ? receipt.totalFee
       : receipt.amount + (receipt.remainingDue || 0);
   const remainingDue = resolvedReceiptState?.effectiveRemainingDue ?? Math.max(0, receipt.remainingDue || 0);
+  const breakdown = buildReceiptBreakdown({
+    receipt,
+    matchedTxn,
+    matchedMember,
+    settings,
+    isRefunded,
+    effectiveRemainingDue: remainingDue,
+  });
   const isWaived =
     !isRefunded && (receipt.status === 'Waived' || (receipt.amount <= 0 && remainingDue === 0));
   const isFullyPaid = !isRefunded && remainingDue === 0 && receipt.amount > 0;
   const isUnpaidDue = !isRefunded && receipt.amount <= 0 && remainingDue > 0;
 
-  const effectiveReceipt: PaymentReceipt = resolvedReceiptState?.effectiveReceipt ?? {
-    ...receipt,
-    remainingDue,
+  const effectiveReceipt: PaymentReceipt = {
+    ...(resolvedReceiptState?.effectiveReceipt ?? {
+      ...receipt,
+      remainingDue,
+    }),
+    purposeLabel: breakdown.purposeLabel,
+    breakdownLines: breakdown.lines,
+    advanceBalance: breakdown.advanceBalance,
   };
 
   const stampConfig = isRefunded
@@ -399,8 +416,11 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                 {/* Clean Hairline Divider */}
                 <View style={styles.hairlineSolid} />
 
-                {/* 2. Section Label: F E E   R E C E I P T */}
+                {/* 2. Section Label: F E E   R E C E I P T + Payment Purpose */}
                 <Text style={styles.sectionReceiptTitle}>F E E   R E C E I P T</Text>
+                <View style={styles.purposePillWrap}>
+                  <Text style={styles.purposePillText}>{breakdown.purposeLabel}</Text>
+                </View>
 
                 {/* 3. Customer & Plan Metadata */}
                 <View style={styles.fieldsSection}>
@@ -420,7 +440,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                   <View style={styles.fieldRow}>
                     <Text style={styles.fieldLabel}>Member</Text>
                     <Text style={styles.fieldValueBold} numberOfLines={1}>
-                      {receipt.memberName}
+                      {receipt.memberName} ({receipt.memberId})
                     </Text>
                   </View>
 
@@ -451,23 +471,49 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                 {/* Dashed Thermal Divider */}
                 <View style={styles.dashedDivider} />
 
-                {/* 4. Financial Breakdown */}
+                {/* 4. Itemized Financial Breakdown */}
+                <Text style={styles.breakdownHeading}>FEE SUMMARY</Text>
                 <View style={styles.financialSection}>
-                  <View style={styles.fieldRow}>
-                    <Text style={styles.fieldLabel}>Total Fee</Text>
-                    <Text style={styles.fieldValueBold}>{formatRupees(totalFee)}</Text>
-                  </View>
+                  {breakdown.lines.length > 0 ? (
+                    breakdown.lines.map((line, lineIdx) => (
+                      <View key={`${line.label}-${lineIdx}`} style={styles.fieldRow}>
+                        <Text style={styles.fieldLabel}>{line.label}</Text>
+                        <Text
+                          style={[
+                            line.tone === 'bold' ? styles.fieldValueBold : styles.fieldValue,
+                            line.tone === 'discount' && { color: '#059669' },
+                            line.tone === 'advance' && { color: '#0066FF' },
+                          ]}
+                        >
+                          {line.value}
+                        </Text>
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.fieldRow}>
+                      <Text style={styles.fieldLabel}>Total Fee</Text>
+                      <Text style={styles.fieldValueBold}>{formatRupees(totalFee)}</Text>
+                    </View>
+                  )}
+
+                  <View style={styles.thinDashedDivider} />
 
                   <View style={styles.fieldRow}>
-                    <Text style={styles.fieldLabel}>Received</Text>
+                    <Text style={styles.fieldLabel}>
+                      {isRefunded ? 'Originally Paid' : 'Amount Paid'}
+                    </Text>
                     <Text style={styles.receivedBronzeValue}>
-                      {formatRupees(receipt.amount)} via {receipt.mode}
+                      {receipt.amount > 0
+                        ? `${formatRupees(receipt.amount)} (${receipt.mode})`
+                        : isWaived
+                        ? '₹0 (Waived)'
+                        : '₹0 (Unpaid)'}
                     </Text>
                   </View>
 
                   <View style={[styles.fieldRow, { marginTop: 2 }]}>
                     <Text style={styles.balanceLabel}>
-                      {remainingDue > 0 ? 'Balance Due' : 'Balance'}
+                      {remainingDue > 0 ? 'Balance Due' : 'Balance Status'}
                     </Text>
                     <Text
                       style={[
@@ -475,9 +521,26 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                         remainingDue > 0 ? styles.balanceRed : styles.balanceCleared,
                       ]}
                     >
-                      {formatRupees(remainingDue)}
+                      {remainingDue > 0 ? `${formatRupees(remainingDue)} Due` : '₹0 (Cleared)'}
                     </Text>
                   </View>
+
+                  {breakdown.advanceBalance > 0 ? (
+                    <View style={styles.fieldRow}>
+                      <Text style={styles.fieldLabel}>Advance Credit Available</Text>
+                      <Text style={[styles.fieldValueBold, { color: '#0066FF' }]}>
+                        {formatRupees(breakdown.advanceBalance)}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {isRefunded && (effectiveReceipt.refundReason || matchedTxn?.refundReason) ? (
+                    <View style={styles.refundMetaBox}>
+                      <Text style={styles.refundMetaText}>
+                        Refund Note: {effectiveReceipt.refundReason || matchedTxn?.refundReason}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 {/* 5. Slanted Grunge / Outline Rubber Stamp (Physics Impact Animation) */}
@@ -763,7 +826,47 @@ const styles = StyleSheet.create({
     letterSpacing: 4.5,
     color: '#4B5563',
     textAlign: 'center',
-    marginBottom: 16,
+    marginBottom: 8,
+  },
+  purposePillWrap: {
+    alignSelf: 'center',
+    backgroundColor: '#F3F4F6',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    marginBottom: 14,
+  },
+  purposePillText: {
+    fontSize: 11,
+    fontFamily: Fonts.bold,
+    color: '#374151',
+    letterSpacing: 0.2,
+  },
+  breakdownHeading: {
+    fontSize: 10,
+    fontFamily: Fonts.bold,
+    letterSpacing: 1.4,
+    color: '#9CA3AF',
+    marginBottom: 8,
+  },
+  thinDashedDivider: {
+    height: 1,
+    borderTopWidth: 1,
+    borderColor: '#E5E7EB',
+    borderStyle: 'dashed',
+    marginVertical: 4,
+  },
+  refundMetaBox: {
+    marginTop: 6,
+    backgroundColor: '#FEF2F2',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  refundMetaText: {
+    fontSize: 11.5,
+    fontFamily: Fonts.medium,
+    color: '#B91C1C',
   },
   fieldsSection: {
     gap: 9,

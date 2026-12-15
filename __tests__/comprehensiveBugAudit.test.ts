@@ -6,11 +6,19 @@ import {
   parsePaymentDate,
   applyRefundToMember,
   resolveAdmissionStatus,
+  resolveAdmissionDisplay,
+  buildReceiptBreakdown,
   resolveEffectivePlanFee,
   advancePaidCycle,
   rewindDueDate,
   isMemberDueSoon,
 } from '../src/utils/billing';
+import {
+  canNavigate,
+  canRunTap,
+  safeRouterPush,
+  resetTapGuardsForTests,
+} from '../src/utils/navigationGuard';
 import {
   calculateNextDueDate,
   parseFlexibleDate,
@@ -701,5 +709,164 @@ describe('MIGRATION: Legacy Data Healing', () => {
     const healedDiscount = migrated.members[0].discount;
     expect(healedDiscount === undefined || healedDiscount === 499).toBe(true);
     expect(migrated.didHealLegacyData).toBe(true);
+  });
+});
+
+// =====================================================
+// 9. ADMISSION DISPLAY, DETAILED SLIP & DOUBLE-TAP GUARD
+// =====================================================
+
+describe('UI DISPLAY & TAP PROTECTION: Admission, Slip, Navigation', () => {
+  it('resolveAdmissionDisplay distinguishes Waived, Discounted, Free, Paid, and Pending accurately', () => {
+    // 1. Joined with ₹500 monthly only (admission ₹300 waived via discount)
+    const waivedByDiscount = createMember({
+      planFee: 500,
+      admissionFee: 300,
+      admissionStatus: 'Paid',
+      totalPaid: 500,
+      dueAmount: 0,
+      history: [
+        {
+          id: 'H1',
+          monthYear: 'December 2026',
+          date: '08 Dec 2026',
+          status: 'Cleared',
+          details: 'Initial payment (1 Month Plan + Admission)',
+          amount: 500,
+          totalFee: 500,
+          remainingBalance: 0,
+        },
+      ],
+    });
+    expect(resolveAdmissionDisplay(waivedByDiscount, SETTINGS)).toMatchObject({
+      statusText: 'Waived',
+      label: '₹300 (Waived)',
+    });
+
+    // 2. Partial/discounted admission (₹500 plan + ₹200 admission = ₹700)
+    const discountedAdmission = createMember({
+      planFee: 500,
+      admissionFee: 300,
+      admissionStatus: 'Paid',
+      totalPaid: 700,
+      dueAmount: 0,
+      history: [
+        {
+          id: 'H2',
+          monthYear: 'December 2026',
+          date: '09 Dec 2026',
+          status: 'Cleared',
+          details: 'Initial payment (1 Month Plan + Admission)',
+          amount: 700,
+          totalFee: 700,
+          remainingBalance: 0,
+        },
+      ],
+    });
+    expect(resolveAdmissionDisplay(discountedAdmission, SETTINGS)).toMatchObject({
+      statusText: 'Discounted',
+      label: '₹200 Paid (₹100 Off)',
+    });
+
+    // 3. Full admission paid (₹500 + ₹300 = ₹800)
+    const fullPaid = createMember({
+      planFee: 500,
+      admissionFee: 300,
+      admissionStatus: 'Paid',
+      totalPaid: 800,
+      dueAmount: 0,
+      history: [
+        {
+          id: 'H3',
+          monthYear: 'December 2026',
+          date: '11 Dec 2026',
+          status: 'Cleared',
+          details: 'Initial payment (1 Month Plan + Admission)',
+          amount: 800,
+          totalFee: 800,
+          remainingBalance: 0,
+        },
+      ],
+    });
+    expect(resolveAdmissionDisplay(fullPaid, SETTINGS)).toMatchObject({
+      statusText: 'Paid',
+      label: '₹300 (Paid)',
+    });
+
+    // 4. Zero admission
+    const freeAdmission = createMember({
+      planFee: 500,
+      admissionFee: 0,
+      admissionStatus: 'Paid',
+    });
+    expect(resolveAdmissionDisplay(freeAdmission, SETTINGS)).toMatchObject({
+      statusText: 'Free',
+      label: 'Free (₹0)',
+    });
+  });
+
+  it('buildReceiptBreakdown produces clear itemized lines for joining with waived admission & overpayment advance', () => {
+    const member = createMember({
+      id: 'M-300',
+      plan: '1 Month Plan',
+      planFee: 500,
+      admissionFee: 300,
+      admissionStatus: 'Paid',
+      totalPaid: 500,
+      history: [
+        {
+          id: 'HIS-1',
+          receiptNumber: 'RG-2026-1258',
+          monthYear: 'December 2026',
+          date: '08 Dec 2026',
+          status: 'Cleared',
+          details: 'Initial payment (1 Month Plan + Admission)',
+          amount: 500,
+          totalFee: 500,
+          remainingBalance: 0,
+        },
+      ],
+    });
+    const joinBreakdown = buildReceiptBreakdown({
+      receipt: {
+        receiptNumber: 'RG-2026-1258',
+        date: '08 Dec 2026',
+        time: '8:36 PM',
+        memberName: member.fullName,
+        phone: member.phone,
+        memberId: member.id,
+        amount: 500,
+        totalFee: 500,
+        mode: 'CASH',
+        plan: '1 Month Plan',
+        gymName: 'Royal Gym',
+        location: 'Bokaro',
+        remainingDue: 0,
+      },
+      matchedMember: member,
+      settings: SETTINGS,
+      isRefunded: false,
+      effectiveRemainingDue: 0,
+    });
+    expect(joinBreakdown.purposeLabel).toBe('New Joining (Admission Waived)');
+    expect(joinBreakdown.lines.some((l) => l.label.includes('Admission Discount') && l.value === '-₹300')).toBe(true);
+  });
+
+  it('navigationGuard blocks rapid duplicate taps and duplicate screen pushes', () => {
+    resetTapGuardsForTests();
+    const pushes: unknown[] = [];
+    const mockRouter = { push: (t: unknown) => pushes.push(t) };
+
+    expect(safeRouterPush(mockRouter, { pathname: '/member/[id]', params: { id: 'M-101' } })).toBe(true);
+    // Second tap within cooldown window is ignored even when JS thread catches up
+    expect(safeRouterPush(mockRouter, { pathname: '/member/[id]', params: { id: 'M-101' } })).toBe(false);
+    expect(pushes).toHaveLength(1);
+
+    resetTapGuardsForTests();
+    expect(canRunTap(320, 1000)).toBe(true);
+    expect(canRunTap(320, 1150)).toBe(false);
+    expect(canRunTap(320, 1400)).toBe(true);
+    expect(canNavigate(750, 5000)).toBe(true);
+    expect(canNavigate(750, 5200)).toBe(false);
   });
 });

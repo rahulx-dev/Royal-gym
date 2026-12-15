@@ -3,6 +3,7 @@ import {
   MemberHistoryItem,
   PaymentTransaction,
   PaymentReceipt,
+  ReceiptBreakdownLine,
   GymSettings,
   GymPlanConfig,
   PaymentStatus,
@@ -13,6 +14,7 @@ import {
   formatTime,
   formatMonthYearPeriod,
   formatShortMonthYear,
+  formatRupees,
   toLocalISODate,
   generateUniqueId,
   getStandardIndian10Digit,
@@ -917,6 +919,235 @@ export const resolveAdmissionStatus = (params: {
   const safeDue = Math.max(0, Number(params.remainingDue || 0));
   const safeNetPlan = Math.max(0, Number(params.netPlanFee || 0));
   return safeDue === 0 || safeDue <= safeNetPlan ? 'Paid' : 'Pending';
+};
+
+export interface AdmissionDisplayInfo {
+  statusText: 'Paid' | 'Waived' | 'Discounted' | 'Free' | 'Pending';
+  label: string;
+  toneColor: string;
+}
+
+/**
+ * Resolves a human-accurate admission display label for both new and legacy members.
+ * Prevents showing `₹300 (Paid)` when the member joined with admission waived/discounted.
+ */
+export const resolveAdmissionDisplay = (
+  member: Pick<
+    Member,
+    'admissionFee' | 'admissionStatus' | 'planFee' | 'discount' | 'totalPaid' | 'dueAmount' | 'history'
+  >,
+  settings?: Pick<GymSettings, 'monthlyFee'>
+): AdmissionDisplayInfo => {
+  const admFee = Math.max(0, Number(member.admissionFee || 0));
+  const planFee = resolveEffectivePlanFee(member.planFee, settings?.monthlyFee ?? 500);
+
+  if (member.admissionStatus === 'Pending') {
+    return {
+      statusText: 'Pending',
+      label: `${formatRupees(admFee)} (Pending)`,
+      toneColor: '#DC2626',
+    };
+  }
+
+  if (member.admissionStatus === 'Waived') {
+    return {
+      statusText: 'Waived',
+      label: admFee > 0 ? `${formatRupees(admFee)} (Waived)` : 'Free (₹0)',
+      toneColor: '#64748B',
+    };
+  }
+
+  if (admFee === 0) {
+    return {
+      statusText: 'Free',
+      label: 'Free (₹0)',
+      toneColor: '#64748B',
+    };
+  }
+
+  const initHistory = Array.isArray(member.history)
+    ? member.history.find((h) => /Initial payment/i.test(h.details || ''))
+    : undefined;
+  const initTotal =
+    initHistory && typeof initHistory.totalFee === 'number' && initHistory.totalFee >= 0
+      ? initHistory.totalFee
+      : undefined;
+
+  if (initTotal !== undefined) {
+    if (initTotal <= planFee) {
+      return {
+        statusText: 'Waived',
+        label: `${formatRupees(admFee)} (Waived)`,
+        toneColor: '#64748B',
+      };
+    }
+    if (initTotal < planFee + admFee) {
+      const paidAdm = Math.max(0, initTotal - planFee);
+      const off = admFee - paidAdm;
+      return {
+        statusText: 'Discounted',
+        label: `${formatRupees(paidAdm)} Paid (${formatRupees(off)} Off)`,
+        toneColor: '#0066FF',
+      };
+    }
+  } else if (
+    (member.discount || 0) >= admFee &&
+    (member.totalPaid || 0) <= planFee &&
+    (member.dueAmount || 0) === 0
+  ) {
+    return {
+      statusText: 'Waived',
+      label: `${formatRupees(admFee)} (Waived)`,
+      toneColor: '#64748B',
+    };
+  }
+
+  return {
+    statusText: 'Paid',
+    label: `${formatRupees(admFee)} (Paid)`,
+    toneColor: '#16A34A',
+  };
+};
+
+export interface DetailedReceiptBreakdown {
+  purposeLabel: string;
+  lines: ReceiptBreakdownLine[];
+  advanceBalance: number;
+}
+
+/**
+ * Builds an itemized, plain-language receipt breakdown for thermal slip UI, WhatsApp, and PDF.
+ */
+export const buildReceiptBreakdown = (params: {
+  receipt: PaymentReceipt;
+  matchedTxn?: PaymentTransaction;
+  matchedMember?: Member;
+  settings?: GymSettings;
+  isRefunded: boolean;
+  effectiveRemainingDue: number;
+}): DetailedReceiptBreakdown => {
+  const { receipt, matchedTxn, matchedMember, settings, isRefunded, effectiveRemainingDue } = params;
+  const amount = Math.max(0, Number(receipt.amount || 0));
+  const totalFee =
+    typeof receipt.totalFee === 'number' && receipt.totalFee > 0
+      ? receipt.totalFee
+      : amount + effectiveRemainingDue;
+
+  const matchedHistory = matchedMember?.history?.find(
+    (h) =>
+      (receipt.receiptNumber && h.receiptNumber === receipt.receiptNumber) ||
+      (matchedTxn?.receiptNumber && h.receiptNumber === matchedTxn.receiptNumber)
+  );
+  const detailsText = matchedHistory?.details || '';
+  const isInitialJoining =
+    /Initial payment/i.test(detailsText) ||
+    Boolean(
+      matchedMember &&
+        matchedTxn?.previousNextDueDate &&
+        matchedMember.billingStartDate &&
+        matchedTxn.previousNextDueDate === matchedMember.billingStartDate
+    );
+  const isAdvanceRenewal =
+    receipt.subMode === 'Advance Credit' ||
+    matchedTxn?.subMode === 'Advance Credit' ||
+    /Auto-Renewal via Advance Credit/i.test(detailsText);
+  const isWaived = !isRefunded && (receipt.status === 'Waived' || (amount === 0 && effectiveRemainingDue === 0));
+  const isUnpaidPending = !isRefunded && amount === 0 && effectiveRemainingDue > 0;
+
+  const basePlanFee = matchedMember
+    ? resolveEffectivePlanFee(matchedMember.planFee, settings?.monthlyFee ?? 500)
+    : Math.max(0, totalFee);
+  const memberDiscount =
+    matchedMember && typeof matchedMember.discount === 'number' && matchedMember.discount > 0
+      ? matchedMember.discount
+      : 0;
+  const netPlanFee = Math.max(0, basePlanFee - memberDiscount);
+  const admFee = Math.max(0, Number(matchedMember?.admissionFee || 0));
+
+  const lines: ReceiptBreakdownLine[] = [];
+  let purposeLabel = 'Membership Renewal';
+
+  if (isRefunded) {
+    purposeLabel = 'Cancelled & Refunded';
+  } else if (isWaived) {
+    purposeLabel = 'Monthly Fee Waived';
+  } else if (isUnpaidPending) {
+    purposeLabel = 'Pending Fee Due';
+  } else if (isAdvanceRenewal) {
+    purposeLabel = 'Auto-Renewal (Advance Credit)';
+  } else if (isInitialJoining) {
+    if (admFee > 0 && totalFee <= basePlanFee) {
+      purposeLabel = 'New Joining (Admission Waived)';
+    } else if (admFee > 0) {
+      purposeLabel = 'New Joining + Admission';
+    } else {
+      purposeLabel = 'New Joining Fee';
+    }
+  } else if (amount > totalFee && totalFee > 0) {
+    purposeLabel = 'Renewal + Advance Payment';
+  } else if (effectiveRemainingDue > 0 && amount > 0) {
+    purposeLabel = 'Partial Fee Payment';
+  }
+
+  if (isInitialJoining && matchedMember) {
+    lines.push({ label: `Plan Fee (${matchedMember.plan})`, value: formatRupees(basePlanFee) });
+    if (admFee > 0) {
+      lines.push({ label: 'Admission Fee', value: formatRupees(admFee) });
+      const grossJoin = basePlanFee + admFee;
+      const discountApplied = Math.max(0, grossJoin - totalFee);
+      if (discountApplied > 0) {
+        lines.push({
+          label: totalFee <= basePlanFee ? 'Admission Discount / Waived' : 'Joining Discount',
+          value: `-${formatRupees(discountApplied)}`,
+          tone: 'discount',
+        });
+      }
+    } else if (basePlanFee > totalFee) {
+      lines.push({
+        label: 'Joining Discount',
+        value: `-${formatRupees(basePlanFee - totalFee)}`,
+        tone: 'discount',
+      });
+    }
+    lines.push({ label: 'Net Payable', value: formatRupees(totalFee), tone: 'bold' });
+  } else {
+    if (memberDiscount > 0 && basePlanFee > netPlanFee && totalFee === netPlanFee) {
+      lines.push({ label: 'Standard Plan Rate', value: formatRupees(basePlanFee) });
+      lines.push({
+        label: 'Member Discount',
+        value: `-${formatRupees(memberDiscount)}`,
+        tone: 'discount',
+      });
+    } else if (netPlanFee > 0 && totalFee > netPlanFee) {
+      const priorArrears = totalFee - netPlanFee;
+      lines.push({ label: 'Current Cycle Fee', value: formatRupees(netPlanFee) });
+      lines.push({ label: 'Previous Pending / Arrears', value: formatRupees(priorArrears) });
+    }
+    lines.push({
+      label: isWaived ? 'Waived Amount' : 'Total Payable',
+      value: formatRupees(totalFee),
+      tone: 'bold',
+    });
+
+    if (!isRefunded && amount > totalFee && totalFee > 0) {
+      lines.push({
+        label: 'Extra Paid (Advance)',
+        value: `+${formatRupees(amount - totalFee)}`,
+        tone: 'advance',
+      });
+    }
+  }
+
+  const advanceBalance =
+    !isRefunded && matchedMember?.advanceCredit && matchedMember.advanceCredit > 0
+      ? matchedMember.advanceCredit
+      : 0;
+
+  return {
+    purposeLabel,
+    lines,
+    advanceBalance,
+  };
 };
 
 /**

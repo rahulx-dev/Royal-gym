@@ -48,6 +48,7 @@ import { getDaysUntilNextDue, isMemberDueSoon } from '../../utils/billing';
 import { resolveEffectiveMemberFilter } from '../../utils/stats';
 import { parseFlexibleDate } from '../../utils/migrations';
 import { openPhoneDialer } from '../../utils/whatsapp';
+import { safeRouterPush } from '../../utils/navigationGuard';
 import { playTaptic } from '../../utils/haptics';
 import { Member, PaymentReceipt, CelebrationEventState } from '../../types';
 
@@ -461,8 +462,8 @@ export default function MembersScreen() {
   }, []);
 
   const handleOpenDetail = useCallback((member: Member) => {
+    if (!safeRouterPush(router, { pathname: '/member/[id]', params: { id: member.id } })) return;
     playTaptic('light');
-    router.push({ pathname: '/member/[id]', params: { id: member.id } } as any);
   }, []);
 
   const handlePayMember = useCallback((member: Member) => {

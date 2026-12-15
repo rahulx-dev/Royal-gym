@@ -217,18 +217,28 @@ export function getWhatsAppReminderMessage(
 export function buildWhatsAppReceiptMessage(receipt: PaymentReceipt): string {
   const isRefunded = receipt.status === 'Refunded';
   const header = isRefunded ? '*[REFUNDED / REVERSED RECEIPT]*\n' : '';
+  const typeLine = receipt.purposeLabel ? `Type: ${receipt.purposeLabel}\n` : '';
   const validityLine = receipt.validityPeriod ? `Validity: ${receipt.validityPeriod}\n` : '';
+  const breakdownText =
+    receipt.breakdownLines && receipt.breakdownLines.length > 0
+      ? `-----------------------------\n${receipt.breakdownLines
+          .map((l) => `${l.label}: ${l.value}`)
+          .join('\n')}\n`
+      : '';
+  const advanceLine =
+    receipt.advanceBalance && receipt.advanceBalance > 0
+      ? `Advance Credit Available: ${formatRupees(receipt.advanceBalance)}\n`
+      : '';
   return `${header}*RECEIPT: ${receipt.gymName}*
 -----------------------------
 Receipt No: ${receipt.receiptNumber}
 Status: ${isRefunded ? 'REFUNDED / CANCELLED' : 'COMPLETED'}
-Date: ${receipt.date} • ${receipt.time}
+${typeLine}Date: ${receipt.date}${receipt.time ? ` • ${receipt.time}` : ''}
 Member: ${receipt.memberName} (ID: ${receipt.memberId})
-Amount ${isRefunded ? 'Refunded' : 'Paid'}: ${formatRupees(receipt.amount)}
-Mode: ${receipt.mode}
 Plan: ${receipt.plan}
-${validityLine}Remaining Due: ${formatRupees(receipt.remainingDue)}
-Location: ${receipt.location}
+${validityLine}${breakdownText}Amount ${isRefunded ? 'Refunded' : 'Paid'}: ${formatRupees(receipt.amount)} (${receipt.mode})
+Remaining Due: ${formatRupees(receipt.remainingDue)}
+${advanceLine}Location: ${receipt.location}
 -----------------------------
 ${isRefunded ? 'This transaction was cancelled and refunded.' : `Thank you for training with ${receipt.gymName || 'our Gym'}!`}`;
 }

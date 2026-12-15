@@ -85,6 +85,12 @@ export interface PaymentTransaction {
   postRefundDue?: number;
 }
 
+export interface ReceiptBreakdownLine {
+  label: string;
+  value: string;
+  tone?: 'default' | 'discount' | 'advance' | 'bold' | 'muted';
+}
+
 export interface PaymentReceipt {
   receiptNumber: string;
   date: string;
@@ -106,6 +112,9 @@ export interface PaymentReceipt {
   refundedAt?: string;
   refundReason?: string;
   postRefundDue?: number;
+  purposeLabel?: string;
+  breakdownLines?: ReceiptBreakdownLine[];
+  advanceBalance?: number;
 }
 
 export interface GymSettings {

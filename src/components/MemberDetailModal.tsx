@@ -53,6 +53,7 @@ import {
   buildReceiptFromHistoryItem,
   buildEditablePlanOptions,
   resolveEffectivePlanFee,
+  resolveAdmissionDisplay,
   findDuplicatePhoneMember,
 } from '../utils/billing';
 import { styles } from './MemberDetailModal.styles';
@@ -329,12 +330,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   const hasDue = member.dueAmount > 0;
-  const admissionStatusLabel =
-    member.admissionStatus === 'Waived'
-      ? 'Waived'
-      : (member.admissionFee ?? 0) === 0 || member.admissionStatus === 'Paid'
-      ? 'Paid'
-      : 'Pending';
+  const admInfo = resolveAdmissionDisplay(member, settings);
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -544,17 +540,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <View style={styles.detailRow}>
                 <Text style={styles.detailLabel}>Admission Fee</Text>
                 <View style={styles.valWithBadge}>
-                  <Text style={styles.detailValue}>
-                    {formatRupees(member.admissionFee ?? settings.admissionFee ?? 0)}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.paidTextBadge,
-                      admissionStatusLabel === 'Pending' && { color: '#DC2626' },
-                      admissionStatusLabel === 'Waived' && { color: '#64748B' },
-                    ]}
-                  >
-                    {admissionStatusLabel}
+                  <Text style={[styles.paidTextBadge, { color: admInfo.toneColor }]}>
+                    {admInfo.label}
                   </Text>
                 </View>
               </View>

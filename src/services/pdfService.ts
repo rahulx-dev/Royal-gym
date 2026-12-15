@@ -1011,16 +1011,30 @@ export async function generateThermalReceiptPdfUri(receipt: PaymentReceipt): Pro
         </div>
         <div class="divider"></div>
         <div class="section-label">F E E &nbsp; R E C E I P T</div>
+        ${receipt.purposeLabel ? `<div class="center" style="font-size: 11px; font-weight: 700; color: #374151; margin: -6px 0 12px; background: #F3F4F6; display: inline-block; padding: 3px 10px; border-radius: 999px;">${escapeHtml(receipt.purposeLabel)}</div>` : ''}
         <div class="row"><span class="label">Receipt No:</span><span class="val">${escapeHtml(receipt.receiptNumber)}</span></div>
-        <div class="row"><span class="label">Date:</span><span class="val">${escapeHtml(receipt.date)}</span></div>
-        <div class="row"><span class="label">Member:</span><span class="val">${escapeHtml(receipt.memberName)}</span></div>
+        <div class="row"><span class="label">Date:</span><span class="val">${escapeHtml(receipt.date)}${receipt.time ? ` • ${escapeHtml(receipt.time)}` : ''}</span></div>
+        <div class="row"><span class="label">Member:</span><span class="val">${escapeHtml(receipt.memberName)} (${escapeHtml(receipt.memberId)})</span></div>
         <div class="row"><span class="label">Phone:</span><span class="val">${escapeHtml(receipt.phone || '—')}</span></div>
         <div class="row"><span class="label">Plan:</span><span class="val">${escapeHtml(receipt.plan)}${receipt.periodLabel ? ` — ${escapeHtml(receipt.periodLabel)}` : ''}</span></div>
         ${receipt.validityPeriod ? `<div class="row"><span class="label">Validity:</span><span class="val" style="color: #0066FF;">${escapeHtml(receipt.validityPeriod)}</span></div>` : ''}
         <div class="dashed"></div>
-        <div class="row"><span class="label">Total Fee:</span><span class="val">${escapeHtml(formatRupees(receipt.totalFee ?? (receipt.amount + receipt.remainingDue)))}</span></div>
-        <div class="row"><span class="label">Received:</span><span class="val" style="color: #C5A059;">${escapeHtml(formatRupees(receipt.amount))} via ${escapeHtml(receipt.mode)}</span></div>
-        <div class="row"><span class="label">${receipt.remainingDue > 0 ? 'Balance Due:' : 'Balance:'}</span><span class="val" style="color: ${receipt.remainingDue > 0 ? '#DC2626' : '#10B981'};">${escapeHtml(formatRupees(receipt.remainingDue))}</span></div>
+        ${
+          receipt.breakdownLines && receipt.breakdownLines.length > 0
+            ? receipt.breakdownLines
+                .map(
+                  (line) =>
+                    `<div class="row"><span class="label">${escapeHtml(line.label)}:</span><span class="val" style="color: ${
+                      line.tone === 'discount' ? '#059669' : line.tone === 'advance' ? '#0066FF' : '#111827'
+                    };">${escapeHtml(line.value)}</span></div>`
+                )
+                .join('')
+            : `<div class="row"><span class="label">Total Fee:</span><span class="val">${escapeHtml(formatRupees(receipt.totalFee ?? (receipt.amount + receipt.remainingDue)))}</span></div>`
+        }
+        <div class="dashed" style="margin: 8px 0;"></div>
+        <div class="row"><span class="label">${isRefunded ? 'Originally Paid:' : 'Amount Paid:'}</span><span class="val" style="color: #C5A059;">${escapeHtml(formatRupees(receipt.amount))} (${escapeHtml(receipt.mode)})</span></div>
+        <div class="row"><span class="label">${receipt.remainingDue > 0 ? 'Balance Due:' : 'Balance Status:'}</span><span class="val" style="color: ${receipt.remainingDue > 0 ? '#DC2626' : '#10B981'};">${receipt.remainingDue > 0 ? `${escapeHtml(formatRupees(receipt.remainingDue))} Due` : '₹0 (Cleared)'}</span></div>
+        ${receipt.advanceBalance && receipt.advanceBalance > 0 ? `<div class="row"><span class="label">Advance Credit:</span><span class="val" style="color: #0066FF;">${escapeHtml(formatRupees(receipt.advanceBalance))}</span></div>` : ''}
         <div class="stamp-wrap"><span class="stamp">${stampText}</span></div>
         <div class="thanks">Thank You</div>
       </div>
