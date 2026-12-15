@@ -69,14 +69,16 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
     copiedTimerRef.current = setTimeout(() => setCopiedMsg(false), 2000);
   };
 
+  const trimmedPhone = (member.phone || '').trim();
+
   const handleSendWhatsApp = async () => {
     playTaptic('success');
-    const phone = getWhatsAppPhone(member.phone.trim());
+    const phone = getWhatsAppPhone(trimmedPhone);
     if (!phone) {
       setAlertDialog({
         visible: true,
         title: 'No Phone Number',
-        message: 'This member does not have a registered phone number.',
+        message: 'This member does not have a valid registered phone number.',
       });
       return;
     }
@@ -119,7 +121,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
           <View style={styles.summaryCard}>
             <Text style={styles.memberName}>{member.fullName}</Text>
             <Text style={styles.dueAmount}>Pending: {formatRupees(member.dueAmount)}</Text>
-            <Text style={styles.memberPhone}>{member.phone.trim() || 'No phone number'}</Text>
+            <Text style={styles.memberPhone}>{trimmedPhone || 'No phone number'}</Text>
           </View>
 
           {/* Message Preview */}
@@ -150,8 +152,8 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
           {/* Action Button */}
           <TouchableOpacity
             onPress={handleSendWhatsApp}
-            disabled={!member.phone.trim()}
-            style={[styles.sendButton, !member.phone.trim() && { opacity: 0.45 }]}
+            disabled={!trimmedPhone}
+            style={[styles.sendButton, !trimmedPhone && { opacity: 0.45 }]}
             activeOpacity={0.85}
           >
             <LottieView

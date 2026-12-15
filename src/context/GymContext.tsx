@@ -1578,220 +1578,220 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     paymentActionInFlightRef.current = true;
     try {
       const now = new Date();
-    const prevReceiptSeq = receiptSeqRef.current;
-    const prevMemberSeq = memberSeqRef.current;
-    const memberId = reserveMemberId();
-    const initials = name
-      .trim()
-      .split(/\s+/)
-      .map((part) => part[0]?.toUpperCase() || '')
-      .slice(0, 2)
-      .join('');
+      const prevReceiptSeq = receiptSeqRef.current;
+      const prevMemberSeq = memberSeqRef.current;
+      const memberId = reserveMemberId();
+      const initials = name
+        .trim()
+        .split(/\s+/)
+        .map((part) => part[0]?.toUpperCase() || '')
+        .slice(0, 2)
+        .join('');
 
-    const rawParsedJoin = joiningDate ? parseFlexibleDate(joiningDate) : now;
-    const parsedJoinDate = !isNaN(rawParsedJoin.getTime()) ? rawParsedJoin : now;
-    const effectiveJoinIso = toLocalISODate(parsedJoinDate);
-    const displayJoinDate = `${formatDate(parsedJoinDate)} ${parsedJoinDate.getFullYear()}`;
-    const preferredDay = parsedJoinDate.getDate();
+      const rawParsedJoin = joiningDate ? parseFlexibleDate(joiningDate) : now;
+      const parsedJoinDate = !isNaN(rawParsedJoin.getTime()) ? rawParsedJoin : now;
+      const effectiveJoinIso = toLocalISODate(parsedJoinDate);
+      const displayJoinDate = `${formatDate(parsedJoinDate)} ${parsedJoinDate.getFullYear()}`;
+      const preferredDay = parsedJoinDate.getDate();
 
-    const durationMonths = resolvePlanDurationMonths(plan, settings);
-    const { nextDueDate: nextDue, lastBilledPeriod: joinLastBilledPeriod, skipBackdateAccrual } =
-      computeInitialJoinSchedule({
-        effectiveJoinIso,
-        durationMonths,
-        dueDatePolicy: settings.dueDatePolicy,
-        preferredDay,
-        paidUpToToday,
-        referenceDate: now,
-      });
+      const durationMonths = resolvePlanDurationMonths(plan, settings);
+      const { nextDueDate: nextDue, lastBilledPeriod: joinLastBilledPeriod, skipBackdateAccrual } =
+        computeInitialJoinSchedule({
+          effectiveJoinIso,
+          durationMonths,
+          dueDatePolicy: settings.dueDatePolicy,
+          preferredDay,
+          paidUpToToday,
+          referenceDate: now,
+        });
 
-    const safePlanFee =
-      typeof planFee === 'number' && Number.isFinite(planFee) && planFee >= 0
-        ? Math.min(MAX_MONEY_AMOUNT, Math.round(planFee))
-        : resolveEffectivePlanFee(settings.monthlyFee, 500);
-    const safeAdmissionFee =
-      typeof admissionFee === 'number' && Number.isFinite(admissionFee) && admissionFee >= 0
-        ? Math.min(MAX_MONEY_AMOUNT, Math.round(admissionFee))
-        : 0;
-    const safeDiscount =
-      typeof discount === 'number' && Number.isFinite(discount) && discount >= 0
-        ? Math.min(MAX_MONEY_AMOUNT, Math.round(discount))
-        : 0;
-    const safeInitialPaid =
-      typeof initialPaid === 'number' && Number.isFinite(initialPaid) && initialPaid >= 0
-        ? Math.min(MAX_MONEY_AMOUNT, Math.round(initialPaid))
-        : 0;
-    const safeRecurringDiscount =
-      typeof recurringDiscount === 'number' &&
-      Number.isFinite(recurringDiscount) &&
-      recurringDiscount >= 0
-        ? Math.min(MAX_MONEY_AMOUNT, Math.round(recurringDiscount))
-        : 0;
-    planFee = safePlanFee;
-    admissionFee = safeAdmissionFee;
-    discount = safeDiscount;
-    initialPaid = safeInitialPaid;
-    recurringDiscount = safeRecurringDiscount;
+      const safePlanFee =
+        typeof planFee === 'number' && Number.isFinite(planFee) && planFee >= 0
+          ? Math.min(MAX_MONEY_AMOUNT, Math.round(planFee))
+          : resolveEffectivePlanFee(settings.monthlyFee, 500);
+      const safeAdmissionFee =
+        typeof admissionFee === 'number' && Number.isFinite(admissionFee) && admissionFee >= 0
+          ? Math.min(MAX_MONEY_AMOUNT, Math.round(admissionFee))
+          : 0;
+      const safeDiscount =
+        typeof discount === 'number' && Number.isFinite(discount) && discount >= 0
+          ? Math.min(MAX_MONEY_AMOUNT, Math.round(discount))
+          : 0;
+      const safeInitialPaid =
+        typeof initialPaid === 'number' && Number.isFinite(initialPaid) && initialPaid >= 0
+          ? Math.min(MAX_MONEY_AMOUNT, Math.round(initialPaid))
+          : 0;
+      const safeRecurringDiscount =
+        typeof recurringDiscount === 'number' &&
+        Number.isFinite(recurringDiscount) &&
+        recurringDiscount >= 0
+          ? Math.min(MAX_MONEY_AMOUNT, Math.round(recurringDiscount))
+          : 0;
+      const finalPlanFee = safePlanFee;
+      const finalAdmissionFee = safeAdmissionFee;
+      const finalDiscount = safeDiscount;
+      const finalInitialPaid = safeInitialPaid;
+      const finalRecurringDiscount = safeRecurringDiscount;
 
-    const totalInitialDue = Math.max(0, planFee + admissionFee - discount);
-    const remainingDue = Math.max(0, totalInitialDue - initialPaid);
-    const advanceCredit = Math.max(0, initialPaid - totalInitialDue);
+      const totalInitialDue = Math.max(0, finalPlanFee + finalAdmissionFee - finalDiscount);
+      const remainingDue = Math.max(0, totalInitialDue - finalInitialPaid);
+      const advanceCredit = Math.max(0, finalInitialPaid - totalInitialDue);
 
-    let initialStatus: Member['status'] = 'PENDING';
-    let dueStatusText = 'Due Today';
-    if (remainingDue === 0) {
-      initialStatus = 'PAID';
-      dueStatusText = advanceCredit > 0 ? `Advance: ₹${advanceCredit}` : 'Fees Cleared';
-    } else if (initialPaid > 0) {
-      initialStatus = 'PARTIAL';
-      dueStatusText = `₹${remainingDue} remaining`;
-    } else {
-      dueStatusText = `Due ₹${remainingDue}`;
-    }
+      let initialStatus: Member['status'] = 'PENDING';
+      let dueStatusText = 'Due Today';
+      if (remainingDue === 0) {
+        initialStatus = 'PAID';
+        dueStatusText = advanceCredit > 0 ? `Advance: ₹${advanceCredit}` : 'Fees Cleared';
+      } else if (finalInitialPaid > 0) {
+        initialStatus = 'PARTIAL';
+        dueStatusText = `₹${remainingDue} remaining`;
+      } else {
+        dueStatusText = `Due ₹${remainingDue}`;
+      }
 
-    let receipt: PaymentReceipt | null = null;
-    const historyList: MemberHistoryItem[] = [];
-    const fullNowDateStr = `${formatDate(now)} ${now.getFullYear()}`;
+      let receipt: PaymentReceipt | null = null;
+      const historyList: MemberHistoryItem[] = [];
+      const fullNowDateStr = `${formatDate(now)} ${now.getFullYear()}`;
 
-    let initialPaymentTxn: PaymentTransaction | null = null;
-    if (initialPaid > 0) {
-      const receiptNum = reserveReceiptNumber();
-      const timeStr = formatTime(now);
+      let initialPaymentTxn: PaymentTransaction | null = null;
+      if (finalInitialPaid > 0) {
+        const receiptNum = reserveReceiptNumber();
+        const timeStr = formatTime(now);
 
-      const historyItem: MemberHistoryItem = {
-        id: generateUniqueId('HIS'),
-        monthYear: formatMonthYearPeriod(now),
-        date: fullNowDateStr,
-        status: initialStatus === 'PAID' ? 'Cleared' : 'Partial',
-        details: `Initial payment (${plan}${admissionFee > 0 ? ' + Admission' : ''})`,
-        amount: initialPaid,
-        receiptNumber: receiptNum,
-        mode,
-        totalFee: totalInitialDue,
-        remainingBalance: remainingDue,
-        planName: plan,
-      };
-      historyList.push(historyItem);
+        const historyItem: MemberHistoryItem = {
+          id: generateUniqueId('HIS'),
+          monthYear: formatMonthYearPeriod(now),
+          date: fullNowDateStr,
+          status: initialStatus === 'PAID' ? 'Cleared' : 'Partial',
+          details: `Initial payment (${plan}${finalAdmissionFee > 0 ? ' + Admission' : ''})`,
+          amount: finalInitialPaid,
+          receiptNumber: receiptNum,
+          mode,
+          totalFee: totalInitialDue,
+          remainingBalance: remainingDue,
+          planName: plan,
+        };
+        historyList.push(historyItem);
 
-      initialPaymentTxn = {
-        id: generateUniqueId('TXN'),
-        receiptNumber: receiptNum,
-        memberId,
-        memberName: name.trim(),
-        memberPhone: phone.trim(),
-        memberInitials: initials,
-        amount: initialPaid,
-        totalFee: totalInitialDue,
-        mode,
-        planName: plan,
-        periodLabel: formatShortMonthYear(now),
-        dateGroup: 'TODAY',
-        dateStr: fullNowDateStr,
-        time: timeStr,
-        status: 'Completed',
-        remainingBalance: remainingDue,
-        createdAt: now.toISOString(),
-        dateConfidence: 'exact',
-        previousNextDueDate: effectiveJoinIso,
-        previousLastBilledPeriod: formatMonthYearPeriod(parsedJoinDate),
-        cycleUnitFee: Math.max(0, planFee - discount),
-      };
+        initialPaymentTxn = {
+          id: generateUniqueId('TXN'),
+          receiptNumber: receiptNum,
+          memberId,
+          memberName: name.trim(),
+          memberPhone: phone.trim(),
+          memberInitials: initials,
+          amount: finalInitialPaid,
+          totalFee: totalInitialDue,
+          mode,
+          planName: plan,
+          periodLabel: formatShortMonthYear(now),
+          dateGroup: 'TODAY',
+          dateStr: fullNowDateStr,
+          time: timeStr,
+          status: 'Completed',
+          remainingBalance: remainingDue,
+          createdAt: now.toISOString(),
+          dateConfidence: 'exact',
+          previousNextDueDate: effectiveJoinIso,
+          previousLastBilledPeriod: formatMonthYearPeriod(parsedJoinDate),
+          cycleUnitFee: Math.max(0, finalPlanFee - finalDiscount),
+        };
 
-      const cycleEnd = parseFlexibleDate(nextDue);
-      const validityPeriod =
-        !isNaN(parsedJoinDate.getTime()) && !isNaN(cycleEnd.getTime())
-          ? `${formatFullDate(parsedJoinDate)} to ${formatFullDate(cycleEnd)}`
-          : undefined;
+        const cycleEnd = parseFlexibleDate(nextDue);
+        const validityPeriod =
+          !isNaN(parsedJoinDate.getTime()) && !isNaN(cycleEnd.getTime())
+            ? `${formatFullDate(parsedJoinDate)} to ${formatFullDate(cycleEnd)}`
+            : undefined;
 
-      receipt = {
-        receiptNumber: receiptNum,
-        date: fullNowDateStr,
-        time: timeStr,
-        memberName: name.trim(),
+        receipt = {
+          receiptNumber: receiptNum,
+          date: fullNowDateStr,
+          time: timeStr,
+          memberName: name.trim(),
+          phone: phone.trim(),
+          memberId,
+          amount: finalInitialPaid,
+          totalFee: totalInitialDue,
+          mode,
+          plan,
+          periodLabel: formatShortMonthYear(now),
+          validityPeriod,
+          gymName: settings.gymName,
+          location: settings.gymAddress || settings.location,
+          remainingDue,
+        };
+      }
+
+      const newMember: Member = {
+        id: memberId,
+        fullName: name.trim(),
         phone: phone.trim(),
-        memberId,
-        amount: initialPaid,
-        totalFee: totalInitialDue,
-        mode,
+        initials,
+        status: initialStatus,
+        dueAmount: remainingDue,
+        dueStatusText,
         plan,
-        periodLabel: formatShortMonthYear(now),
-        validityPeriod,
-        gymName: settings.gymName,
-        location: settings.gymAddress || settings.location,
-        remainingDue,
+        planFee: finalPlanFee,
+        totalPaid: finalInitialPaid,
+        joinedDate: displayJoinDate,
+        admissionFee: finalAdmissionFee,
+        admissionStatus: resolveAdmissionStatus({
+          currentStatus: 'Pending',
+          admissionFee: finalAdmissionFee,
+          totalPaid: finalInitialPaid,
+          remainingDue,
+          netPlanFee: Math.max(0, finalPlanFee - finalDiscount),
+          joiningDiscount: finalDiscount,
+          planFee: finalPlanFee,
+        }),
+        photoUri,
+        discount: Math.max(0, Math.min(finalPlanFee > 0 ? finalPlanFee - 1 : 0, finalRecurringDiscount || 0)),
+        discountExplicit: finalRecurringDiscount > 0 ? true : undefined,
+        advanceCredit: advanceCredit > 0 ? advanceCredit : undefined,
+        billingStartDate: effectiveJoinIso,
+        nextDueDate: nextDue,
+        planDurationMonths: durationMonths,
+        lastBilledPeriod: joinLastBilledPeriod,
+        updatedAt: now.toISOString(),
+        history: historyList,
       };
-    }
 
-    const newMember: Member = {
-      id: memberId,
-      fullName: name.trim(),
-      phone: phone.trim(),
-      initials,
-      status: initialStatus,
-      dueAmount: remainingDue,
-      dueStatusText,
-      plan,
-      planFee,
-      totalPaid: initialPaid,
-      joinedDate: displayJoinDate,
-      admissionFee,
-      admissionStatus: resolveAdmissionStatus({
-        currentStatus: 'Pending',
-        admissionFee,
-        totalPaid: initialPaid,
-        remainingDue,
-        netPlanFee: Math.max(0, planFee - discount),
-        joiningDiscount: discount,
-        planFee,
-      }),
-      photoUri,
-      discount: Math.max(0, Math.min(planFee > 0 ? planFee - 1 : 0, recurringDiscount || 0)),
-      discountExplicit: recurringDiscount > 0 ? true : undefined,
-      advanceCredit: advanceCredit > 0 ? advanceCredit : undefined,
-      billingStartDate: effectiveJoinIso,
-      nextDueDate: nextDue,
-      planDurationMonths: durationMonths,
-      lastBilledPeriod: joinLastBilledPeriod,
-      updatedAt: now.toISOString(),
-      history: historyList,
-    };
+      let memberToInsert = newMember;
+      const rolloverTxns: PaymentTransaction[] = [];
+      if (!skipBackdateAccrual && effectiveJoinIso < toLocalISODate(now) && nextDue <= toLocalISODate(now)) {
+        const { updatedMembers, newTransactions } = processRecurringBilling(
+          [newMember],
+          settings,
+          () => reserveReceiptNumber()
+        );
+        if (updatedMembers[0]) {
+          memberToInsert = updatedMembers[0];
+        }
+        if (newTransactions.length > 0) {
+          rolloverTxns.push(...newTransactions);
+        }
+      }
 
-    let memberToInsert = newMember;
-    const rolloverTxns: PaymentTransaction[] = [];
-    if (!skipBackdateAccrual && effectiveJoinIso < toLocalISODate(now) && nextDue <= toLocalISODate(now)) {
-      const { updatedMembers, newTransactions } = processRecurringBilling(
-        [newMember],
-        settings,
-        () => reserveReceiptNumber()
+      const nextMembers = [memberToInsert, ...membersRef.current];
+      const nextPayments = [
+        ...rolloverTxns,
+        ...(initialPaymentTxn ? [initialPaymentTxn] : []),
+        ...paymentsRef.current,
+      ];
+      const saved = await persistAndCommitState(
+        nextMembers,
+        nextPayments,
+        settingsRef.current
       );
-      if (updatedMembers[0]) {
-        memberToInsert = updatedMembers[0];
+      if (!saved) {
+        receiptSeqRef.current = prevReceiptSeq;
+        setReceiptSeq(prevReceiptSeq);
+        memberSeqRef.current = prevMemberSeq;
+        setMemberSeq(prevMemberSeq);
+        return null;
       }
-      if (newTransactions.length > 0) {
-        rolloverTxns.push(...newTransactions);
-      }
-    }
 
-    const nextMembers = [memberToInsert, ...membersRef.current];
-    const nextPayments = [
-      ...rolloverTxns,
-      ...(initialPaymentTxn ? [initialPaymentTxn] : []),
-      ...paymentsRef.current,
-    ];
-    const saved = await persistAndCommitState(
-      nextMembers,
-      nextPayments,
-      settingsRef.current
-    );
-    if (!saved) {
-      receiptSeqRef.current = prevReceiptSeq;
-      setReceiptSeq(prevReceiptSeq);
-      memberSeqRef.current = prevMemberSeq;
-      setMemberSeq(prevMemberSeq);
-      return null;
-    }
-
-    return { member: memberToInsert, receipt };
+      return { member: memberToInsert, receipt };
     } finally {
       paymentActionInFlightRef.current = false;
     }

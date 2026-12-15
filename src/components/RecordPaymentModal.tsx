@@ -43,7 +43,12 @@ interface RecordPaymentModalProps {
   onClose: () => void;
   members: Member[];
   preSelectedMemberId?: string;
-  onRecord: (memberId: string, amount: number, mode: PaymentMode, note?: string) => void;
+  onRecord: (
+    memberId: string,
+    amount: number,
+    mode: PaymentMode,
+    note?: string
+  ) => void | boolean | Promise<void | boolean>;
 }
 
 interface PickerMemberRowProps {
@@ -205,22 +210,29 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     setSearchQuery('');
   }, []);
 
-  const proceedRecord = (amount: number) => {
+  const proceedRecord = async (amount: number) => {
     if (!selectedMember || isSubmitting || isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     playTaptic('success');
+    let didSucceed = false;
     try {
-      onRecord(selectedMember.id, amount, mode, note.trim() || undefined);
+      const result = await onRecord(selectedMember.id, amount, mode, note.trim() || undefined);
+      didSucceed = result !== false;
     } finally {
-      onClose();
-      setAmountStr('');
-      setNote('');
-      if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
-      submitTimerRef.current = setTimeout(() => {
+      if (didSucceed) {
+        onClose();
+        setAmountStr('');
+        setNote('');
+        if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+        submitTimerRef.current = setTimeout(() => {
+          isSubmittingRef.current = false;
+          setIsSubmitting(false);
+        }, 600);
+      } else {
         isSubmittingRef.current = false;
         setIsSubmitting(false);
-      }, 600);
+      }
     }
   };
 

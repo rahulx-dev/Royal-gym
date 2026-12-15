@@ -92,8 +92,12 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
   const today = useMemo(() => new Date(), []);
   const currentYear = today.getFullYear();
 
-  // Initialize state once per modal opening
-  const initial = useMemo(() => resolveInitialDate(initialDate), [initialDate]);
+  // Initialize state once per modal opening (clamped so future restore values cannot bypass rule)
+  const initial = useMemo(() => {
+    const raw = resolveInitialDate(initialDate);
+    const clamped = clampDateSelectionToMax(raw.getFullYear(), raw.getMonth(), raw.getDate(), today);
+    return new Date(clamped.year, clamped.month, clamped.day);
+  }, [initialDate, today]);
 
   const [selectedYear, setSelectedYear] = useState<number>(() => initial.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(() => initial.getMonth());
@@ -103,6 +107,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     const mm = String(initial.getMonth() + 1).padStart(2, '0');
     return `${dd}/${mm}/${initial.getFullYear()}`;
   });
+  const [manualError, setManualError] = useState<string | null>(null);
 
   // Joining dates cannot be in the future.
   const availableYears = useMemo(() => {
@@ -153,6 +158,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     const dd = String(day).padStart(2, '0');
     const mm = String(selectedMonth + 1).padStart(2, '0');
     setManualInput(`${dd}/${mm}/${selectedYear}`);
+    setManualError(null);
   };
 
   const isFutureDate = (year: number, month: number, day: number) =>
@@ -168,6 +174,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     const dd = String(clamped.day).padStart(2, '0');
     const mm = String(clamped.month + 1).padStart(2, '0');
     setManualInput(`${dd}/${mm}/${clamped.year}`);
+    setManualError(null);
   };
 
   const handleSelectYear = (year: number) => {
@@ -180,6 +187,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     const dd = String(clamped.day).padStart(2, '0');
     const mm = String(clamped.month + 1).padStart(2, '0');
     setManualInput(`${dd}/${mm}/${clamped.year}`);
+    setManualError(null);
   };
 
   const handlePrevMonth = () => {
@@ -193,6 +201,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     const dd = String(clamped.day).padStart(2, '0');
     const mm = String(clamped.month + 1).padStart(2, '0');
     setManualInput(`${dd}/${mm}/${clamped.year}`);
+    setManualError(null);
   };
 
   const handleNextMonth = () => {
@@ -213,6 +222,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     const dd = String(clamped.day).padStart(2, '0');
     const mm = String(clamped.month + 1).padStart(2, '0');
     setManualInput(`${dd}/${mm}/${clamped.year}`);
+    setManualError(null);
   };
 
   // Preset Handlers
@@ -234,31 +244,51 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
     const dd = String(d.getDate()).padStart(2, '0');
     const mm = String(d.getMonth() + 1).padStart(2, '0');
     setManualInput(`${dd}/${mm}/${d.getFullYear()}`);
+    setManualError(null);
   };
 
   // Manual Input Change
   const handleManualInputChange = (text: string) => {
     setManualInput(text);
     const clean = text.replace(/[^0-9]/g, '');
-    if (clean.length === 8) {
-      const d = parseInt(clean.slice(0, 2), 10);
-      const m = parseInt(clean.slice(2, 4), 10) - 1;
-      const y = parseInt(clean.slice(4, 8), 10);
-
-      if (y >= 2000 && y <= currentYear + 2 && m >= 0 && m <= 11) {
-        const maxD = new Date(y, m + 1, 0).getDate();
-        if (d >= 1 && d <= maxD) {
-          if (isFutureDate(y, m, d)) return;
-          setSelectedYear(y);
-          setSelectedMonth(m);
-          setSelectedDay(d);
-          playTaptic('selection');
-        }
-      }
+    if (clean.length < 8) {
+      setManualError(null);
+      return;
     }
+    const d = parseInt(clean.slice(0, 2), 10);
+    const m = parseInt(clean.slice(2, 4), 10) - 1;
+    const y = parseInt(clean.slice(4, 8), 10);
+
+    if (y < 2000 || y > currentYear) {
+      setManualError(`Year must be between 2000 and ${currentYear}.`);
+      return;
+    }
+    if (m < 0 || m > 11) {
+      setManualError('Enter a valid month (01–12).');
+      return;
+    }
+    const maxD = new Date(y, m + 1, 0).getDate();
+    if (d < 1 || d > maxD) {
+      setManualError(`Enter a valid day (01–${String(maxD).padStart(2, '0')}) for ${MONTH_NAMES[m]} ${y}.`);
+      return;
+    }
+    if (isFutureDate(y, m, d)) {
+      setManualError('Joining date cannot be in the future.');
+      return;
+    }
+
+    setManualError(null);
+    setSelectedYear(y);
+    setSelectedMonth(m);
+    setSelectedDay(d);
+    playTaptic('selection');
   };
 
   const handleConfirm = () => {
+    if (manualError) {
+      playTaptic('warning');
+      return;
+    }
     playTaptic('success');
     onSelectDate(activeDate, activeDateFormatted);
     onClose();
@@ -483,7 +513,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
             <Text style={styles.manualInputLabel}>OR ENTER DATE (DD/MM/YYYY)</Text>
             <View style={styles.manualInputRow}>
               <TextInput
-                style={styles.manualTextInput}
+                style={[styles.manualTextInput, manualError && styles.manualTextInputError]}
                 value={manualInput}
                 onChangeText={handleManualInputChange}
                 placeholder="DD/MM/YYYY"
@@ -492,12 +522,17 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
                 maxLength={10}
               />
             </View>
+            {manualError ? <Text style={styles.manualErrorText}>{manualError}</Text> : null}
           </View>
         </ScrollView>
 
         {/* Bottom Confirmation Action */}
         <View style={styles.bottomBar}>
-          <TouchableOpacity style={styles.confirmButton} onPress={handleConfirm} activeOpacity={0.8}>
+          <TouchableOpacity
+            style={[styles.confirmButton, manualError && { opacity: 0.55 }]}
+            onPress={handleConfirm}
+            activeOpacity={0.8}
+          >
             <Check size={18} color="#FFFFFF" strokeWidth={2.8} />
             <Text style={styles.confirmButtonText}>
               Confirm Joining Date ({activeDateFormatted})
@@ -838,6 +873,16 @@ const styles = StyleSheet.create({
     color: '#1C1C1E',
     borderWidth: 1,
     borderColor: '#E5E5EA',
+  },
+  manualTextInputError: {
+    borderColor: '#EF4444',
+    backgroundColor: 'rgba(254, 242, 242, 0.9)',
+  },
+  manualErrorText: {
+    marginTop: 6,
+    fontSize: 12,
+    fontFamily: Fonts.semiBold,
+    color: '#DC2626',
   },
 
   /* Bottom Bar */

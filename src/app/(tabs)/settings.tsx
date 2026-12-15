@@ -479,6 +479,7 @@ export default function SettingsScreen() {
     setBackupProgressText('Preparing backup...');
     const baseFileName = `Royal_Gym_Backup_${toLocalISODate(new Date())}`;
     const cacheFileUri = `${FileSystem.cacheDirectory}${baseFileName}.json`;
+    let createdDestUri: string | null = null;
     try {
       let initialDirUri: string | undefined;
       try {
@@ -501,6 +502,7 @@ export default function SettingsScreen() {
         baseFileName,
         'application/json'
       );
+      createdDestUri = destUri;
 
       setBackupProgressText('Saving to device folder...');
       await streamCopyFileToSafUri(cacheFileUri, destUri);
@@ -512,6 +514,11 @@ export default function SettingsScreen() {
         type: 'success',
       });
     } catch (err: unknown) {
+      if (createdDestUri) {
+        await FileSystem.StorageAccessFramework.deleteAsync(createdDestUri, {
+          idempotent: true,
+        }).catch(() => {});
+      }
       showAlert({
         title: 'Save Failed',
         message: getErrorMessage(err, 'Could not save backup file to the selected folder.'),

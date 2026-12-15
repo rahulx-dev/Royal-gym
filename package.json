@@ -1,6 +1,6 @@
 {
   "name": "royal-gym",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",

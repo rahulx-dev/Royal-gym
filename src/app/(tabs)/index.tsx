@@ -736,15 +736,15 @@ export default function OverviewScreen() {
           preSelectedMemberId={recordMemberId}
           onRecord={async (id, amt, m, note) => {
             const receipt = await recordCustomPayment(id, amt, m, note);
+            if (!receipt) return false;
             setRecordMemberId(undefined);
-            if (receipt) {
-              setCelebration({
-                visible: true,
-                amount: receipt.amount,
-                memberName: receipt.memberName,
-                receiptNumber: receipt.receiptNumber,
-              });
-            }
+            setCelebration({
+              visible: true,
+              amount: receipt.amount,
+              memberName: receipt.memberName,
+              receiptNumber: receipt.receiptNumber,
+            });
+            return true;
           }}
         />
       )}
@@ -755,7 +755,7 @@ export default function OverviewScreen() {
           onClose={() => setIsAddOpen(false)}
           onAdd={async (name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, paidUpToToday) => {
             const res = await addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
-            if (!res) return;
+            if (!res) return false;
             const { member, receipt } = res;
             setCelebration({
               visible: true,
@@ -765,6 +765,7 @@ export default function OverviewScreen() {
               title: initPaid > 0 ? 'Member Enrolled & Paid' : 'Member Enrolled!',
               subtitle: initPaid > 0 ? undefined : 'Welcome to the Royal Family 🎉',
             });
+            return true;
           }}
         />
       )}

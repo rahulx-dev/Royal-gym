@@ -1124,9 +1124,9 @@ export default function MemberDetailScreen() {
         preSelectedMemberId={member.id}
         onRecord={async (mId, amount, mode, note) => {
           const receipt = await recordCustomPayment(mId, amount, mode, note);
-          if (receipt) {
-            setActiveReceiptSlip(receipt);
-          }
+          if (!receipt) return false;
+          setActiveReceiptSlip(receipt);
+          return true;
         }}
       />
 

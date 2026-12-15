@@ -993,9 +993,9 @@ export default function PaymentsScreen() {
           members={activeMembers}
           onRecord={async (id, amt, m, note) => {
             const receipt = await recordCustomPayment(id, amt, m, note);
-            if (receipt) {
-              setActiveReceiptSlip(receipt);
-            }
+            if (!receipt) return false;
+            setActiveReceiptSlip(receipt);
+            return true;
           }}
         />
       )}

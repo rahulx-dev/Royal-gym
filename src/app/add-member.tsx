@@ -48,7 +48,7 @@ export default function AddMemberScreen() {
           0,
           paidUpToToday
         );
-        if (!res) return;
+        return Boolean(res);
       }}
     />
   );

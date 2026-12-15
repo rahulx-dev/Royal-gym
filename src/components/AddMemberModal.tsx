@@ -74,7 +74,7 @@ interface AddMemberModalProps {
     photoUri?: string,
     discount?: number,
     paidUpToToday?: boolean
-  ) => void;
+  ) => void | boolean | Promise<void | boolean>;
 }
 
 export const AddMemberModal: React.FC<AddMemberModalProps> = ({
@@ -292,7 +292,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     setIsCustomRateOpen(false);
   };
 
-  const handleSave = (payLaterOverride?: boolean) => {
+  const handleSave = async (payLaterOverride?: boolean) => {
     if (isSubmittingRef.current) return;
     const finalPayLater = payLaterOverride !== undefined ? payLaterOverride : isPayLater;
 
@@ -344,8 +344,9 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       ? parsedCustomInitialPaid
       : netTotal;
 
+    let didSucceed = false;
     try {
-      onAdd(
+      const result = await onAdd(
         fullName.trim(),
         canonicalPhone,
         currentPlanName,
@@ -358,24 +359,28 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         finalDiscount,
         isCustomDate ? paidUpToToday : false
       );
+      didSucceed = result !== false;
     } finally {
-      // Reset fields
-      setFullName('');
-      setPhone('');
-      setSelectedPlanId(plans[0]?.id || 'plan_1');
-      setCustomPlanFee(null);
-      setOverrideAdmissionFee(null);
-      setDiscountStr('');
-      setPartialInitialPaidStr('');
-      setIsPayLater(false);
-      setSelectedPhotoUri(null);
-      setSelectedJoiningDate(new Date());
-      setIsCustomDate(false);
-      setPaidUpToToday(true);
-      onClose();
-      setTimeout(() => {
+      if (didSucceed) {
+        setFullName('');
+        setPhone('');
+        setSelectedPlanId(plans[0]?.id || 'plan_1');
+        setCustomPlanFee(null);
+        setOverrideAdmissionFee(null);
+        setDiscountStr('');
+        setPartialInitialPaidStr('');
+        setIsPayLater(false);
+        setSelectedPhotoUri(null);
+        setSelectedJoiningDate(new Date());
+        setIsCustomDate(false);
+        setPaidUpToToday(true);
+        onClose();
+        setTimeout(() => {
+          isSubmittingRef.current = false;
+        }, 600);
+      } else {
         isSubmittingRef.current = false;
-      }, 600);
+      }
     }
   };
 
