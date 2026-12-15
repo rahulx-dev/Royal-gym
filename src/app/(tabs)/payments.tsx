@@ -991,8 +991,8 @@ export default function PaymentsScreen() {
           visible={isRecordOpen}
           onClose={() => setIsRecordOpen(false)}
           members={activeMembers}
-          onRecord={(id, amt, m, note) => {
-            const receipt = recordCustomPayment(id, amt, m, note);
+          onRecord={async (id, amt, m, note) => {
+            const receipt = await recordCustomPayment(id, amt, m, note);
             if (receipt) {
               setActiveReceiptSlip(receipt);
             }

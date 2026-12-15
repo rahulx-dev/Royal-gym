@@ -60,3 +60,6 @@ new/
 logo/
 dist-review/
 *.apk
+
+# local-only secrets and keys
+*.local.*

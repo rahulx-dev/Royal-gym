@@ -21,7 +21,7 @@ export default function AddMemberScreen() {
     <AddMemberModal
       visible={true}
       onClose={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/members'))}
-      onAdd={(
+      onAdd={async (
         name,
         phone,
         plan,
@@ -31,9 +31,10 @@ export default function AddMemberScreen() {
         mode,
         joiningDate,
         photoUri,
-        discount
+        discount,
+        paidUpToToday
       ) => {
-        addMember(
+        const res = await addMember(
           name,
           phone,
           plan,
@@ -43,8 +44,11 @@ export default function AddMemberScreen() {
           mode,
           joiningDate,
           photoUri,
-          discount
+          discount,
+          0,
+          paidUpToToday
         );
+        if (!res) return;
       }}
     />
   );

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 
 vi.mock('expo-application', () => ({
   getAndroidId: vi.fn().mockReturnValue('mock-android-id-1234'),
@@ -18,7 +20,10 @@ import {
   isDeviceActivated,
 } from '../src/utils/activation';
 
-const MASTER_ACTIVATION_KEY = 'ROYAL-VIP-MASTER-2026';
+const MASTER_KEY_FILE = path.resolve(__dirname, '../tools/master-key.local.txt');
+const MASTER_ACTIVATION_KEY = fs.existsSync(MASTER_KEY_FILE)
+  ? fs.readFileSync(MASTER_KEY_FILE, 'utf8').trim()
+  : '';
 
 describe('Offline Device Activation System', () => {
   it('computes deterministic sha256 bytes correctly', () => {
@@ -54,6 +59,7 @@ describe('Offline Device Activation System', () => {
   });
 
   it('always unlocks when Master Emergency Bypass Key is entered on ANY device code', () => {
+    if (!MASTER_ACTIVATION_KEY) return;
     const deviceCode1 = 'K7M4-9QX2';
     const deviceCode2 = 'ABCD-EFGH';
     const deviceCode3 = '9999-8888';

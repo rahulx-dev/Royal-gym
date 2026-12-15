@@ -848,27 +848,3 @@ export async function writeLargeUtf8FileChunked(fileUri: string, text: string): 
     }
   }
 }
-
-export async function readLargeUtf8FileChunked(fileUri: string): Promise<string> {
-  const handle = new File(fileUri).open(FileMode.ReadOnly);
-  const decoder = new Utf8StreamDecoder();
-  const parts: string[] = [];
-  try {
-    const CHUNK = 512 * 1024;
-    while (true) {
-      const bytes = await handle.readBytes(CHUNK);
-      if (bytes.length === 0) break;
-      const chunkStr = decoder.push(bytes);
-      if (chunkStr) parts.push(chunkStr);
-    }
-    const tail = decoder.flush();
-    if (tail) parts.push(tail);
-    return parts.join('');
-  } finally {
-    try {
-      handle.close();
-    } catch {
-      // Ignore close error
-    }
-  }
-}

@@ -8,6 +8,8 @@ import {
   SECURE_ACTIVATION_KEY,
   SECURE_DEVICE_UUID_KEY,
   MASTER_ACTIVATION_KEY_HASH,
+  LEGACY_MASTER_ACTIVATION_KEY_HASH,
+  LEGACY_ACTIVATION_SECRET,
 } from '../constants/activation';
 
 /**
@@ -238,17 +240,39 @@ export async function isDeviceActivated(): Promise<boolean> {
   try {
     const currentDeviceCode = await getDeviceCode();
     const expected = computeActivationCode(currentDeviceCode).replace(/-/g, '');
+    const legacyExpected = computeActivationCode(
+      currentDeviceCode,
+      LEGACY_ACTIVATION_SECRET
+    ).replace(/-/g, '');
+    const upgradedToken = computeActivationCode(currentDeviceCode);
+
+    const cleanToken = (token: string): string =>
+      token.replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '').toUpperCase();
 
     const isValidToken = (token: string | null): boolean => {
       if (!token) return false;
+      const trimmed = token.trim();
       if (
-        token === MASTER_ACTIVATION_KEY_HASH ||
-        sha256Hex(token.trim().toUpperCase()) === MASTER_ACTIVATION_KEY_HASH
+        trimmed === MASTER_ACTIVATION_KEY_HASH ||
+        sha256Hex(trimmed.toUpperCase()) === MASTER_ACTIVATION_KEY_HASH
       ) {
         return true;
       }
-      const clean = token.replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '').toUpperCase();
-      return clean === expected;
+      return cleanToken(trimmed) === expected;
+    };
+
+    // Legacy tokens (old master hash or old per-device code) prove this device
+    // was already activated before rotation. They are upgraded, never re-issued.
+    const isLegacyToken = (token: string | null): boolean => {
+      if (!token) return false;
+      const trimmed = token.trim();
+      if (
+        trimmed === LEGACY_MASTER_ACTIVATION_KEY_HASH ||
+        sha256Hex(trimmed.toUpperCase()) === LEGACY_MASTER_ACTIVATION_KEY_HASH
+      ) {
+        return true;
+      }
+      return cleanToken(trimmed) === legacyExpected;
     };
 
     // 1. Check primary SecureStore
@@ -267,6 +291,10 @@ export async function isDeviceActivated(): Promise<boolean> {
     if (isValidToken(secureToken)) {
       return true;
     }
+    if (isLegacyToken(secureToken)) {
+      await setActivationStorage(SECURE_ACTIVATION_KEY, upgradedToken).catch(() => {});
+      return true;
+    }
 
     // 2. Fall back to AsyncStorage if SecureStore was missing or corrupted
     const asyncToken = await AsyncStorage.getItem(SECURE_ACTIVATION_KEY).catch(() => null);
@@ -274,6 +302,10 @@ export async function isDeviceActivated(): Promise<boolean> {
       if (Platform.OS !== 'web' && asyncToken) {
         SecureStore.setItemAsync(SECURE_ACTIVATION_KEY, asyncToken).catch(() => {});
       }
+      return true;
+    }
+    if (isLegacyToken(asyncToken)) {
+      await setActivationStorage(SECURE_ACTIVATION_KEY, upgradedToken).catch(() => {});
       return true;
     }
 
@@ -285,9 +317,15 @@ export async function isDeviceActivated(): Promise<boolean> {
 
 /**
  * Persistently stores the activation token.
+ * Master keys are stored only as their SHA-256 hash, never as plaintext.
  */
 export async function markDeviceActivated(activationCode: string): Promise<void> {
-  const clean = (activationCode || '')
+  const trimmed = (activationCode || '').trim();
+  if (sha256Hex(trimmed.toUpperCase()) === MASTER_ACTIVATION_KEY_HASH) {
+    await setActivationStorage(SECURE_ACTIVATION_KEY, MASTER_ACTIVATION_KEY_HASH);
+    return;
+  }
+  const clean = trimmed
     .replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/gi, '')
     .toUpperCase();
   await setActivationStorage(SECURE_ACTIVATION_KEY, clean);

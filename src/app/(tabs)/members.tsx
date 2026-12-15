@@ -717,8 +717,8 @@ export default function MembersScreen() {
           }}
           members={activeMembers}
           preSelectedMemberId={recordMemberId}
-          onRecord={(id, amt, m, note) => {
-            const receipt = recordCustomPayment(id, amt, m, note);
+          onRecord={async (id, amt, m, note) => {
+            const receipt = await recordCustomPayment(id, amt, m, note);
             setRecordMemberId(undefined);
             if (receipt) {
               setActiveReceiptSlip(receipt);
@@ -731,8 +731,10 @@ export default function MembersScreen() {
         <AddMemberModal
           visible={isAddOpen}
           onClose={() => setIsAddOpen(false)}
-          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, paidUpToToday) => {
-            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
+          onAdd={async (name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, paidUpToToday) => {
+            const res = await addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
+            if (!res) return;
+            const { member, receipt } = res;
             if (receipt && initPaid > 0) {
               setQueuedReceiptSlip(receipt);
             }

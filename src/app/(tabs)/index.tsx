@@ -140,9 +140,9 @@ export default function OverviewScreen() {
     setQuickPayMember(member);
   }, []);
 
-  const completeQuickPay = (mode: 'CASH' | 'UPI') => {
+  const completeQuickPay = async (mode: 'CASH' | 'UPI') => {
     if (!quickPayMember) return;
-    const receipt = markMemberPaid(quickPayMember.id, mode);
+    const receipt = await markMemberPaid(quickPayMember.id, mode);
     setQuickPayMember(null);
     if (receipt) {
       if (receipt.amount > 0) {
@@ -734,8 +734,8 @@ export default function OverviewScreen() {
           }}
           members={activeMembers}
           preSelectedMemberId={recordMemberId}
-          onRecord={(id, amt, m, note) => {
-            const receipt = recordCustomPayment(id, amt, m, note);
+          onRecord={async (id, amt, m, note) => {
+            const receipt = await recordCustomPayment(id, amt, m, note);
             setRecordMemberId(undefined);
             if (receipt) {
               setCelebration({
@@ -753,8 +753,10 @@ export default function OverviewScreen() {
         <AddMemberModal
           visible={isAddOpen}
           onClose={() => setIsAddOpen(false)}
-          onAdd={(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, paidUpToToday) => {
-            const { member, receipt } = addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
+          onAdd={async (name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, paidUpToToday) => {
+            const res = await addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
+            if (!res) return;
+            const { member, receipt } = res;
             setCelebration({
               visible: true,
               amount: receipt?.amount,

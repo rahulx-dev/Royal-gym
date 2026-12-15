@@ -1093,7 +1093,9 @@ export const applyRefundToMember = (
           }
         }
       } else {
+        const shortfall = Math.max(0, refundAmount - existingAdvance);
         newAdvance = 0;
+        newDue = m.dueAmount + shortfall;
       }
     } else {
       if (existingAdvance >= refundAmount) {
@@ -1131,7 +1133,7 @@ export const applyRefundToMember = (
           }
         }
 
-        newDue = m.dueAmount + remainingRefund;
+        newDue = m.dueAmount + Math.max(0, remainingRefund);
       }
     }
   }
@@ -1772,8 +1774,14 @@ export const computeMemberEditUpdate = (
       .toUpperCase() || 'RG';
 
   const cleanedPhone = updates.phone ? getStandardIndian10Digit(updates.phone.trim()) : '';
-  const oldDuration = target.planDurationMonths || 1;
-  const newDuration = updates.planDurationMonths || oldDuration;
+  const oldDuration = resolvePlanDurationMonths(
+    target.plan,
+    settings,
+    target.planDurationMonths
+  );
+  const newDuration =
+    updates.planDurationMonths ||
+    resolvePlanDurationMonths(updates.plan, settings, oldDuration);
   const clampedDiscount = Math.max(
     0,
     Math.min(updates.planFee > 0 ? updates.planFee - 1 : 0, updates.discount || 0)

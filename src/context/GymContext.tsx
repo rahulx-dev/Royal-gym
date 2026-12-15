@@ -250,13 +250,13 @@ interface GymContextType {
   isHydrated: boolean;
   isSessionUnlocked: boolean;
   setSessionUnlocked: (unlocked: boolean) => void;
-  markMemberPaid: (memberId: string, mode?: PaymentMode) => PaymentReceipt | null;
+  markMemberPaid: (memberId: string, mode?: PaymentMode) => Promise<PaymentReceipt | null>;
   recordCustomPayment: (
     memberId: string,
     amount: number,
     mode: PaymentMode,
     note?: string
-  ) => PaymentReceipt | null;
+  ) => Promise<PaymentReceipt | null>;
   refundPayment: (paymentIdOrReceiptNumber: string, reason?: string) => boolean;
   addMember: (
     name: string,
@@ -271,7 +271,7 @@ interface GymContextType {
     discount?: number,
     recurringDiscount?: number,
     paidUpToToday?: boolean
-  ) => { member: Member; receipt: PaymentReceipt | null };
+  ) => Promise<{ member: Member; receipt: PaymentReceipt | null } | null>;
   updateMemberPhoto: (memberId: string, photoUri?: string) => void;
   updateMember: (
     memberId: string,
@@ -338,6 +338,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const paymentsRef = useRef<PaymentTransaction[]>(INITIAL_PAYMENTS);
   const settingsRef = useRef<GymSettings>(INITIAL_SETTINGS);
   const skipNextAutoSyncRef = useRef(false);
+  const paymentActionInFlightRef = useRef(false);
   const storageReadBlockedRef = useRef(false);
   const lastNotificationSigRef = useRef<string>('');
   const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
@@ -442,6 +443,40 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       enqueueEnvelopeWrite(envelope).catch((err) => {
         console.warn('Immediate envelope write failed:', err);
       });
+    },
+    [enqueueEnvelopeWrite]
+  );
+
+  // Durable-first commit used by payment receipts: state changes only AFTER the
+  // envelope is saved to device storage. Returns false (and leaves state intact)
+  // when no storage target could save, so no receipt is issued and a retry
+  // cannot duplicate a payment.
+  const persistAndCommitState = useCallback(
+    async (
+      nextMembers: Member[],
+      nextPayments: PaymentTransaction[] = paymentsRef.current,
+      nextSettings: GymSettings = settingsRef.current
+    ): Promise<boolean> => {
+      const envelope: DatabaseEnvelope = {
+        version: 3,
+        timestamp: new Date().toISOString(),
+        settings: nextSettings,
+        members: nextMembers,
+        payments: nextPayments,
+        receiptSeq: Math.max(receiptSeqRef.current, 1001),
+        memberSeq: Math.max(memberSeqRef.current, 101),
+      };
+      const saved = await enqueueEnvelopeWrite(envelope).catch(() => false);
+      if (!saved) {
+        return false;
+      }
+      membersRef.current = nextMembers;
+      paymentsRef.current = nextPayments;
+      settingsRef.current = nextSettings;
+      skipNextAutoSyncRef.current = true;
+      setMembers(nextMembers);
+      setPayments(nextPayments);
+      return true;
     },
     [enqueueEnvelopeWrite]
   );
@@ -770,7 +805,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Dynamically computed members with identity preservation (keeps React.memo list rows fast)
   const computedMembers = useMemo(() => {
-    const referenceDate = refreshTick >= 0 ? new Date() : new Date();
+    void refreshTick;
+    const referenceDate = new Date();
     let changed = false;
     const next = members.map((m) => {
       const computed = computeMemberDueStatus(m, settings, referenceDate);
@@ -794,7 +830,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Dynamically computed gym financial stats
   const stats = useMemo(() => {
-    const referenceDate = refreshTick >= 0 ? new Date() : new Date();
+    void refreshTick;
+    const referenceDate = new Date();
     return calculateFinancialStats(computedMembers, payments, referenceDate);
   }, [computedMembers, payments, refreshTick]);
 
@@ -909,12 +946,17 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isHydrated, runLiveBillingCheck]);
 
   // Mark Member Paid (Fixes double nextDueDate advancement & double advanceCredit deduction)
-  const markMemberPaid = (memberId: string, mode: PaymentMode = 'UPI'): PaymentReceipt | null => {
+  const markMemberPaid = async (
+    memberId: string,
+    mode: PaymentMode = 'UPI'
+  ): Promise<PaymentReceipt | null> => {
     const targetMember = members.find((m) => m.id === memberId);
     if (!targetMember) return null;
-
-    const now = new Date();
-    const todayIso = toLocalISODate(now);
+    if (paymentActionInFlightRef.current) return null;
+    paymentActionInFlightRef.current = true;
+    try {
+      const now = new Date();
+      const todayIso = toLocalISODate(now);
     const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
     const timeStr = formatTime(now);
     const currentPeriod = formatMonthYearPeriod(now);
@@ -934,6 +976,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const grossRequired = isFrozen ? preFreezeDue : (storedDue > 0 ? storedDue : netPlanCharge);
     const paymentAmount = Math.max(0, grossRequired - existingAdvance);
     const remainingAdvance = Math.max(0, existingAdvance - grossRequired);
+    const prevReceiptSeq = receiptSeqRef.current;
     const receiptNum = paymentAmount > 0 ? reserveReceiptNumber() : undefined;
     // Advance-credit settlements collect nothing, so they must not burn a receipt
     // number — but each still needs its own reference, not one shared placeholder.
@@ -1070,7 +1113,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const nextPayments =
       paymentAmount > 0 ? [newPayment, ...paymentsRef.current] : paymentsRef.current;
-    commitImmediateStateAndPersist(nextMembers, nextPayments, settingsRef.current);
+    const saved = await persistAndCommitState(
+      nextMembers,
+      nextPayments,
+      settingsRef.current
+    );
+    if (!saved) {
+      receiptSeqRef.current = prevReceiptSeq;
+      setReceiptSeq(prevReceiptSeq);
+      return null;
+    }
 
     const validityPeriod = formatCycleValidityPeriod(
       nextDueStr,
@@ -1095,22 +1147,27 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       location: settings.gymAddress || settings.location,
       remainingDue: 0,
     };
+    } finally {
+      paymentActionInFlightRef.current = false;
+    }
   };
 
   // Record Custom / Partial / Overpayment
-  const recordCustomPayment = (
+  const recordCustomPayment = async (
     memberId: string,
     amount: number,
     mode: PaymentMode,
     note?: string
-  ): PaymentReceipt | null => {
+  ): Promise<PaymentReceipt | null> => {
     const validAmount = parseMoneyInput(amount, { allowZero: false });
     if (validAmount === null) return null;
     amount = validAmount;
     const targetMember = membersRef.current.find((m) => m.id === memberId);
     if (!targetMember) return null;
-
-    const computed = computeMemberDueStatus(targetMember, settings);
+    if (paymentActionInFlightRef.current) return null;
+    paymentActionInFlightRef.current = true;
+    try {
+      const computed = computeMemberDueStatus(targetMember, settings);
     const existingAdvance = Math.max(0, Number(targetMember.advanceCredit || 0));
     const storedDue = Math.max(0, Number(targetMember.dueAmount || 0));
     const planFee = resolveEffectivePlanFee(targetMember.planFee, settings.monthlyFee);
@@ -1130,6 +1187,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const todayIso = toLocalISODate(now);
     const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
     const timeStr = formatTime(now);
+    const prevReceiptSeq = receiptSeqRef.current;
     const receiptNum = reserveReceiptNumber();
     const currentPeriod = formatMonthYearPeriod(now);
     const currentPeriodLabel = formatShortMonthYear(now);
@@ -1409,7 +1467,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const nextPayments = [newPayment, ...paymentsRef.current];
-    commitImmediateStateAndPersist(nextMembers, nextPayments, settingsRef.current);
+    const saved = await persistAndCommitState(
+      nextMembers,
+      nextPayments,
+      settingsRef.current
+    );
+    if (!saved) {
+      receiptSeqRef.current = prevReceiptSeq;
+      setReceiptSeq(prevReceiptSeq);
+      return null;
+    }
 
     const validityPeriod = formatCycleValidityPeriod(
       nextDueStr,
@@ -1434,6 +1501,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       location: settings.gymAddress || settings.location,
       remainingDue: finalRemainingDue,
     };
+    } finally {
+      paymentActionInFlightRef.current = false;
+    }
   };
 
   // Refund / Cancel a Payment Transaction
@@ -1490,7 +1560,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Add Member (Fixes human-readable joiningDate slicing & canonical ISO billingStartDate)
-  const addMember = (
+  const addMember = async (
     name: string,
     phone: string,
     plan: string,
@@ -1503,8 +1573,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     discount: number = 0,
     recurringDiscount: number = 0,
     paidUpToToday: boolean = false
-  ): { member: Member; receipt: PaymentReceipt | null } => {
-    const now = new Date();
+  ): Promise<{ member: Member; receipt: PaymentReceipt | null } | null> => {
+    if (paymentActionInFlightRef.current) return null;
+    paymentActionInFlightRef.current = true;
+    try {
+      const now = new Date();
+    const prevReceiptSeq = receiptSeqRef.current;
+    const prevMemberSeq = memberSeqRef.current;
     const memberId = reserveMemberId();
     const initials = name
       .trim()
@@ -1703,9 +1778,23 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(initialPaymentTxn ? [initialPaymentTxn] : []),
       ...paymentsRef.current,
     ];
-    commitImmediateStateAndPersist(nextMembers, nextPayments, settingsRef.current);
+    const saved = await persistAndCommitState(
+      nextMembers,
+      nextPayments,
+      settingsRef.current
+    );
+    if (!saved) {
+      receiptSeqRef.current = prevReceiptSeq;
+      setReceiptSeq(prevReceiptSeq);
+      memberSeqRef.current = prevMemberSeq;
+      setMemberSeq(prevMemberSeq);
+      return null;
+    }
 
     return { member: memberToInsert, receipt };
+    } finally {
+      paymentActionInFlightRef.current = false;
+    }
   };
 
   const updateMemberPhoto = (memberId: string, photoUri?: string) => {
@@ -2292,10 +2381,10 @@ const FALLBACK_GYM_CONTEXT: GymContextType = {
   isHydrated: false,
   isSessionUnlocked: false,
   setSessionUnlocked: () => {},
-  markMemberPaid: () => null,
-  recordCustomPayment: () => null,
+  markMemberPaid: async () => null,
+  recordCustomPayment: async () => null,
   refundPayment: () => false,
-  addMember: () => ({ member: {} as Member, receipt: null }),
+  addMember: async () => null,
   updateMemberPhoto: () => {},
   updateMember: () => false,
   deleteMember: () => false,
