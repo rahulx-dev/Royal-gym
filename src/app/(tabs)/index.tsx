@@ -30,7 +30,6 @@ import { useGym } from '../../context/GymContext';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
-import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { SuccessCelebrationModal } from '../../components/SuccessCelebrationModal';
 import { FirstRunSetupModal } from '../../components/FirstRunSetupModal';
 import { QuickPaySheet } from '../../components/QuickPaySheet';
@@ -61,11 +60,8 @@ export default function OverviewScreen() {
     markMemberPaid,
     recordCustomPayment,
     addMember,
-    deleteMember,
     undoDeleteMember,
     hasDeletedMemberToUndo,
-    waiveMemberFee,
-    toggleMemberAbsent,
     refreshLedger,
   } = useGym();
 
@@ -102,8 +98,6 @@ export default function OverviewScreen() {
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [recordMemberId, setRecordMemberId] = useState<string | undefined>();
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [selectedMember, setSelectedMember] = useState<Member | null>(null);
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [quickPayMember, setQuickPayMember] = useState<Member | null>(null);
 
   const [celebration, setCelebration] = useState<CelebrationEventState>({
@@ -767,38 +761,6 @@ export default function OverviewScreen() {
               subtitle: initPaid > 0 ? undefined : 'Welcome to the Royal Family 🎉',
             });
             return true;
-          }}
-        />
-      )}
-
-      {isDetailOpen && (
-        <MemberDetailModal
-          member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
-          visible={isDetailOpen}
-          onClose={() => {
-            setIsDetailOpen(false);
-            setSelectedMember(null);
-          }}
-          onOpenRecord={(id) => {
-            setIsDetailOpen(false);
-            setSelectedMember(null);
-            setRecordMemberId(id);
-            setTimeout(() => setIsRecordOpen(true), 80);
-          }}
-          onOpenReminder={(m) => {
-            setIsDetailOpen(false);
-            setSelectedMember(null);
-            setReminderMember(m);
-            setTimeout(() => setIsReminderOpen(true), 80);
-          }}
-          onDeleteMember={(id, purgePayments) => {
-            deleteMember(id, purgePayments);
-          }}
-          onWaiveFee={(id) => {
-            waiveMemberFee(id);
-          }}
-          onToggleAbsent={(id) => {
-            toggleMemberAbsent(id);
           }}
         />
       )}

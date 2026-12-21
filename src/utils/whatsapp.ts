@@ -1,5 +1,5 @@
 import { Linking, Platform } from 'react-native';
-import { getWhatsAppPhone } from './format';
+import { getStandardIndian10Digit, getWhatsAppPhone } from './format';
 
 /**
  * Opens WhatsApp directly with pre-filled text without requiring an HTTPS browser
@@ -45,12 +45,23 @@ export async function openWhatsAppChat(
 }
 
 /**
+ * Normalizes a phone number into a dialable `+91` Indian number.
+ * Handles plain 10-digit numbers, `0` trunk-prefixed numbers (11 digits) and
+ * `+91`/`91` country-code numbers (12 digits). Returns '' for invalid input.
+ */
+export function normalizeDialNumber(rawPhone: string): string {
+  const digits = String(rawPhone ?? '').replace(/\D/g, '');
+  if (digits.length < 7) return '';
+  const standard10 = getStandardIndian10Digit(digits);
+  return standard10.length === 10 ? `+91${standard10}` : `+${digits}`;
+}
+
+/**
  * Opens the native phone dialer directly with sanitized digits.
  */
 export async function openPhoneDialer(rawPhone: string): Promise<boolean> {
-  const digits = rawPhone.replace(/\D/g, '');
-  if (digits.length < 7) return false;
-  const dialNumber = digits.length === 10 ? `+91${digits}` : `+${digits}`;
+  const dialNumber = normalizeDialNumber(rawPhone);
+  if (!dialNumber) return false;
   try {
     await Linking.openURL(`tel:${dialNumber}`);
     return true;

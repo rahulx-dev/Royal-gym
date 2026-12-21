@@ -32,7 +32,6 @@ import { ScalePressable } from '../../components/animated/ScalePressable';
 import { SwipeableMemberRow } from '../../components/animated/SwipeableMemberRow';
 import { SlidingSegmentedControl, TabItem } from '../../components/animated/SlidingSegmentedControl';
 import { RoyalActionSheet } from '../../components/RoyalActionSheet';
-import { MemberDetailModal } from '../../components/MemberDetailModal';
 import { AddMemberModal } from '../../components/AddMemberModal';
 import { RecordPaymentModal } from '../../components/RecordPaymentModal';
 import { WhatsAppReminderModal } from '../../components/WhatsAppReminderModal';
@@ -91,6 +90,9 @@ const MemberListRow = memo<MemberListRowProps>(({
   onRowClose,
 }) => {
   const hasDue = member.dueAmount > 0;
+  const isPaused = Boolean(
+    member.isAbsent && member.dueStatusText === 'Absent (Fee Paused by Policy)'
+  );
   const handlePress = useCallback(() => onOpenDetail(member), [onOpenDetail, member]);
   const handlePay = useCallback(() => onPay(member), [onPay, member]);
   const handleWa = useCallback(() => onWhatsApp(member), [onWhatsApp, member]);
@@ -174,6 +176,13 @@ const MemberListRow = memo<MemberListRowProps>(({
                   Pending
                 </Text>
               </View>
+            ) : isPaused ? (
+              <View style={styles.dueSoonBadge}>
+                <Clock size={11.5} color="#B45309" strokeWidth={2.4} />
+                <Text style={styles.dueSoonBadgeText} numberOfLines={1} allowFontScaling={false}>
+                  Paused
+                </Text>
+              </View>
             ) : isDueSoon ? (
               <View style={styles.dueSoonBadge}>
                 <Clock size={11.5} color="#B45309" strokeWidth={2.4} />
@@ -229,9 +238,6 @@ export default function MembersScreen() {
     settings,
     recordCustomPayment,
     addMember,
-    deleteMember,
-    waiveMemberFee,
-    toggleMemberAbsent,
   } = useGym();
 
   const { filter } = useLocalSearchParams<{ filter?: string }>();
@@ -298,8 +304,6 @@ export default function MembersScreen() {
     }, [filter])
   );
 
-  const [selectedMember, setSelectedMember] = useState<Member | null>(null);
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [recordMemberId, setRecordMemberId] = useState<string | undefined>();
@@ -677,38 +681,6 @@ export default function MembersScreen() {
       </View>
 
       {/* Modals: Lazy-mounted only when open */}
-      {isDetailOpen && (
-        <MemberDetailModal
-          member={selectedMember ? members.find((m) => m.id === selectedMember.id) || selectedMember : null}
-          visible={isDetailOpen}
-          onClose={() => {
-            setIsDetailOpen(false);
-            setSelectedMember(null);
-          }}
-          onOpenRecord={(id) => {
-            setIsDetailOpen(false);
-            setSelectedMember(null);
-            setRecordMemberId(id);
-            setTimeout(() => setIsRecordOpen(true), 80);
-          }}
-          onOpenReminder={(m) => {
-            setIsDetailOpen(false);
-            setSelectedMember(null);
-            setReminderMember(m);
-            setTimeout(() => setIsReminderOpen(true), 80);
-          }}
-          onDeleteMember={(id, purgePayments) => {
-            deleteMember(id, purgePayments);
-          }}
-          onWaiveFee={(id) => {
-            waiveMemberFee(id);
-          }}
-          onToggleAbsent={(id) => {
-            toggleMemberAbsent(id);
-          }}
-        />
-      )}
-
       {isRecordOpen && (
         <RecordPaymentModal
           visible={isRecordOpen}

@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Linking,
   Modal,
   TextInput,
   KeyboardAvoidingView,
@@ -36,6 +35,7 @@ import {
   X,
   RotateCcw,
   Moon,
+  Archive,
 } from 'lucide-react-native';
 import { useGym, DEFAULT_PLANS } from '../../context/GymContext';
 import { useRoyalAlert } from '../../context/AlertContext';
@@ -78,6 +78,7 @@ import {
 } from '../../utils/migrations';
 import {
   rewindDueDate,
+  computeMemberPackBadge,
   formatCycleValidityPeriod,
   buildReceiptFromHistoryItem,
   resolveEffectivePlanFee,
@@ -86,6 +87,7 @@ import {
   buildEditablePlanOptions,
 } from '../../utils/billing';
 import { playTaptic } from '../../utils/haptics';
+import { openPhoneDialer } from '../../utils/whatsapp';
 import { canNavigate, canRunTap } from '../../utils/navigationGuard';
 import { Member, MemberHistoryItem, PaymentReceipt } from '../../types';
 
@@ -171,7 +173,6 @@ export default function MemberDetailScreen() {
   const packInfo = useMemo(() => {
     if (!member) return null;
     const now = new Date();
-    const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     const startDateParsed = parseFlexibleDate(member.billingStartDate || member.joinedDate);
     const startDate = !isNaN(startDateParsed.getTime()) ? startDateParsed : now;
@@ -184,9 +185,15 @@ export default function MemberDetailScreen() {
       endDate = now;
     }
 
-    const targetZero = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
-    const diffTime = targetZero.getTime() - todayZero.getTime();
-    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+    const badge = computeMemberPackBadge({
+      dueAmount: member.dueAmount,
+      isArchived: Boolean(member.isArchived),
+      isAbsent: member.isAbsent,
+      absentMonthPolicy: settings.absentMonthPolicy,
+      nextDueDate: member.nextDueDate,
+      referenceDate: now,
+    });
+    const diffDays = badge.diffDays;
 
     const durationMonths = resolvePlanDurationMonths(
       member.plan,
@@ -194,7 +201,7 @@ export default function MemberDetailScreen() {
       member.planDurationMonths
     );
     const rewoundCycleIso = member.nextDueDate
-      ? rewindDueDate(toLocalISODate(endDate), Math.max(1, durationMonths))
+      ? rewindDueDate(toLocalISODate(endDate), Math.max(1, durationMonths), startDate.getDate())
       : undefined;
     const rewoundCycleStart = rewoundCycleIso ? parseFlexibleDate(rewoundCycleIso) : undefined;
     const effectiveStart =
@@ -203,34 +210,6 @@ export default function MemberDetailScreen() {
     const startDateStr = formatFullDate(effectiveStart);
     const endDateStr = formatFullDate(endDate);
 
-    const isCleared = member.dueAmount === 0;
-    let countdownBadgeText = '';
-    let countdownBadgeType: 'active' | 'warning' | 'expired' = 'active';
-
-    if (isCleared) {
-      if (diffDays > 0) {
-        countdownBadgeText = `${diffDays} Day${diffDays > 1 ? 's' : ''} Left`;
-        countdownBadgeType = 'active';
-      } else if (diffDays === 0) {
-        countdownBadgeText = 'Expires Today';
-        countdownBadgeType = 'warning';
-      } else {
-        countdownBadgeText = 'Cycle Completed';
-        countdownBadgeType = 'expired';
-      }
-    } else {
-      if (diffDays < 0) {
-        countdownBadgeText = `Overdue by ${Math.abs(diffDays)} Day${Math.abs(diffDays) > 1 ? 's' : ''}`;
-        countdownBadgeType = 'expired';
-      } else if (diffDays === 0) {
-        countdownBadgeText = 'Due Today';
-        countdownBadgeType = 'warning';
-      } else {
-        countdownBadgeText = `Due in ${diffDays} Day${diffDays > 1 ? 's' : ''}`;
-        countdownBadgeType = 'warning';
-      }
-    }
-
     // Queued Upcoming Plan (if advance credit exists)
     let upcomingPlan: {
       name: string;
@@ -238,12 +217,7 @@ export default function MemberDetailScreen() {
       advanceAmount: number;
     } | null = null;
 
-    if (member.advanceCredit && member.advanceCredit > 0) {
-      const durationMonths = resolvePlanDurationMonths(
-        member.plan,
-        settings,
-        member.planDurationMonths
-      );
+    if (member.advanceCredit && member.advanceCredit > 0 && !member.isArchived) {
       const upcomingEndDateStr = calculateNextDueDate(
         toLocalISODate(endDate),
         durationMonths,
@@ -263,8 +237,10 @@ export default function MemberDetailScreen() {
       startDateStr,
       endDateStr,
       diffDays,
-      countdownBadgeText,
-      countdownBadgeType,
+      countdownBadgeText: badge.countdownBadgeText,
+      countdownBadgeType: badge.countdownBadgeType,
+      isPaused: badge.isPaused,
+      isArchived: Boolean(member.isArchived),
       upcomingPlan,
     };
   }, [member, settings]);
@@ -300,6 +276,7 @@ export default function MemberDetailScreen() {
   }
 
   const hasDue = member.dueAmount > 0;
+  const isAbsentPaused = Boolean(member.isAbsent && settings.absentMonthPolicy);
   const netPlanFee = Math.max(
     0,
     resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0)
@@ -315,12 +292,14 @@ export default function MemberDetailScreen() {
       return;
     }
     playTaptic('light');
-    Linking.openURL(`tel:${member.phone.trim()}`).catch(() => {
-      showAlert({
-        title: 'Call Error',
-        message: 'Could not open the phone dialer.',
-        type: 'warning',
-      });
+    openPhoneDialer(member.phone).then((opened) => {
+      if (!opened) {
+        showAlert({
+          title: 'Call Error',
+          message: 'Could not open the phone dialer. Check the saved mobile number.',
+          type: 'warning',
+        });
+      }
     });
   };
 
@@ -665,7 +644,17 @@ export default function MemberDetailScreen() {
 
           {/* Status Badge */}
           <View style={styles.statusBadgeRow}>
-            {hasDue ? (
+            {member.isArchived ? (
+              <View style={styles.archivedBadge}>
+                <Archive size={14} color="#6B7280" strokeWidth={2.5} />
+                <Text style={styles.archivedBadgeText}>Archived Member</Text>
+              </View>
+            ) : isAbsentPaused ? (
+              <View style={styles.pausedBadge}>
+                <Clock size={14} color="#B45309" strokeWidth={2.5} />
+                <Text style={styles.pausedBadgeText}>Absent • Fee Paused</Text>
+              </View>
+            ) : hasDue ? (
               <View style={styles.dueBadge}>
                 <AlertCircle size={14} color="#BE123C" strokeWidth={2.5} />
                 <Text style={styles.dueBadgeText}>
@@ -738,8 +727,9 @@ export default function MemberDetailScreen() {
         {/* ========================================================
             3. PRIMARY PAYMENT CTA BANNER
             ======================================================== */}
+        {!member.isArchived && (
         <View style={styles.ctaBannerContainer}>
-          {hasDue && !member.isArchived ? (
+          {hasDue ? (
             <SwipeToWipeButton
               variant="due"
               label={`Clear Due (${formatRupees(member.dueAmount)})`}
@@ -774,8 +764,14 @@ export default function MemberDetailScreen() {
               settings,
               member.planDurationMonths
             );
+            const joinedDayParsed = parseFlexibleDate(
+              member.joinedDate || member.billingStartDate
+            );
+            const preferredCycleDay = !isNaN(joinedDayParsed.getTime())
+              ? joinedDayParsed.getDate()
+              : undefined;
             const rewoundOnce = member.nextDueDate
-              ? rewindDueDate(member.nextDueDate, durationMonths)
+              ? rewindDueDate(member.nextDueDate, durationMonths, preferredCycleDay)
               : undefined;
             const canWipeAdvance =
               !member.isArchived &&
@@ -839,7 +835,7 @@ export default function MemberDetailScreen() {
             );
           })()}
 
-          {hasDue && !member.isArchived && (
+          {hasDue && (
             <ScalePressable
               style={styles.waiveCtaBtn}
               onPress={() => {
@@ -853,6 +849,7 @@ export default function MemberDetailScreen() {
             </ScalePressable>
           )}
         </View>
+        )}
 
         {/* ========================================================
             4A. JIO-STYLE ACTIVE PLAN & COUNTDOWN CARD
@@ -873,7 +870,15 @@ export default function MemberDetailScreen() {
                   ]}
                 />
                 <Text style={styles.jioPackTagText}>
-                  {packInfo.countdownBadgeType === 'expired' ? 'EXPIRED PLAN' : 'ACTIVE MEMBERSHIP PACK'}
+                  {packInfo.isArchived
+                    ? 'ARCHIVED MEMBER'
+                    : packInfo.countdownBadgeType === 'expired'
+                    ? 'EXPIRED PLAN'
+                    : packInfo.isPaused
+                    ? 'ABSENT • FEE PAUSED'
+                    : hasDue
+                    ? 'PENDING DUE'
+                    : 'ACTIVE MEMBERSHIP PACK'}
                 </Text>
               </View>
 
@@ -939,7 +944,9 @@ export default function MemberDetailScreen() {
                     packInfo.countdownBadgeType === 'expired' && styles.jioExpiryTextExpired,
                   ]}
                 >
-                  Due Date: {packInfo.endDateStr}
+                  {hasDue && packInfo.diffDays > 0
+                    ? `Pending Due: ${formatRupees(member.dueAmount)} • Cycle ends ${packInfo.endDateStr}`
+                    : `Due Date: ${packInfo.endDateStr}`}
                 </Text>
               </View>
             )}
@@ -1020,7 +1027,11 @@ export default function MemberDetailScreen() {
             <Text
               style={[
                 styles.detailValue,
-                hasDue ? styles.detailValueOverdue : styles.detailValueGreen,
+                member.isArchived || isAbsentPaused
+                  ? styles.detailValue
+                  : hasDue
+                  ? styles.detailValueOverdue
+                  : styles.detailValueGreen,
               ]}
             >
               {member.nextDueDate ? formatDate(parseFlexibleDate(member.nextDueDate)) : '—'}
@@ -1605,6 +1616,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: Fonts.bold,
     color: '#BE123C',
+  },
+  pausedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  pausedBadgeText: {
+    fontSize: 13,
+    fontFamily: Fonts.bold,
+    color: '#B45309',
+  },
+  archivedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F3F4F6',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  archivedBadgeText: {
+    fontSize: 13,
+    fontFamily: Fonts.bold,
+    color: '#6B7280',
   },
   advanceBadge: {
     flexDirection: 'row',

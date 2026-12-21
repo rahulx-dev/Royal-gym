@@ -43,7 +43,8 @@ export function sanitizeMoneyInputText(raw: string): string {
 /**
  * Parses a rupee amount safely from string or number input.
  * Rejects NaN, Infinity, negative numbers, and amounts above MAX_MONEY_AMOUNT.
- * Explicitly rounds decimal strings ("500.50" -> 501) to whole rupees.
+ * Explicitly rounds decimal strings ("500.50" -> 501) to whole rupees and treats
+ * a trailing dot ("500.", still being typed) as the whole-rupee value 500.
  */
 export function parseMoneyInput(
   raw: string | number | null | undefined,
@@ -57,7 +58,7 @@ export function parseMoneyInput(
     num = raw;
   } else if (typeof raw === 'string') {
     const trimmed = raw.trim().replace(/[₹,\s]/g, '');
-    if (!trimmed || !/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
+    if (!trimmed || !/^\d+(?:\.\d*)?$/.test(trimmed)) return null;
     num = Number(trimmed);
   } else {
     return null;

@@ -396,7 +396,7 @@ describe('Cycle 1 Bug Hunt Reproduction', () => {
       new Date('2026-12-11T10:00:00')
     );
     expect(live.status).toBe('PENDING');
-    expect(live.dueStatusText).toBe('Due in 12 days');
+    expect(live.dueStatusText).toBe('Due ₹500');
   });
 
   it('Bug 4: resolveAdmissionStatus marks Paid when remainingDue is 0 even if joining discount lowered totalInitialDue below admissionFee', () => {

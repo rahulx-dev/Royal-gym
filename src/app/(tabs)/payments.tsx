@@ -392,8 +392,9 @@ export default function PaymentsScreen() {
             isCurrentMonth: false,
             targetDate,
             displayMonthString,
+            absentMonthPolicy: settings.absentMonthPolicy,
           }),
-    [members, paidByMemberMap, isCurrentMonth, targetDate, displayMonthString]
+    [members, paidByMemberMap, isCurrentMonth, targetDate, displayMonthString, settings.absentMonthPolicy]
   );
 
   const totalOutstandingDues = useMemo(() => {
@@ -447,6 +448,7 @@ export default function PaymentsScreen() {
           isCurrentMonth: true,
           targetDate,
           displayMonthString,
+          absentMonthPolicy: settings.absentMonthPolicy,
         })
       : pastMonthDueMembers;
 

@@ -29,7 +29,11 @@ import {
   parseMoneyInput,
   sanitizeMoneyInputText,
 } from '../utils/format';
-import { resolveEffectivePlanFee, shouldConfirmPaymentAmount } from '../utils/billing';
+import {
+  getSelectablePaymentMembers,
+  resolveEffectivePlanFee,
+  shouldConfirmPaymentAmount,
+} from '../utils/billing';
 import { parseFlexibleDate } from '../utils/migrations';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
@@ -138,8 +142,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [pickerFilter, setPickerFilter] = useState<'PENDING' | 'ALL'>('PENDING');
 
   const activeMembers = useMemo(() => {
-    return members.filter((m) => !m.isArchived);
-  }, [members]);
+    return getSelectablePaymentMembers(members, preSelectedMemberId);
+  }, [members, preSelectedMemberId]);
 
   const pendingMembers = useMemo(() => {
     return activeMembers.filter((m) => m.dueAmount > 0);
@@ -575,7 +579,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   {/* Quick Amount Suggestion Chips */}
                   <View style={styles.amountChipsRow}>
                     {(() => {
-                      const baseFee = resolveEffectivePlanFee(selectedMember?.planFee, 500);
+                      const baseFee = Math.max(
+                        0,
+                        resolveEffectivePlanFee(selectedMember?.planFee, 500) -
+                          (selectedMember?.discount || 0)
+                      );
                       const chips = [
                         Math.round(baseFee / 2),
                         baseFee,

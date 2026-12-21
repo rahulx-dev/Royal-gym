@@ -94,12 +94,13 @@ describe('Deep Debug & Heavy Load Integrity', () => {
     const res2 = computeMemberDueStatus(member, baseSettings, refDate);
     expect(res2.status).toBe('PENDING');
     expect(res2.dueAmount).toBe(500);
-    expect(res2.dueStatusText).toBe('Due in 6 days');
+    expect(res2.dueStatusText).toBe('Due ₹500');
 
-    // Day change -> recomputes
+    // Day change -> recomputes (new object, not the stale cached reference)
     const nextDay = new Date(2026, 11, 15, 10, 0, 0);
     const resNextDay = computeMemberDueStatus(member, baseSettings, nextDay);
-    expect(resNextDay.dueStatusText).toBe('Due in 5 days');
+    expect(resNextDay).not.toBe(res2);
+    expect(resNextDay.dueStatusText).toBe('Due ₹500');
 
     // Mutate absentMonthPolicy toggle -> recomputes
     member.dueAmount = 0;

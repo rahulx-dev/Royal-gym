@@ -1385,7 +1385,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const defaultDetails =
-      computed.dueAmount === 0
+      isFrozen && preFreezeDue > 0
+        ? status === 'Cleared'
+          ? `${targetMember.plan} paused fee settled`
+          : 'Partial payment recorded'
+        : computed.dueAmount === 0
         ? `${targetMember.plan} advance payment recorded`
         : status === 'Cleared'
         ? `${targetMember.plan} fee settled`
@@ -1447,9 +1451,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return {
         ...m,
-        status: m.isAbsent ? (finalRemainingDue > 0 ? 'PARTIAL' : 'PAID') : finalStatus,
+        status: isFrozen ? (finalRemainingDue > 0 ? 'PARTIAL' : 'PAID') : finalStatus,
         dueAmount: finalRemainingDue,
-        dueStatusText: m.isAbsent
+        dueStatusText: isFrozen
           ? (finalRemainingDue > 0 ? `₹${finalRemainingDue} remaining` : (finalAdvance > 0 ? `Advance: ₹${finalAdvance}` : 'Absent (Fee Paused by Policy)'))
           : finalDueStatusText,
         advanceCredit: finalAdvance > 0 ? finalAdvance : undefined,

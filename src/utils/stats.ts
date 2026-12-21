@@ -206,8 +206,11 @@ export const computeDueMembersForStatementMonth = (params: {
   isCurrentMonth: boolean;
   targetDate: Date;
   displayMonthString: string;
+  /** When true, absent members are fee-paused and excluded from dues. */
+  absentMonthPolicy?: boolean;
 }): StatementDueMemberRow[] => {
   const { members, paidByMemberMap, isCurrentMonth, targetDate, displayMonthString } = params;
+  const absentMonthPolicy = params.absentMonthPolicy ?? true;
   const targetMonth = targetDate.getMonth();
   const targetYear = targetDate.getFullYear();
   const targetMonthIso = `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}`;
@@ -215,7 +218,8 @@ export const computeDueMembersForStatementMonth = (params: {
 
   for (let i = 0; i < members.length; i++) {
     const m = members[i];
-    if (m.isArchived || m.isAbsent) continue;
+    if (m.isArchived) continue;
+    if (m.isAbsent && absentMonthPolicy) continue;
 
     if (isCurrentMonth) {
       if (m.dueAmount <= 0) continue;

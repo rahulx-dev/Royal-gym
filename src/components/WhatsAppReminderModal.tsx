@@ -13,6 +13,7 @@ import LottieView from 'lottie-react-native';
 import { ANIMATION_ASSETS } from '../constants/animations';
 import { Member } from '../types';
 import { formatRupees, getWhatsAppPhone, getWhatsAppReminderMessage } from '../utils/format';
+import { resolveEffectivePlanFee } from '../utils/billing';
 import { openWhatsAppChat } from '../utils/whatsapp';
 import { playTaptic } from '../utils/haptics';
 import { RoyalAlertDialog } from './RoyalActionSheet';
@@ -54,9 +55,13 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
 
   if (!member) return null;
 
+  const hasPendingDue = member.dueAmount > 0;
+  const reminderAmount = hasPendingDue
+    ? member.dueAmount
+    : Math.max(0, resolveEffectivePlanFee(member.planFee) - (member.discount || 0));
   const message = getWhatsAppReminderMessage(
     member.fullName,
-    member.dueAmount,
+    reminderAmount,
     gymName,
     template
   );
@@ -120,7 +125,9 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
           {/* Member Due Summary */}
           <View style={styles.summaryCard}>
             <Text style={styles.memberName}>{member.fullName}</Text>
-            <Text style={styles.dueAmount}>Pending: {formatRupees(member.dueAmount)}</Text>
+            <Text style={styles.dueAmount}>
+              {hasPendingDue ? 'Pending' : 'Next Fee'}: {formatRupees(reminderAmount)}
+            </Text>
             <Text style={styles.memberPhone}>{trimmedPhone || 'No phone number'}</Text>
           </View>
 

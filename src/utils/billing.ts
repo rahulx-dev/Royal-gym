@@ -198,16 +198,18 @@ export const computeMemberDueStatus = (
         daysRemainingOrOverdue: 0,
       });
     } else {
-      const daysLeft = Math.abs(diffDays);
+      // diffDays < 0: nextDueDate is in future, but member already has dueAmount > 0
+      // This means member has an existing unpaid balance that should be shown as due NOW,
+      // not as "Due in X days" which would misleadingly suggest they're paid up until then.
       return finish({
         dueStatusText:
           member.status === 'PARTIAL'
             ? `₹${effectiveStoredDue} remaining`
-            : `Due in ${daysLeft} day${daysLeft > 1 ? 's' : ''}`,
+            : `Due ₹${effectiveStoredDue}`,
         status: displayStatus,
         dueAmount: effectiveStoredDue,
         isOverdue: false,
-        daysRemainingOrOverdue: daysLeft,
+        daysRemainingOrOverdue: 0,
       });
     }
   }
@@ -309,6 +311,102 @@ export const isMemberDueSoon = (
   const daysUntil = getDaysUntilNextDue(member, referenceDate);
   if (daysUntil === null) return false;
   return daysUntil >= 0 && daysUntil <= windowDays;
+};
+
+export interface MemberPackBadge {
+  countdownBadgeText: string;
+  countdownBadgeType: 'active' | 'warning' | 'expired';
+  isPaused: boolean;
+  diffDays: number;
+}
+
+/**
+ * Computes the plan-pack badge shown on member detail. A member with an unpaid
+ * balance is shown as due now even while the current cycle is still running,
+ * instead of a misleading "Due in X Days" countdown.
+ */
+export const computeMemberPackBadge = (params: {
+  dueAmount: number;
+  isArchived?: boolean;
+  isAbsent?: boolean;
+  absentMonthPolicy?: boolean;
+  nextDueDate?: string;
+  referenceDate?: Date;
+}): MemberPackBadge => {
+  const now = params.referenceDate || new Date();
+  const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const parsedEnd = params.nextDueDate ? parseFlexibleDate(params.nextDueDate) : now;
+  const endDate = !isNaN(parsedEnd.getTime()) ? parsedEnd : now;
+  const targetZero = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+  const diffDays = Math.round((targetZero.getTime() - todayZero.getTime()) / (1000 * 60 * 60 * 24));
+  const dueAmount = Math.max(0, Number(params.dueAmount || 0));
+
+  if (params.isArchived) {
+    return {
+      countdownBadgeText: 'Archived',
+      countdownBadgeType: 'warning',
+      isPaused: true,
+      diffDays,
+    };
+  }
+
+  if (params.isAbsent && params.absentMonthPolicy) {
+    return {
+      countdownBadgeText: 'Fee Paused (Absent)',
+      countdownBadgeType: 'warning',
+      isPaused: true,
+      diffDays,
+    };
+  }
+
+  if (dueAmount > 0) {
+    if (diffDays < 0) {
+      const overdueDays = Math.abs(diffDays);
+      return {
+        countdownBadgeText: `Overdue by ${overdueDays} Day${overdueDays > 1 ? 's' : ''}`,
+        countdownBadgeType: 'expired',
+        isPaused: false,
+        diffDays,
+      };
+    }
+    if (diffDays === 0) {
+      return {
+        countdownBadgeText: 'Due Today',
+        countdownBadgeType: 'warning',
+        isPaused: false,
+        diffDays,
+      };
+    }
+    return {
+      countdownBadgeText: `Due ${formatRupees(dueAmount)}`,
+      countdownBadgeType: 'warning',
+      isPaused: false,
+      diffDays,
+    };
+  }
+
+  if (diffDays > 0) {
+    return {
+      countdownBadgeText: `${diffDays} Day${diffDays > 1 ? 's' : ''} Left`,
+      countdownBadgeType: 'active',
+      isPaused: false,
+      diffDays,
+    };
+  }
+  if (diffDays === 0) {
+    return {
+      countdownBadgeText: 'Expires Today',
+      countdownBadgeType: 'warning',
+      isPaused: false,
+      diffDays,
+    };
+  }
+  return {
+    countdownBadgeText: 'Cycle Completed',
+    countdownBadgeType: 'expired',
+    isPaused: false,
+    diffDays,
+  };
 };
 
 interface CachedPaymentDateEntry {
@@ -730,7 +828,16 @@ export const formatCycleValidityPeriod = (
   const cycleEnd = parseFlexibleDate(nextDueDate);
   if (isNaN(cycleEnd.getTime())) return undefined;
 
-  const rewoundIso = rewindDueDate(nextDueDate, Math.max(1, durationMonths || 1));
+  const parsedFallbackStart = fallbackStartDate ? parseFlexibleDate(fallbackStartDate) : undefined;
+  const preferredDay =
+    parsedFallbackStart && !isNaN(parsedFallbackStart.getTime())
+      ? parsedFallbackStart.getDate()
+      : undefined;
+  const rewoundIso = rewindDueDate(
+    nextDueDate,
+    Math.max(1, durationMonths || 1),
+    preferredDay
+  );
   const cycleStart = rewoundIso
     ? parseFlexibleDate(rewoundIso)
     : fallbackStartDate
@@ -1956,6 +2063,24 @@ export const computeMsUntilNextLocalMidnight = (now: Date = new Date()): number 
  * Finds a member sharing the canonical 10-digit Indian phone number (M5).
  * Defaults to checking active members only; pass `includeArchived: true` to also warn on archived records.
  */
+/**
+ * Returns active members for payment selection, while preserving a pre-selected
+ * archived member (opened from archived member detail) so the payment form never
+ * falls back to the first active member and records money against the wrong person.
+ */
+export const getSelectablePaymentMembers = (
+  members: Member[],
+  preSelectedMemberId?: string
+): Member[] => {
+  const active = members.filter((m) => !m.isArchived);
+  if (!preSelectedMemberId) return active;
+  const preselected = members.find((m) => m.id === preSelectedMemberId);
+  if (preselected && preselected.isArchived) {
+    return [preselected, ...active];
+  }
+  return active;
+};
+
 export const findDuplicatePhoneMember = (
   members: Member[],
   rawPhone: string | undefined | null,

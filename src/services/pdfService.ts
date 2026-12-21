@@ -674,21 +674,28 @@ export async function generateAndShareGymReportPdf(params: {
 
   let expiredCount = 0;
   let activeValidCount = 0;
+  let pausedCount = 0;
 
   const rowsHtml = activeMembers
     .map((m, idx) => {
-      const isExpired = Boolean(
+      const isPaused = Boolean(
+        m.dueStatusText === 'Absent (Fee Paused by Policy)' ||
+          (m.isAbsent && settings.absentMonthPolicy)
+      );
+      const isExpired = !isPaused && Boolean(
         (m.nextDueDate && m.nextDueDate < todayIso) || m.dueAmount > 0
       );
-      if (isExpired) {
+      if (isPaused) {
+        pausedCount++;
+      } else if (isExpired) {
         expiredCount++;
       } else {
         activeValidCount++;
       }
 
-      const statusLabel = isExpired ? 'EXPIRED / DUE' : 'ACTIVE';
-      const statusBg = isExpired ? '#FEE2E2' : '#DCFCE7';
-      const statusColor = isExpired ? '#DC2626' : '#15803D';
+      const statusLabel = isPaused ? 'PAUSED (ABSENT)' : isExpired ? 'EXPIRED / DUE' : 'ACTIVE';
+      const statusBg = isPaused ? '#FEF3C7' : isExpired ? '#FEE2E2' : '#DCFCE7';
+      const statusColor = isPaused ? '#B45309' : isExpired ? '#DC2626' : '#15803D';
       const dueColor = m.dueAmount > 0 ? '#DC2626' : '#111827';
 
       return `
@@ -817,6 +824,11 @@ export async function generateAndShareGymReportPdf(params: {
           font-weight: 800;
           color: #111827;
         }
+        .summary-sub {
+          font-size: 9.5px;
+          color: #6B7280;
+          margin-top: 3px;
+        }
         table {
           width: 100%;
           border-collapse: collapse;
@@ -872,6 +884,7 @@ export async function generateAndShareGymReportPdf(params: {
         <div class="summary-card">
           <div class="summary-label">Total Members</div>
           <div class="summary-value">${activeMembers.length}</div>
+          ${pausedCount > 0 ? `<div class="summary-sub">${pausedCount} paused</div>` : ''}
         </div>
         <div class="summary-card">
           <div class="summary-label">Active Members</div>
