@@ -46,8 +46,11 @@ import { SlidingSegmentedControl, TabItem } from '../../components/animated/Slid
 import { GlassScreenBackdrop } from '../../components/GlassScreenBackdrop';
 import { GlassIconBadge, TONE_ICON_COLOR } from '../../components/GlassIconBadge';
 import { formatRupees, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
-import { resolvePlanDurationMonths } from '../../utils/migrations';
-import { formatCycleValidityPeriod, resolveReceiptValidityPeriod } from '../../utils/billing';
+import {
+  formatCycleValidityPeriod,
+  resolveReceiptDurationMonths,
+  resolveReceiptValidityPeriod,
+} from '../../utils/billing';
 import {
   filterMonthTransactionsForTab,
   computeDueMembersForStatementMonth,
@@ -1010,10 +1013,13 @@ export default function PaymentsScreen() {
             (selectedTxn
               ? (() => {
                   const m = members.find((x) => x.id === selectedTxn.memberId);
-                  const durationMonths = resolvePlanDurationMonths(
-                    selectedTxn.planName || m?.plan || 'Monthly Plan',
+                  const durationMonths = resolveReceiptDurationMonths({
+                    planName: selectedTxn.planName,
+                    member: m,
                     settings,
-                    m?.planDurationMonths
+                  });
+                  const matchedHistory = m?.history?.find(
+                    (h) => h.receiptNumber === selectedTxn.receiptNumber
                   );
                   const validityPeriod = selectedTxn.previousNextDueDate
                     ? resolveReceiptValidityPeriod({
@@ -1021,6 +1027,7 @@ export default function PaymentsScreen() {
                         matchedTxn: selectedTxn,
                         durationMonths,
                         settings,
+                        isAdvance: /advance payment/i.test(matchedHistory?.details || ''),
                       })
                     : formatCycleValidityPeriod(
                         m?.nextDueDate,

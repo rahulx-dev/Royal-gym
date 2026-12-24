@@ -71,10 +71,11 @@ describe('Modal & Date Clamping Regression Guards', () => {
     expect(formatCycleValidityPeriod('2026-03-31', 1, '2026-01-31')).toBe('28 Feb 2026 to 31 Mar 2026');
   });
 
-  it('GymContext, member detail, and payments use formatCycleValidityPeriod for settled cycle receipts', () => {
+  it('GymContext, member detail, and payments resolve receipt cycles through the shared validity helper', () => {
     expect(readSrc('context/GymContext.tsx')).toContain('formatCycleValidityPeriod(');
-    expect(readSrc('app/member/[id].tsx')).toContain('formatCycleValidityPeriod(');
-    expect(readSrc('app/(tabs)/payments.tsx')).toContain('formatCycleValidityPeriod(');
+    expect(readSrc('app/member/[id].tsx')).toContain('buildReceiptFromHistoryItem(');
+    expect(readSrc('app/(tabs)/payments.tsx')).toContain('resolveReceiptValidityPeriod(');
+    expect(readSrc('utils/billing.ts')).toContain('formatCycleValidityPeriod(');
   });
 
   it('computeEffectiveReceiptTotalFee uses netPlanCharge (after discount) when settling un-accrued due-today cycle', () => {

@@ -849,39 +849,80 @@ export const formatCycleValidityPeriod = (
 };
 
 /**
- * Resolves the validity period shown on a receipt. When the matched transaction carries
- * its own `previousNextDueDate` anchor, the cycle is rebuilt from that anchor so old
- * receipts never inherit the member's current `nextDueDate` after later renewals.
+ * Picks the plan length that applies to a receipt: the plan recorded on the
+ * receipt wins over the member's current plan, so an old receipt keeps its old
+ * cycle length after the member switches to another plan.
+ */
+export const resolveReceiptDurationMonths = (params: {
+  planName?: string;
+  member?: Pick<Member, 'plan' | 'planDurationMonths'>;
+  settings?: GymSettings;
+}): number => {
+  const { planName, member, settings } = params;
+  const effectivePlan = (planName || member?.plan || '').trim();
+  const matchesMemberPlan =
+    !member?.plan || effectivePlan.toLowerCase() === member.plan.trim().toLowerCase();
+  return resolvePlanDurationMonths(
+    effectivePlan || 'Monthly Plan',
+    settings,
+    matchesMemberPlan ? member?.planDurationMonths : undefined
+  );
+};
+
+/**
+ * Resolves the validity period printed on a receipt.
+ *
+ * `nextDueDate` marks the end of the cycle a member is in. A payment record stores
+ * `previousNextDueDate` = the anchor before payment, so old receipts never inherit
+ * the member's current anchor after later renewals.
+ *
+ * - Dues already accrued (anchor stepped into the future): the payment keeps the
+ *   anchor, so the paid cycle is [anchor - months, anchor].
+ * - Advance payment (nothing due): the payment buys the next cycle, so the paid
+ *   cycle is [anchor, anchor + months]. This is recognised from the advance marker
+ *   or from an anchor that is not in the future on the payment day.
  */
 export const resolveReceiptValidityPeriod = (params: {
   member?: Pick<Member, 'nextDueDate' | 'billingStartDate' | 'joinedDate'>;
-  matchedTxn?: Pick<PaymentTransaction, 'previousNextDueDate'>;
+  matchedTxn?: Pick<PaymentTransaction, 'previousNextDueDate' | 'createdAt' | 'subMode'>;
   durationMonths: number;
   settings?: Pick<GymSettings, 'dueDatePolicy'>;
+  isAdvance?: boolean;
 }): string | undefined => {
-  const { member, matchedTxn, durationMonths, settings } = params;
+  const { member, matchedTxn, durationMonths, settings, isAdvance } = params;
   const months = Math.max(1, durationMonths || 1);
+  const memberStart = member?.billingStartDate || member?.joinedDate;
   const anchorIso = matchedTxn?.previousNextDueDate;
   if (anchorIso) {
     const anchorDate = parseFlexibleDate(anchorIso);
     if (!isNaN(anchorDate.getTime())) {
+      const payDate =
+        matchedTxn?.createdAt && !isNaN(new Date(matchedTxn.createdAt).getTime())
+          ? toLocalISODate(new Date(matchedTxn.createdAt))
+          : undefined;
+      const anchorAdvanced =
+        Boolean(isAdvance) ||
+        matchedTxn?.subMode === 'Advance Credit' ||
+        Boolean(payDate && anchorIso <= payDate);
+      if (!anchorAdvanced) {
+        return formatCycleValidityPeriod(anchorIso, months, memberStart);
+      }
+      const parsedStart = memberStart ? parseFlexibleDate(memberStart) : undefined;
+      const preferredDay =
+        parsedStart && !isNaN(parsedStart.getTime()) ? parsedStart.getDate() : anchorDate.getDate();
       const cycleEndIso = calculateNextDueDate(
         anchorIso,
         months,
         settings?.dueDatePolicy,
-        anchorDate.getDate()
+        preferredDay
       );
-      const cycleEndDate = parseFlexibleDate(cycleEndIso);
-      if (!isNaN(cycleEndDate.getTime())) {
-        return `${formatFullDate(anchorDate)} to ${formatFullDate(cycleEndDate)}`;
+      const cycleEnd = parseFlexibleDate(cycleEndIso);
+      if (!isNaN(cycleEnd.getTime())) {
+        return `${formatFullDate(anchorDate)} to ${formatFullDate(cycleEnd)}`;
       }
     }
   }
-  return formatCycleValidityPeriod(
-    member?.nextDueDate,
-    months,
-    member?.billingStartDate || member?.joinedDate
-  );
+  return formatCycleValidityPeriod(member?.nextDueDate, months, memberStart);
 };
 
 /**
@@ -1584,9 +1625,8 @@ export const buildReceiptFromHistoryItem = (params: {
   member: Member;
   settings: GymSettings;
   payments: PaymentTransaction[];
-  validityPeriod?: string;
 }): PaymentReceipt => {
-  const { item, member, settings, payments, validityPeriod } = params;
+  const { item, member, settings, payments } = params;
   const matchedTxn = item.receiptNumber
     ? payments.find((p) => p.receiptNumber === item.receiptNumber)
     : undefined;
@@ -1619,16 +1659,17 @@ export const buildReceiptFromHistoryItem = (params: {
       ? matchedTxn.totalFee
       : amount + remainingDue || Math.max(0, resolveEffectivePlanFee(member.planFee, settings.monthlyFee));
 
-  const durationMonths = resolvePlanDurationMonths(
-    item.planName || member.plan,
+  const durationMonths = resolveReceiptDurationMonths({
+    planName: item.planName || matchedTxn?.planName,
+    member,
     settings,
-    member.planDurationMonths
-  );
-  const fallbackValidity = resolveReceiptValidityPeriod({
+  });
+  const validityPeriod = resolveReceiptValidityPeriod({
     member,
     matchedTxn,
     durationMonths,
     settings,
+    isAdvance: /advance payment/i.test(item.details || ''),
   });
 
   return {
@@ -1643,7 +1684,7 @@ export const buildReceiptFromHistoryItem = (params: {
     mode: inferredMode,
     plan: item.planName || member.plan,
     periodLabel: item.monthYear || formatMonthYearPeriod(new Date()),
-    validityPeriod: validityPeriod || fallbackValidity,
+    validityPeriod,
     gymName: settings.gymName || 'Royal Gym',
     location: settings.gymAddress || settings.location || '',
     remainingDue,

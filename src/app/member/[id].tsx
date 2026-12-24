@@ -79,8 +79,6 @@ import {
 import {
   rewindDueDate,
   computeMemberPackBadge,
-  formatCycleValidityPeriod,
-  resolveReceiptValidityPeriod,
   buildReceiptFromHistoryItem,
   resolveEffectivePlanFee,
   resolveAdmissionDisplay,
@@ -533,28 +531,12 @@ export default function MemberDetailScreen() {
 
   const handleViewReceipt = (item: MemberHistoryItem) => {
     playTaptic('light');
-    const durationMonths = resolvePlanDurationMonths(
-      item.planName || member.plan,
-      settings,
-      member.planDurationMonths
-    );
-    const matchedTxn = item.receiptNumber
-      ? payments.find((p) => p.receiptNumber === item.receiptNumber)
-      : undefined;
-    const validityPeriod = matchedTxn?.previousNextDueDate
-      ? resolveReceiptValidityPeriod({ member, matchedTxn, durationMonths, settings })
-      : formatCycleValidityPeriod(
-          member.nextDueDate,
-          durationMonths,
-          member.billingStartDate || member.joinedDate
-        );
     setActiveReceiptSlip(
       buildReceiptFromHistoryItem({
         item,
         member,
         settings,
         payments,
-        validityPeriod,
       })
     );
   };
