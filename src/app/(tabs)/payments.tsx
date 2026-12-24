@@ -47,7 +47,7 @@ import { GlassScreenBackdrop } from '../../components/GlassScreenBackdrop';
 import { GlassIconBadge, TONE_ICON_COLOR } from '../../components/GlassIconBadge';
 import { formatRupees, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
 import { resolvePlanDurationMonths } from '../../utils/migrations';
-import { formatCycleValidityPeriod } from '../../utils/billing';
+import { formatCycleValidityPeriod, resolveReceiptValidityPeriod } from '../../utils/billing';
 import {
   filterMonthTransactionsForTab,
   computeDueMembersForStatementMonth,
@@ -1015,11 +1015,18 @@ export default function PaymentsScreen() {
                     settings,
                     m?.planDurationMonths
                   );
-                  const validityPeriod = formatCycleValidityPeriod(
-                    m?.nextDueDate,
-                    durationMonths,
-                    m?.billingStartDate || m?.joinedDate
-                  );
+                  const validityPeriod = selectedTxn.previousNextDueDate
+                    ? resolveReceiptValidityPeriod({
+                        member: m,
+                        matchedTxn: selectedTxn,
+                        durationMonths,
+                        settings,
+                      })
+                    : formatCycleValidityPeriod(
+                        m?.nextDueDate,
+                        durationMonths,
+                        m?.billingStartDate || m?.joinedDate
+                      );
 
                   return {
                     receiptNumber: selectedTxn.receiptNumber,

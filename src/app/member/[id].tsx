@@ -80,6 +80,7 @@ import {
   rewindDueDate,
   computeMemberPackBadge,
   formatCycleValidityPeriod,
+  resolveReceiptValidityPeriod,
   buildReceiptFromHistoryItem,
   resolveEffectivePlanFee,
   resolveAdmissionDisplay,
@@ -537,11 +538,16 @@ export default function MemberDetailScreen() {
       settings,
       member.planDurationMonths
     );
-    const validityPeriod = formatCycleValidityPeriod(
-      member.nextDueDate,
-      durationMonths,
-      member.billingStartDate || member.joinedDate
-    );
+    const matchedTxn = item.receiptNumber
+      ? payments.find((p) => p.receiptNumber === item.receiptNumber)
+      : undefined;
+    const validityPeriod = matchedTxn?.previousNextDueDate
+      ? resolveReceiptValidityPeriod({ member, matchedTxn, durationMonths, settings })
+      : formatCycleValidityPeriod(
+          member.nextDueDate,
+          durationMonths,
+          member.billingStartDate || member.joinedDate
+        );
     setActiveReceiptSlip(
       buildReceiptFromHistoryItem({
         item,
@@ -1159,6 +1165,7 @@ export default function MemberDetailScreen() {
         member={member}
         gymName={settings.gymName}
         template={settings.whatsAppTemplate}
+        monthlyFee={settings.monthlyFee}
       />
 
       {/* Thermal Receipt Slip Modal */}

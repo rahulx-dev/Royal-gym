@@ -849,6 +849,42 @@ export const formatCycleValidityPeriod = (
 };
 
 /**
+ * Resolves the validity period shown on a receipt. When the matched transaction carries
+ * its own `previousNextDueDate` anchor, the cycle is rebuilt from that anchor so old
+ * receipts never inherit the member's current `nextDueDate` after later renewals.
+ */
+export const resolveReceiptValidityPeriod = (params: {
+  member?: Pick<Member, 'nextDueDate' | 'billingStartDate' | 'joinedDate'>;
+  matchedTxn?: Pick<PaymentTransaction, 'previousNextDueDate'>;
+  durationMonths: number;
+  settings?: Pick<GymSettings, 'dueDatePolicy'>;
+}): string | undefined => {
+  const { member, matchedTxn, durationMonths, settings } = params;
+  const months = Math.max(1, durationMonths || 1);
+  const anchorIso = matchedTxn?.previousNextDueDate;
+  if (anchorIso) {
+    const anchorDate = parseFlexibleDate(anchorIso);
+    if (!isNaN(anchorDate.getTime())) {
+      const cycleEndIso = calculateNextDueDate(
+        anchorIso,
+        months,
+        settings?.dueDatePolicy,
+        anchorDate.getDate()
+      );
+      const cycleEndDate = parseFlexibleDate(cycleEndIso);
+      if (!isNaN(cycleEndDate.getTime())) {
+        return `${formatFullDate(anchorDate)} to ${formatFullDate(cycleEndDate)}`;
+      }
+    }
+  }
+  return formatCycleValidityPeriod(
+    member?.nextDueDate,
+    months,
+    member?.billingStartDate || member?.joinedDate
+  );
+};
+
+/**
  * Computes the effective total fee shown on a custom payment receipt,
  * honoring recurring plan discounts when settling an un-accrued due-today cycle.
  */
@@ -1588,11 +1624,12 @@ export const buildReceiptFromHistoryItem = (params: {
     settings,
     member.planDurationMonths
   );
-  const fallbackValidity = formatCycleValidityPeriod(
-    member.nextDueDate,
+  const fallbackValidity = resolveReceiptValidityPeriod({
+    member,
+    matchedTxn,
     durationMonths,
-    member.billingStartDate || member.joinedDate
-  );
+    settings,
+  });
 
   return {
     receiptNumber: item.receiptNumber || matchedTxn?.receiptNumber || `STATEMENT-${member.id}`,

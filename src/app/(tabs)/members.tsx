@@ -734,6 +734,7 @@ export default function MembersScreen() {
           }}
           gymName={settings.gymName}
           template={settings.whatsAppTemplate}
+          monthlyFee={settings.monthlyFee}
         />
       )}
 

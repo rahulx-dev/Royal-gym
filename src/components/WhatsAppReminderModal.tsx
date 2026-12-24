@@ -26,6 +26,7 @@ interface WhatsAppReminderModalProps {
   onClose: () => void;
   gymName?: string;
   template?: string;
+  monthlyFee?: number;
 }
 
 export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
@@ -34,6 +35,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
   onClose,
   gymName = 'Royal Gym',
   template,
+  monthlyFee,
 }) => {
   const [copiedMsg, setCopiedMsg] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,7 +60,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
   const hasPendingDue = member.dueAmount > 0;
   const reminderAmount = hasPendingDue
     ? member.dueAmount
-    : Math.max(0, resolveEffectivePlanFee(member.planFee) - (member.discount || 0));
+    : Math.max(0, resolveEffectivePlanFee(member.planFee, monthlyFee) - (member.discount || 0));
   const message = getWhatsAppReminderMessage(
     member.fullName,
     reminderAmount,
