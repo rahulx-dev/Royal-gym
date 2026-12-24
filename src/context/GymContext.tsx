@@ -989,7 +989,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       targetMember.planDurationMonths
     );
     const parsedBase = parseFlexibleDate(
-      targetMember.joinedDate || targetMember.billingStartDate
+      targetMember.billingStartDate || targetMember.joinedDate
     );
     const preferredDay =
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
@@ -1198,7 +1198,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       targetMember.planDurationMonths
     );
     const parsedBase = parseFlexibleDate(
-      targetMember.joinedDate || targetMember.billingStartDate
+      targetMember.billingStartDate || targetMember.joinedDate
     );
     const preferredDay =
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
@@ -1608,6 +1608,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           paidUpToToday,
           referenceDate: now,
         });
+      const isBackdatedPaidUpJoin = Boolean(paidUpToToday) && effectiveJoinIso < toLocalISODate(now);
+      const billingStartIso = isBackdatedPaidUpJoin ? toLocalISODate(now) : effectiveJoinIso;
 
       const safePlanFee =
         typeof planFee === 'number' && Number.isFinite(planFee) && planFee >= 0
@@ -1752,7 +1754,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         discount: Math.max(0, Math.min(finalPlanFee > 0 ? finalPlanFee - 1 : 0, finalRecurringDiscount || 0)),
         discountExplicit: finalRecurringDiscount > 0 ? true : undefined,
         advanceCredit: advanceCredit > 0 ? advanceCredit : undefined,
-        billingStartDate: effectiveJoinIso,
+        billingStartDate: billingStartIso,
         nextDueDate: nextDue,
         planDurationMonths: durationMonths,
         lastBilledPeriod: joinLastBilledPeriod,

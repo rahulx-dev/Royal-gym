@@ -20,6 +20,7 @@ import {
   MessageSquare,
   Trash2,
   Calendar,
+  CalendarOff,
   CreditCard,
   Tag,
   Receipt,
@@ -100,6 +101,7 @@ export default function MemberDetailScreen() {
     deleteMember,
     unarchiveMember,
     waiveMemberFee,
+    toggleMemberAbsent,
     wipeMemberDue,
     wipeMemberAdvance,
     restoreMemberSnapshot,
@@ -503,6 +505,22 @@ export default function MemberDetailScreen() {
     });
   };
 
+  const handleToggleAbsent = () => {
+    if (!member) return;
+    playTaptic('success');
+    const wasAbsent = Boolean(member.isAbsent);
+    const success = toggleMemberAbsent(member.id);
+    if (success) {
+      showAlert({
+        title: wasAbsent ? 'Member Resumed' : 'Marked Absent',
+        message: wasAbsent
+          ? `${member.fullName} is active again. Billing resumes from today.`
+          : `${member.fullName}'s fees are paused until you mark them present again.`,
+        type: 'success',
+      });
+    }
+  };
+
   const confirmWaiveFee = () => {
     if (!member) return;
     setIsWaiveAlertOpen(false);
@@ -753,7 +771,7 @@ export default function MemberDetailScreen() {
               member.planDurationMonths
             );
             const joinedDayParsed = parseFlexibleDate(
-              member.joinedDate || member.billingStartDate
+              member.billingStartDate || member.joinedDate
             );
             const preferredCycleDay = !isNaN(joinedDayParsed.getTime())
               ? joinedDayParsed.getDate()
@@ -834,6 +852,19 @@ export default function MemberDetailScreen() {
             >
               <Moon size={16} color="#007AFF" strokeWidth={2.2} />
               <Text style={styles.waiveCtaText}>Waive This Month&apos;s Fee</Text>
+            </ScalePressable>
+          )}
+
+          {!member.isArchived && settings.absentMonthPolicy && (
+            <ScalePressable
+              style={styles.waiveCtaBtn}
+              onPress={handleToggleAbsent}
+              haptic="selection"
+            >
+              <CalendarOff size={16} color="#B45309" strokeWidth={2.2} />
+              <Text style={[styles.waiveCtaText, { color: '#B45309' }]}>
+                {member.isAbsent ? 'Mark Present (Resume Billing)' : 'Mark Absent (Pause Billing)'}
+              </Text>
             </ScalePressable>
           )}
         </View>
@@ -1095,7 +1126,13 @@ export default function MemberDetailScreen() {
 
                     <View style={styles.historyRight}>
                       <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={styles.historyAmount}>{formatRupees(item.amount || 0)}</Text>
+                        <Text style={styles.historyAmount}>
+                          {formatRupees(
+                            item.status === 'Pending'
+                              ? item.remainingBalance ?? item.totalFee ?? (item.amount || 0)
+                              : item.amount || 0
+                          )}
+                        </Text>
                         <Text
                           style={[
                             styles.historyStatusText,

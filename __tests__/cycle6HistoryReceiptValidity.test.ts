@@ -228,6 +228,70 @@ describe('Cycle 6: historical receipts keep their own validity period', () => {
     expect(receipt.validityPeriod).toBe('05 Jun 2026 to 05 Jul 2026');
   });
 
+  it('legacy joining receipt without a transaction anchor uses the joining cycle', () => {
+    // Restored legacy data: txn has no previousNextDueDate, member has since renewed to Jan 2027.
+    const legacyJoinTxn = makeTxn({
+      previousNextDueDate: undefined,
+      createdAt: '2026-11-10T01:00:00.000Z',
+      dateStr: '10 Nov 2026',
+    });
+    const receipt = buildReceiptFromHistoryItem({
+      item: {
+        id: 'H-JOIN',
+        monthYear: 'November 2026',
+        date: '10 Nov 2026',
+        status: 'Cleared',
+        details: 'Initial payment (1 Month Plan + Admission)',
+        amount: 800,
+        totalFee: 800,
+        remainingBalance: 0,
+        receiptNumber: 'RG-2026-1145',
+        planName: '1 Month Plan',
+      },
+      member: {
+        ...member,
+        joinedDate: '10 Nov 2026',
+        billingStartDate: '2026-11-10',
+        nextDueDate: '2027-01-10',
+      },
+      settings: baseSettings,
+      payments: [legacyJoinTxn],
+    });
+
+    expect(receipt.validityPeriod).toBe('10 Nov 2026 to 10 Dec 2026');
+  });
+
+  it('legacy monthly receipt without an anchor uses the receipt month cycle, not the member current cycle', () => {
+    expect(
+      resolveReceiptValidityPeriod({
+        member,
+        matchedTxn: makeTxn({ previousNextDueDate: undefined, createdAt: undefined }),
+        durationMonths: 1,
+        settings: baseSettings,
+        periodLabel: 'November 2026',
+      })
+    ).toBe('05 Nov 2026 to 05 Dec 2026');
+  });
+
+  it('legacy monthly receipt without anchor or period still falls back safely', () => {
+    expect(
+      resolveReceiptValidityPeriod({
+        member,
+        matchedTxn: makeTxn({ previousNextDueDate: undefined }),
+        durationMonths: 1,
+        settings: baseSettings,
+      })
+    ).toBe('05 Dec 2026 to 05 Jan 2027');
+  });
+
+  it('receipt validity line can wrap instead of clipping with ellipsis', () => {
+    const src = readSrc('components/ReceiptSlipModal.tsx');
+    const idx = src.indexOf('{receipt.validityPeriod}');
+    expect(idx).toBeGreaterThan(-1);
+    const before = src.slice(Math.max(0, idx - 260), idx);
+    expect(before).not.toContain('numberOfLines={1}');
+  });
+
   it('member detail and payments screens resolve receipt cycles through the shared helpers', () => {
     expect(readSrc('app/member/[id].tsx')).toContain('buildReceiptFromHistoryItem(');
     expect(readSrc('app/(tabs)/payments.tsx')).toContain('resolveReceiptValidityPeriod(');

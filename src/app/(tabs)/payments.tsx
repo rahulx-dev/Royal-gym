@@ -47,7 +47,6 @@ import { GlassScreenBackdrop } from '../../components/GlassScreenBackdrop';
 import { GlassIconBadge, TONE_ICON_COLOR } from '../../components/GlassIconBadge';
 import { formatRupees, formatMonthYearPeriod, toLocalISODate } from '../../utils/format';
 import {
-  formatCycleValidityPeriod,
   resolveReceiptDurationMonths,
   resolveReceiptValidityPeriod,
 } from '../../utils/billing';
@@ -1021,19 +1020,15 @@ export default function PaymentsScreen() {
                   const matchedHistory = m?.history?.find(
                     (h) => h.receiptNumber === selectedTxn.receiptNumber
                   );
-                  const validityPeriod = selectedTxn.previousNextDueDate
-                    ? resolveReceiptValidityPeriod({
-                        member: m,
-                        matchedTxn: selectedTxn,
-                        durationMonths,
-                        settings,
-                        isAdvance: /advance payment/i.test(matchedHistory?.details || ''),
-                      })
-                    : formatCycleValidityPeriod(
-                        m?.nextDueDate,
-                        durationMonths,
-                        m?.billingStartDate || m?.joinedDate
-                      );
+                  const validityPeriod = resolveReceiptValidityPeriod({
+                    member: m,
+                    matchedTxn: selectedTxn,
+                    durationMonths,
+                    settings,
+                    isAdvance: /advance payment/i.test(matchedHistory?.details || ''),
+                    periodLabel: matchedHistory?.monthYear || selectedTxn.periodLabel,
+                    isInitialJoining: /initial payment/i.test(matchedHistory?.details || ''),
+                  });
 
                   return {
                     receiptNumber: selectedTxn.receiptNumber,

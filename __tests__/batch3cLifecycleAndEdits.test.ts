@@ -275,7 +275,8 @@ describe('Batch 3C Reproduction — Lifecycle, Duration/Fee Edits, Absence, Dupl
       referenceDate: ref,
     });
 
-    expect(backdatedPaidUp.nextDueDate).toBe('2027-01-05');
+    // Paid on 14 Dec for a backdated joining date: the paid month runs a full cycle from payment day.
+    expect(backdatedPaidUp.nextDueDate).toBe('2027-01-14');
     expect(backdatedPaidUp.skipBackdateAccrual).toBe(true);
   });
 });

@@ -461,7 +461,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
                   {receipt.validityPeriod ? (
                     <View style={styles.fieldRow}>
                       <Text style={styles.fieldLabel}>Validity</Text>
-                      <Text style={[styles.fieldValueBold, { color: '#0066FF' }]} numberOfLines={1}>
+                      <Text style={[styles.fieldValueBold, styles.validityValue, { color: '#0066FF' }]}>
                         {receipt.validityPeriod}
                       </Text>
                     </View>
@@ -901,6 +901,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: '64%',
     textAlign: 'right',
+  },
+  validityValue: {
+    lineHeight: 19,
   },
   fieldValueMono: {
     fontSize: 13,

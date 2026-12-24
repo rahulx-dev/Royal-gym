@@ -958,7 +958,7 @@ export default function SettingsScreen() {
               <View style={styles.cellContent}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.cellTitle}>Absent Month Policy</Text>
-                  <Text style={styles.cellSub}>Skip billing absent members</Text>
+                  <Text style={styles.cellSub}>Skip billing for members marked absent</Text>
                 </View>
                 <Switch
                   value={settings.absentMonthPolicy}

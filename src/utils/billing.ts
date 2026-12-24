@@ -152,7 +152,7 @@ export const computeMemberDueStatus = (
       ? parsedNextDue
       : new Date(now.getFullYear(), now.getMonth(), now.getDate());
   } else {
-    const parsedJoined = parseFlexibleDate(member.joinedDate || member.billingStartDate || '');
+    const parsedJoined = parseFlexibleDate(member.billingStartDate || member.joinedDate || '');
     const dueDay =
       !isNaN(parsedJoined.getTime()) && parsedJoined.getDate() > 0 ? parsedJoined.getDate() : 1;
     const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -526,7 +526,7 @@ export const processRecurringBilling = (
       currentSettings,
       m.planDurationMonths
     );
-    const parsedBase = parseFlexibleDate(m.joinedDate || m.billingStartDate);
+    const parsedBase = parseFlexibleDate(m.billingStartDate || m.joinedDate);
     const preferredDay =
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
 
@@ -888,10 +888,37 @@ export const resolveReceiptValidityPeriod = (params: {
   durationMonths: number;
   settings?: Pick<GymSettings, 'dueDatePolicy'>;
   isAdvance?: boolean;
+  periodLabel?: string;
+  isInitialJoining?: boolean;
 }): string | undefined => {
-  const { member, matchedTxn, durationMonths, settings, isAdvance } = params;
+  const {
+    member,
+    matchedTxn,
+    durationMonths,
+    settings,
+    isAdvance,
+    periodLabel,
+    isInitialJoining,
+  } = params;
   const months = Math.max(1, durationMonths || 1);
   const memberStart = member?.billingStartDate || member?.joinedDate;
+  const parsedStart = memberStart ? parseFlexibleDate(memberStart) : undefined;
+  const validStart = parsedStart && !isNaN(parsedStart.getTime()) ? parsedStart : undefined;
+  const preferredDay = validStart && validStart.getDate() > 0 ? validStart.getDate() : undefined;
+  const memberStartIso = validStart ? toLocalISODate(validStart) : undefined;
+
+  const formatForwardCycle = (startIso: string, startDate: Date): string | undefined => {
+    const cycleEndIso = calculateNextDueDate(
+      startIso,
+      months,
+      settings?.dueDatePolicy,
+      preferredDay || startDate.getDate()
+    );
+    const cycleEnd = parseFlexibleDate(cycleEndIso);
+    if (isNaN(cycleEnd.getTime())) return undefined;
+    return `${formatFullDate(startDate)} to ${formatFullDate(cycleEnd)}`;
+  };
+
   const anchorIso = matchedTxn?.previousNextDueDate;
   if (anchorIso) {
     const anchorDate = parseFlexibleDate(anchorIso);
@@ -907,21 +934,31 @@ export const resolveReceiptValidityPeriod = (params: {
       if (!anchorAdvanced) {
         return formatCycleValidityPeriod(anchorIso, months, memberStart);
       }
-      const parsedStart = memberStart ? parseFlexibleDate(memberStart) : undefined;
-      const preferredDay =
-        parsedStart && !isNaN(parsedStart.getTime()) ? parsedStart.getDate() : anchorDate.getDate();
-      const cycleEndIso = calculateNextDueDate(
-        anchorIso,
-        months,
-        settings?.dueDatePolicy,
-        preferredDay
-      );
-      const cycleEnd = parseFlexibleDate(cycleEndIso);
-      if (!isNaN(cycleEnd.getTime())) {
-        return `${formatFullDate(anchorDate)} to ${formatFullDate(cycleEnd)}`;
-      }
+      const forwardCycle = formatForwardCycle(anchorIso, anchorDate);
+      if (forwardCycle) return forwardCycle;
     }
   }
+
+  // Joining receipt without a transaction anchor: the first cycle starts on the joining date.
+  if (isInitialJoining && memberStartIso && validStart) {
+    const joinCycle = formatForwardCycle(memberStartIso, validStart);
+    if (joinCycle) return joinCycle;
+  }
+
+  // Legacy monthly receipt without an anchor: use the billing-day cycle of the
+  // receipt's own period month instead of the member's current cycle.
+  if (months === 1 && preferredDay && periodLabel) {
+    const periodDate = parseFlexibleDate(periodLabel);
+    if (!isNaN(periodDate.getTime())) {
+      const year = periodDate.getFullYear();
+      const month = periodDate.getMonth();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const cycleStartDate = new Date(year, month, Math.min(preferredDay, daysInMonth));
+      const legacyCycle = formatForwardCycle(toLocalISODate(cycleStartDate), cycleStartDate);
+      if (legacyCycle) return legacyCycle;
+    }
+  }
+
   return formatCycleValidityPeriod(member?.nextDueDate, months, memberStart);
 };
 
@@ -1416,7 +1453,7 @@ export const applyRefundToMember = (
     targetTxn.cycleUnitFee >= 0
       ? targetTxn.cycleUnitFee
       : netCharge;
-  const parsedAnchorBase = parseFlexibleDate(m.joinedDate || m.billingStartDate);
+  const parsedAnchorBase = parseFlexibleDate(m.billingStartDate || m.joinedDate);
   const preferredDay =
     !isNaN(parsedAnchorBase.getTime()) && parsedAnchorBase.getDate() > 0
       ? parsedAnchorBase.getDate()
@@ -1670,6 +1707,8 @@ export const buildReceiptFromHistoryItem = (params: {
     durationMonths,
     settings,
     isAdvance: /advance payment/i.test(item.details || ''),
+    periodLabel: item.monthYear,
+    isInitialJoining: /initial payment/i.test(item.details || ''),
   });
 
   return {
@@ -1740,7 +1779,7 @@ export const advanceDueDatePastToday = (
     settings,
     target.planDurationMonths
   );
-  const parsedBase = parseFlexibleDate(target.joinedDate || target.billingStartDate);
+  const parsedBase = parseFlexibleDate(target.billingStartDate || target.joinedDate);
   const preferredDay =
     !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
 
@@ -2293,7 +2332,7 @@ export const computeMemberEditUpdate = (
   // H3: Never extend or shorten a settled PAID cycle for free when changing plan duration
   let updatedNextDueDate = target.nextDueDate;
   if (newDuration !== oldDuration && target.nextDueDate && target.dueAmount > 0 && newDue > 0) {
-    const parsedBase = parseFlexibleDate(target.joinedDate || target.billingStartDate);
+    const parsedBase = parseFlexibleDate(target.billingStartDate || target.joinedDate);
     const preferredDay =
       !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
     const cycleStart = rewindDueDate(target.nextDueDate, oldDuration, preferredDay);
@@ -2415,7 +2454,7 @@ export const applyToggleMemberAbsent = (
 
   let resumedNextDue = m.nextDueDate;
   const durationMonths = resolvePlanDurationMonths(m.plan, settings, m.planDurationMonths);
-  const parsedBase = parseFlexibleDate(m.joinedDate || m.billingStartDate);
+  const parsedBase = parseFlexibleDate(m.billingStartDate || m.joinedDate);
   const preferredDay =
     !isNaN(parsedBase.getTime()) && parsedBase.getDate() > 0 ? parsedBase.getDate() : 1;
 
@@ -2491,24 +2530,20 @@ export const computeInitialJoinSchedule = (params: {
     : formatMonthYearPeriod(now);
 
   if (params.paidUpToToday && params.effectiveJoinIso < todayIso) {
-    while (nextDue <= todayIso) {
-      const candidate = calculateNextDueDate(
-        nextDue,
-        params.durationMonths,
-        params.dueDatePolicy,
-        params.preferredDay
-      );
-      if (candidate <= nextDue) break;
-      nextDue = candidate;
-    }
-    const prevAnchor = rewindDueDate(nextDue, params.durationMonths, params.preferredDay);
-    if (prevAnchor) {
-      const parsedPrev = parseFlexibleDate(prevAnchor);
-      if (!isNaN(parsedPrev.getTime())) {
-        lastBilledPeriod = formatMonthYearPeriod(parsedPrev);
-      }
-    }
-    return { nextDueDate: nextDue, lastBilledPeriod, skipBackdateAccrual: true };
+    // Backdated join paid on a later day: the paid month must run one full cycle
+    // from the payment day, so the next due date is a full cycle after today.
+    const paymentDay = now.getDate();
+    const anchoredNextDue = calculateNextDueDate(
+      todayIso,
+      params.durationMonths,
+      params.dueDatePolicy,
+      paymentDay
+    );
+    return {
+      nextDueDate: anchoredNextDue,
+      lastBilledPeriod: formatMonthYearPeriod(now),
+      skipBackdateAccrual: true,
+    };
   }
 
   return { nextDueDate: nextDue, lastBilledPeriod, skipBackdateAccrual: false };
