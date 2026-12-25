@@ -357,7 +357,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
         joiningDateStr,
         selectedPhotoUri || undefined,
         finalDiscount,
-        isCustomDate ? paidUpToToday : false
+        isCustomDate && !finalPayLater && initialPaid > 0 ? paidUpToToday : false
       );
       didSucceed = result !== false;
     } finally {
@@ -521,7 +521,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               </View>
             </TouchableOpacity>
 
-            {isCustomDate && (
+            {isCustomDate && !isPayLater && (
               <>
                 <View style={styles.hairlineDivider} />
                 <View style={styles.detailRow}>

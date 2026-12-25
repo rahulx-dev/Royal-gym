@@ -587,67 +587,19 @@ export async function streamParseBackupFileUri(
   } = {}
 ): Promise<GymBackupData> {
   const chunkSize = options.chunkBytes ?? 512 * 1024;
-  const file = new File(fileUri);
-  const handle = file.open(FileMode.ReadOnly);
-  const totalBytes = handle.size ?? 0;
-  if (totalBytes > MAX_BACKUP_FILE_BYTES) {
-    try {
-      handle.close();
-    } catch {
-      // Ignore already-closed handle
-    }
-    throw new Error('Backup file exceeds maximum safe limit (150 MB).');
-  }
-
   const decoder = new Utf8StreamDecoder();
   const scanner = new StreamingBackupScanner();
   const members: Member[] = [];
   const payments: PaymentTransaction[] = [];
   let processedBytes = 0;
 
-  try {
-    while (true) {
-      const chunk = await handle.readBytes(chunkSize);
-      if (chunk.length === 0) break;
-
-      processedBytes += chunk.length;
-      const text = decoder.push(chunk);
-      if (text) {
-        const parsedSlices = scanner.feed(text);
-        for (let idx = 0; idx < parsedSlices.length; idx++) {
-          const item = parsedSlices[idx];
-          const obj = JSON.parse(item.raw);
-          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
-          if (item.kind === 'member') {
-            const finalMember = options.transformMember
-              ? await options.transformMember(obj as Member)
-              : (obj as Member);
-            members.push(finalMember);
-          } else {
-            payments.push(obj as PaymentTransaction);
-          }
-          if ((idx + 1) % 25 === 0) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          }
-        }
-      }
-
-      options.onProgress?.({
-        phase: 'reading',
-        processedBytes,
-        totalBytes,
-        membersProcessed: members.length,
-        paymentsProcessed: payments.length,
-      });
-
-      // Yield briefly between 512 KB chunks so UI progress stays smooth
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
-
-    const tail = decoder.flush();
-    if (tail) {
-      const parsedSlices = scanner.feed(stripJsonBom(tail));
-      for (const item of parsedSlices) {
+  const pushChunk = async (chunk: Uint8Array, totalBytes: number) => {
+    processedBytes += chunk.length;
+    const text = decoder.push(chunk);
+    if (text) {
+      const parsedSlices = scanner.feed(text);
+      for (let idx = 0; idx < parsedSlices.length; idx++) {
+        const item = parsedSlices[idx];
         const obj = JSON.parse(item.raw);
         if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
         if (item.kind === 'member') {
@@ -658,17 +610,116 @@ export async function streamParseBackupFileUri(
         } else {
           payments.push(obj as PaymentTransaction);
         }
+        if ((idx + 1) % 25 === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
       }
     }
 
-    return scanner.finalize(members, payments);
-  } finally {
+    options.onProgress?.({
+      phase: 'reading',
+      processedBytes,
+      totalBytes,
+      membersProcessed: members.length,
+      paymentsProcessed: payments.length,
+    });
+
+    // Yield briefly between 512 KB chunks so UI progress stays smooth
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  };
+
+  let nativeFile: File | null = null;
+  try {
+    nativeFile = new File(fileUri);
+  } catch {
+    nativeFile = null;
+  }
+
+  if (nativeFile && typeof (nativeFile as { open?: unknown }).open === 'function') {
+    const handle = nativeFile.open(FileMode.ReadOnly);
+    const totalBytes = handle.size ?? 0;
+    if (totalBytes > MAX_BACKUP_FILE_BYTES) {
+      try {
+        handle.close();
+      } catch {
+        // Ignore already-closed handle
+      }
+      throw new Error('Backup file exceeds maximum safe limit (150 MB).');
+    }
+
     try {
-      handle.close();
-    } catch {
-      // Ignore already-closed handle
+      while (true) {
+        const chunk = await handle.readBytes(chunkSize);
+        if (chunk.length === 0) break;
+        await pushChunk(chunk, totalBytes);
+      }
+    } finally {
+      try {
+        handle.close();
+      } catch {
+        // Ignore already-closed handle
+      }
+    }
+  } else {
+    // Web / blob: / data: / HTTP URI streaming fallback
+    const response = await fetch(fileUri);
+    if (!response.ok) {
+      throw new Error('Could not read the selected backup file.');
+    }
+    const headerLen = Number(response.headers?.get?.('content-length') || 0);
+    const totalBytes = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : 0;
+    if (totalBytes > MAX_BACKUP_FILE_BYTES) {
+      throw new Error('Backup file exceeds maximum safe limit (150 MB).');
+    }
+
+    if (response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.length === 0) continue;
+          if (processedBytes + value.length > MAX_BACKUP_FILE_BYTES) {
+            throw new Error('Backup file exceeds maximum safe limit (150 MB).');
+          }
+          await pushChunk(value, totalBytes);
+        }
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {
+          // Ignore already-released reader
+        }
+      }
+    } else {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > MAX_BACKUP_FILE_BYTES) {
+        throw new Error('Backup file exceeds maximum safe limit (150 MB).');
+      }
+      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+        await pushChunk(bytes.subarray(offset, offset + chunkSize), bytes.length);
+      }
     }
   }
+
+  const tail = decoder.flush();
+  if (tail) {
+    const parsedSlices = scanner.feed(stripJsonBom(tail));
+    for (const item of parsedSlices) {
+      const obj = JSON.parse(item.raw);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+      if (item.kind === 'member') {
+        const finalMember = options.transformMember
+          ? await options.transformMember(obj as Member)
+          : (obj as Member);
+        members.push(finalMember);
+      } else {
+        payments.push(obj as PaymentTransaction);
+      }
+    }
+  }
+
+  return scanner.finalize(members, payments);
 }
 
 /**

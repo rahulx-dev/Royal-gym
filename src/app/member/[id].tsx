@@ -83,6 +83,7 @@ import {
   buildReceiptFromHistoryItem,
   resolveEffectivePlanFee,
   resolveAdmissionDisplay,
+  resolveLastPaidCycleEndIso,
   findDuplicatePhoneMember,
   buildEditablePlanOptions,
 } from '../../utils/billing';
@@ -211,6 +212,23 @@ export default function MemberDetailScreen() {
     const startDateStr = formatFullDate(effectiveStart);
     const endDateStr = formatFullDate(endDate);
 
+    const hasUnpaidDue =
+      !member.isArchived &&
+      !badge.isPaused &&
+      Math.max(0, Number(member.dueAmount || 0)) > 0;
+    const paidValidTillIso = hasUnpaidDue
+      ? resolveLastPaidCycleEndIso(member, settings, now)
+      : null;
+    const paidValidTillDate = paidValidTillIso ? parseFlexibleDate(paidValidTillIso) : null;
+    const paidValidTillStr =
+      paidValidTillDate && !isNaN(paidValidTillDate.getTime())
+        ? formatFullDate(paidValidTillDate)
+        : null;
+    const joinedDateParsed = parseFlexibleDate(member.joinedDate || member.billingStartDate || '');
+    const joinedDateStr = !isNaN(joinedDateParsed.getTime())
+      ? formatFullDate(joinedDateParsed)
+      : member.joinedDate || startDateStr;
+
     // Queued Upcoming Plan (if advance credit exists)
     let upcomingPlan: {
       name: string;
@@ -242,6 +260,10 @@ export default function MemberDetailScreen() {
       countdownBadgeType: badge.countdownBadgeType,
       isPaused: badge.isPaused,
       isArchived: Boolean(member.isArchived),
+      hasUnpaidDue,
+      paidValidTillIso,
+      paidValidTillStr,
+      joinedDateStr,
       upcomingPlan,
     };
   }, [member, settings]);
@@ -855,7 +877,7 @@ export default function MemberDetailScreen() {
             </ScalePressable>
           )}
 
-          {!member.isArchived && settings.absentMonthPolicy && (
+          {!member.isArchived && (settings.absentMonthPolicy || Boolean(member.isAbsent)) && (
             <ScalePressable
               style={styles.waiveCtaBtn}
               onPress={handleToggleAbsent}
@@ -943,13 +965,17 @@ export default function MemberDetailScreen() {
               <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={styles.jioPlanTitle}>{member.plan || 'Standard Plan'}</Text>
                 <Text style={styles.jioValidityDates}>
-                  {packInfo.startDateStr} → {packInfo.endDateStr}
+                  {packInfo.hasUnpaidDue
+                    ? packInfo.paidValidTillStr
+                      ? `Paid valid till ${packInfo.paidValidTillStr}`
+                      : `Joined ${packInfo.joinedDateStr} • First payment pending`
+                    : `${packInfo.startDateStr} → ${packInfo.endDateStr}`}
                 </Text>
               </View>
               <Text style={styles.jioPlanPrice}>{formatRupees(netPlanFee)}</Text>
             </View>
 
-            {/* Expiry / Due Banner (Only when overdue or expired) */}
+            {/* Expiry / Due Banner (Only when overdue or unpaid) */}
             {(hasDue || packInfo.countdownBadgeType === 'expired') && (
               <View
                 style={[
@@ -964,7 +990,11 @@ export default function MemberDetailScreen() {
                   ]}
                 >
                   {hasDue && packInfo.diffDays > 0
-                    ? `Pending Due: ${formatRupees(member.dueAmount)} • Cycle ends ${packInfo.endDateStr}`
+                    ? packInfo.paidValidTillStr
+                      ? `Pending Due: ${formatRupees(member.dueAmount)} • Unpaid since ${packInfo.paidValidTillStr}`
+                      : `Pending Due: ${formatRupees(member.dueAmount)} • Payment awaiting clearance`
+                    : hasDue
+                    ? `Pending Due: ${formatRupees(member.dueAmount)} • Expired on ${packInfo.endDateStr}`
                     : `Due Date: ${packInfo.endDateStr}`}
                 </Text>
               </View>
@@ -1041,7 +1071,13 @@ export default function MemberDetailScreen() {
               <View style={styles.detailIconBox}>
                 <Calendar size={15} color="#64748B" strokeWidth={2} />
               </View>
-              <Text style={styles.detailLabel}>Next Due Date</Text>
+              <Text style={styles.detailLabel}>
+                {hasDue && packInfo?.diffDays && packInfo.diffDays > 0 && !isAbsentPaused && !member.isArchived
+                  ? packInfo.paidValidTillStr
+                    ? 'Due Since'
+                    : 'Payment Status'
+                  : 'Next Due Date'}
+              </Text>
             </View>
             <Text
               style={[
@@ -1053,7 +1089,13 @@ export default function MemberDetailScreen() {
                   : styles.detailValueGreen,
               ]}
             >
-              {member.nextDueDate ? formatDate(parseFlexibleDate(member.nextDueDate)) : '—'}
+              {hasDue && packInfo?.diffDays && packInfo.diffDays > 0 && !isAbsentPaused && !member.isArchived
+                ? packInfo.paidValidTillIso
+                  ? `${formatDate(parseFlexibleDate(packInfo.paidValidTillIso))} (Due Now)`
+                  : 'Due Immediately'
+                : member.nextDueDate
+                ? formatDate(parseFlexibleDate(member.nextDueDate))
+                : '—'}
             </Text>
           </View>
 

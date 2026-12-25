@@ -21,6 +21,7 @@ import {
   ChevronDown,
   User,
   AlertCircle,
+  CalendarOff,
 } from 'lucide-react-native';
 import { Member, PaymentMode } from '../types';
 import {
@@ -31,9 +32,11 @@ import {
 } from '../utils/format';
 import {
   getSelectablePaymentMembers,
+  getPendingBillingCycles,
   resolveEffectivePlanFee,
   shouldConfirmPaymentAmount,
 } from '../utils/billing';
+import { useGym } from '../context/GymContext';
 import { parseFlexibleDate } from '../utils/migrations';
 import { playTaptic } from '../utils/haptics';
 import { ScalePressable } from './animated/ScalePressable';
@@ -115,7 +118,10 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   preSelectedMemberId,
   onRecord,
 }) => {
+  const { settings, markPastCycleAbsent } = useGym();
   const [selectedMemberId, setSelectedMemberId] = useState<string>('');
+  const [excludedCycleIds, setExcludedCycleIds] = useState<string[]>([]);
+  const [excludeAdmissionDue, setExcludeAdmissionDue] = useState<boolean>(false);
   const [amountStr, setAmountStr] = useState<string>('');
   const [mode, setMode] = useState<PaymentMode>('UPI');
   const [note, setNote] = useState<string>('');
@@ -160,7 +166,10 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (m && m.dueAmount > 0) {
       setAmountStr(m.dueAmount.toString());
     } else if (m) {
-      const netPlan = Math.max(0, resolveEffectivePlanFee(m.planFee, 500) - (m.discount || 0));
+      const netPlan = Math.max(
+        0,
+        resolveEffectivePlanFee(m.planFee, settings.monthlyFee) - (m.discount || 0)
+      );
       setAmountStr(String(netPlan));
     } else {
       setAmountStr('');
@@ -168,7 +177,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     setSearchQuery('');
     setPickerFilter('PENDING');
     setIsPickerOpen(false);
-  }, [preSelectedMemberId, activeMembers]);
+    setExcludedCycleIds([]);
+    setExcludeAdmissionDue(false);
+  }, [preSelectedMemberId, activeMembers, settings.monthlyFee]);
 
   const prevVisibleRef = useRef(false);
   const isSubmittingRef = useRef(false);
@@ -189,6 +200,19 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     return activeMembers.find((m) => m.id === selectedMemberId) || activeMembers[0];
   }, [activeMembers, selectedMemberId]);
 
+  const pendingBreakdown = useMemo(() => {
+    if (!selectedMember) return null;
+    return getPendingBillingCycles(selectedMember, settings);
+  }, [selectedMember, settings]);
+
+  const includeAdmissionDue = !excludeAdmissionDue;
+  const selectedCycleIds = useMemo(() => {
+    if (!pendingBreakdown) return [];
+    return pendingBreakdown.cycles
+      .filter((c) => !excludedCycleIds.includes(c.id))
+      .map((c) => c.id);
+  }, [pendingBreakdown, excludedCycleIds]);
+
   const filteredMembers = useMemo(() => {
     const baseList = pickerFilter === 'PENDING' ? pendingMembers : activeMembers;
     if (!deferredSearchQuery.trim()) return baseList;
@@ -207,12 +231,84 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (member.dueAmount > 0) {
       setAmountStr(member.dueAmount.toString());
     } else {
-      const netPlan = Math.max(0, resolveEffectivePlanFee(member.planFee, 500) - (member.discount || 0));
+      const netPlan = Math.max(
+        0,
+        resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0)
+      );
       setAmountStr(String(netPlan));
     }
     setIsPickerOpen(false);
     setSearchQuery('');
-  }, []);
+    setExcludedCycleIds([]);
+    setExcludeAdmissionDue(false);
+  }, [settings.monthlyFee]);
+
+  const syncAmountFromSelection = (
+    nextExcludedCycleIds: string[],
+    nextExcludeAdmission: boolean
+  ) => {
+    if (!pendingBreakdown) return;
+    const cyclesSum = pendingBreakdown.cycles
+      .filter((c) => !nextExcludedCycleIds.includes(c.id))
+      .reduce((sum, c) => sum + c.amount, 0);
+    const total =
+      cyclesSum + (!nextExcludeAdmission ? pendingBreakdown.unpaidAdmissionDue : 0);
+    setAmountStr(total > 0 ? String(total) : '');
+  };
+
+  const handleToggleCycleSelection = (cycleId: string) => {
+    playTaptic('selection');
+    const nextExcluded = excludedCycleIds.includes(cycleId)
+      ? excludedCycleIds.filter((id) => id !== cycleId)
+      : [...excludedCycleIds, cycleId];
+    setExcludedCycleIds(nextExcluded);
+    syncAmountFromSelection(nextExcluded, excludeAdmissionDue);
+  };
+
+  const handleToggleAdmissionSelection = () => {
+    playTaptic('selection');
+    const nextExclude = !excludeAdmissionDue;
+    setExcludeAdmissionDue(nextExclude);
+    syncAmountFromSelection(excludedCycleIds, nextExclude);
+  };
+
+  const handlePromptMarkCycleAbsent = (cycle: {
+    periodLabel: string;
+    spanLabel: string;
+    amount: number;
+  }) => {
+    if (!selectedMember) return;
+    const afterAbsentDue = Math.max(0, selectedMember.dueAmount - cycle.amount);
+    setAlertDialog({
+      visible: true,
+      title: `Mark ${cycle.periodLabel} Absent?`,
+      message: `${formatRupees(cycle.amount)} for ${cycle.periodLabel} (${cycle.spanLabel}) will be skipped at ₹0 with no charge.\n\nRemaining pending due will become ${formatRupees(
+        afterAbsentDue
+      )}.`,
+      confirmText: 'Mark Absent (₹0)',
+      cancelText: 'Cancel',
+      onConfirm: () => {
+        setAlertDialog((prev) => ({ ...prev, visible: false }));
+        const ok = markPastCycleAbsent(selectedMember.id, cycle.periodLabel, cycle.amount);
+        if (ok) {
+          playTaptic('success');
+          setExcludedCycleIds([]);
+          setExcludeAdmissionDue(false);
+          if (afterAbsentDue > 0) {
+            setAmountStr(String(afterAbsentDue));
+          } else {
+            const netPlan = Math.max(
+              0,
+              resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -
+                (selectedMember.discount || 0)
+            );
+            setAmountStr(String(netPlan));
+          }
+        }
+      },
+      onCancel: () => setAlertDialog((prev) => ({ ...prev, visible: false })),
+    });
+  };
 
   const proceedRecord = async (amount: number) => {
     if (!selectedMember || isSubmitting || isSubmittingRef.current) return;
@@ -265,7 +361,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     const memberDue = selectedMember.dueAmount ?? 0;
     const netPlanFee = Math.max(
       0,
-      resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0)
+      resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -
+        (selectedMember.discount || 0)
     );
     if (shouldConfirmPaymentAmount({ amount, memberDue, netPlanFee })) {
       setAlertDialog({
@@ -530,6 +627,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         style={styles.fillFullBtn}
                         onPress={() => {
                           playTaptic('light');
+                          setExcludedCycleIds([]);
+                          setExcludeAdmissionDue(false);
                           setAmountStr(selectedMember.dueAmount.toString());
                         }}
                         haptic="light"
@@ -552,7 +651,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         style={styles.fillAdvanceBtn}
                         onPress={() => {
                           playTaptic('light');
-                          const netFee = Math.max(0, resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0));
+                          const netFee = Math.max(
+                            0,
+                            resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -
+                              (selectedMember.discount || 0)
+                          );
                           setAmountStr(netFee.toString());
                         }}
                         haptic="light"
@@ -561,6 +664,127 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       </ScalePressable>
                     </View>
                   ) : null}
+
+                  {/* 2B. PENDING MONTHS SELECTOR & MARK PAST MONTH ABSENT (When 2+ months or missed past cycle) */}
+                  {selectedMember &&
+                    selectedMember.dueAmount > 0 &&
+                    pendingBreakdown &&
+                    (pendingBreakdown.cycles.length >= 2 ||
+                      (pendingBreakdown.cycles.length === 1 && pendingBreakdown.cycles[0].isPast)) && (
+                      <View style={styles.pendingBreakdownCard}>
+                        <View style={styles.pendingBreakdownHeader}>
+                          <Text style={styles.pendingBreakdownTitle}>
+                            {pendingBreakdown.cycles.length >= 2
+                              ? `PENDING MONTHS (${pendingBreakdown.cycles.length} MONTHS)`
+                              : 'MISSED PAST CYCLE'}
+                          </Text>
+                          {pendingBreakdown.cycles.length >= 2 &&
+                            (excludedCycleIds.length > 0 || excludeAdmissionDue) && (
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setExcludedCycleIds([]);
+                                  setExcludeAdmissionDue(false);
+                                  setAmountStr(selectedMember.dueAmount.toString());
+                                }}
+                              >
+                                <Text style={styles.pendingBreakdownReset}>Select All</Text>
+                              </TouchableOpacity>
+                            )}
+                        </View>
+                        <Text style={styles.pendingBreakdownHint}>
+                          {pendingBreakdown.cycles.length >= 2
+                            ? 'Select months to pay now, or mark missed past months Absent (₹0).'
+                            : 'Member missed this cycle? Mark Absent (₹0) to skip without charging.'}
+                        </Text>
+
+                        {pendingBreakdown.unpaidAdmissionDue > 0 && (
+                          <View
+                            style={[
+                              styles.pendingCycleRow,
+                              includeAdmissionDue && styles.pendingCycleRowSelected,
+                            ]}
+                          >
+                            <TouchableOpacity
+                              style={styles.pendingCycleCheckArea}
+                              onPress={handleToggleAdmissionSelection}
+                            >
+                              <View
+                                style={[
+                                  styles.pendingCheckBox,
+                                  includeAdmissionDue && styles.pendingCheckBoxActive,
+                                ]}
+                              >
+                                {includeAdmissionDue && (
+                                  <Check size={13} color="#FFFFFF" strokeWidth={3} />
+                                )}
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.pendingCycleTitle}>Admission Fee</Text>
+                                <Text style={styles.pendingCycleSub}>
+                                  One-time joining charge •{' '}
+                                  {formatRupees(pendingBreakdown.unpaidAdmissionDue)}
+                                </Text>
+                              </View>
+                            </TouchableOpacity>
+                          </View>
+                        )}
+
+                        {pendingBreakdown.cycles.map((cycle) => {
+                          const isChecked = selectedCycleIds.includes(cycle.id);
+                          return (
+                            <View
+                              key={cycle.id}
+                              style={[
+                                styles.pendingCycleRow,
+                                isChecked && styles.pendingCycleRowSelected,
+                              ]}
+                            >
+                              <TouchableOpacity
+                                style={styles.pendingCycleCheckArea}
+                                onPress={() => handleToggleCycleSelection(cycle.id)}
+                                disabled={pendingBreakdown.cycles.length === 1}
+                              >
+                                {pendingBreakdown.cycles.length >= 2 && (
+                                  <View
+                                    style={[
+                                      styles.pendingCheckBox,
+                                      isChecked && styles.pendingCheckBoxActive,
+                                    ]}
+                                  >
+                                    {isChecked && (
+                                      <Check size={13} color="#FFFFFF" strokeWidth={3} />
+                                    )}
+                                  </View>
+                                )}
+                                <View style={{ flex: 1 }}>
+                                  <View style={styles.pendingCycleTitleRow}>
+                                    <Text style={styles.pendingCycleTitle}>
+                                      {cycle.periodLabel}
+                                    </Text>
+                                    {cycle.isPast && (
+                                      <View style={styles.pendingPastPill}>
+                                        <Text style={styles.pendingPastPillText}>Past</Text>
+                                      </View>
+                                    )}
+                                  </View>
+                                  <Text style={styles.pendingCycleSub}>
+                                    {cycle.spanLabel} • {formatRupees(cycle.amount)}
+                                  </Text>
+                                </View>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={styles.pendingAbsentBtn}
+                                onPress={() => handlePromptMarkCycleAbsent(cycle)}
+                              >
+                                <CalendarOff size={13} color="#B45309" strokeWidth={2.2} />
+                                <Text style={styles.pendingAbsentBtnText}>Absent ₹0</Text>
+                              </TouchableOpacity>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
 
                   {/* 3. AMOUNT RECEIVED (₹) */}
                   <Text style={styles.label}>AMOUNT RECEIVED (₹)</Text>
@@ -581,7 +805,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     {(() => {
                       const baseFee = Math.max(
                         0,
-                        resolveEffectivePlanFee(selectedMember?.planFee, 500) -
+                        resolveEffectivePlanFee(selectedMember?.planFee, settings.monthlyFee) -
                           (selectedMember?.discount || 0)
                       );
                       const chips = [
@@ -617,12 +841,22 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         style={[styles.amtChip, styles.amtChipAdvance]}
                         onPress={() => {
                           playTaptic('light');
-                          const netFee = Math.max(0, resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0));
+                          const netFee = Math.max(
+                            0,
+                            resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -
+                              (selectedMember.discount || 0)
+                          );
                           setAmountStr(netFee.toString());
                         }}
                       >
                         <Text style={styles.amtChipAdvanceText}>
-                          Pay Advance (₹{Math.max(0, resolveEffectivePlanFee(selectedMember.planFee, 500) - (selectedMember.discount || 0))})
+                          Pay Advance (₹
+                          {Math.max(
+                            0,
+                            resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -
+                              (selectedMember.discount || 0)
+                          )}
+                          )
                         </Text>
                       </TouchableOpacity>
                     ) : null}

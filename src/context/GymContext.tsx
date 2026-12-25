@@ -51,6 +51,7 @@ import {
   pruneSettledPendingHistory,
   applyWaiveToMember,
   applyWipeDueToMember,
+  applyMarkPastCycleAbsent,
   restoreArchivedMember,
   computeMsUntilNextLocalMidnight,
   findDuplicatePhoneMember,
@@ -290,6 +291,7 @@ interface GymContextType {
   undoDeleteMember: () => boolean;
   hasDeletedMemberToUndo: boolean;
   waiveMemberFee: (memberId: string, reason?: string) => boolean;
+  markPastCycleAbsent: (memberId: string, periodLabel: string, cycleAmount: number) => boolean;
   wipeMemberDue: (memberId: string) => Member | null;
   wipeMemberAdvance: (memberId: string) => { snapshot: Member; wipedLabel: string } | null;
   restoreMemberSnapshot: (snapshot: Member) => boolean;
@@ -1598,6 +1600,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const displayJoinDate = `${formatDate(parsedJoinDate)} ${parsedJoinDate.getFullYear()}`;
       const preferredDay = parsedJoinDate.getDate();
 
+      const effectivePaidUpToToday = Boolean(paidUpToToday) && initialPaid > 0;
       const durationMonths = resolvePlanDurationMonths(plan, settings);
       const { nextDueDate: nextDue, lastBilledPeriod: joinLastBilledPeriod, skipBackdateAccrual } =
         computeInitialJoinSchedule({
@@ -1605,10 +1608,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           durationMonths,
           dueDatePolicy: settings.dueDatePolicy,
           preferredDay,
-          paidUpToToday,
+          paidUpToToday: effectivePaidUpToToday,
           referenceDate: now,
         });
-      const isBackdatedPaidUpJoin = Boolean(paidUpToToday) && effectiveJoinIso < toLocalISODate(now);
+      const isBackdatedPaidUpJoin =
+        effectivePaidUpToToday && effectiveJoinIso < toLocalISODate(now);
       const billingStartIso = isBackdatedPaidUpJoin ? toLocalISODate(now) : effectiveJoinIso;
 
       const safePlanFee =
@@ -1698,15 +1702,18 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           remainingBalance: remainingDue,
           createdAt: now.toISOString(),
           dateConfidence: 'exact',
-          previousNextDueDate: effectiveJoinIso,
-          previousLastBilledPeriod: formatMonthYearPeriod(parsedJoinDate),
+          previousNextDueDate: billingStartIso,
+          previousLastBilledPeriod: isBackdatedPaidUpJoin
+            ? formatMonthYearPeriod(now)
+            : formatMonthYearPeriod(parsedJoinDate),
           cycleUnitFee: Math.max(0, finalPlanFee - finalDiscount),
         };
 
+        const cycleStart = parseFlexibleDate(billingStartIso);
         const cycleEnd = parseFlexibleDate(nextDue);
         const validityPeriod =
-          !isNaN(parsedJoinDate.getTime()) && !isNaN(cycleEnd.getTime())
-            ? `${formatFullDate(parsedJoinDate)} to ${formatFullDate(cycleEnd)}`
+          !isNaN(cycleStart.getTime()) && !isNaN(cycleEnd.getTime())
+            ? `${formatFullDate(cycleStart)} to ${formatFullDate(cycleEnd)}`
             : undefined;
 
         receipt = {
@@ -1949,6 +1956,30 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const nextMembers = membersRef.current.map((m) =>
       m.id === memberId ? applyWaiveToMember(m, reason, settings, now) : m
+    );
+    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
+    return true;
+  };
+
+  // Mark a single missed/past pending billing cycle as Absent (₹0 charged, preserves other months & admission)
+  const markPastCycleAbsent = (
+    memberId: string,
+    periodLabel: string,
+    cycleAmount: number
+  ): boolean => {
+    const target = membersRef.current.find((m) => m.id === memberId);
+    if (!target) return false;
+
+    const now = new Date();
+    const nextMembers = membersRef.current.map((m) =>
+      m.id === memberId
+        ? applyMarkPastCycleAbsent(
+            m,
+            { periodLabel, amount: cycleAmount },
+            settingsRef.current,
+            now
+          )
+        : m
     );
     commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
     return true;
@@ -2346,6 +2377,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         undoDeleteMember,
         hasDeletedMemberToUndo: Boolean(deletedBackup),
         waiveMemberFee,
+        markPastCycleAbsent,
         wipeMemberDue,
         wipeMemberAdvance,
         restoreMemberSnapshot,
@@ -2398,6 +2430,7 @@ const FALLBACK_GYM_CONTEXT: GymContextType = {
   undoDeleteMember: () => false,
   hasDeletedMemberToUndo: false,
   waiveMemberFee: () => false,
+  markPastCycleAbsent: () => false,
   wipeMemberDue: () => null,
   wipeMemberAdvance: () => null,
   restoreMemberSnapshot: () => false,
