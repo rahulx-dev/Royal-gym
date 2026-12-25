@@ -23,6 +23,7 @@ import Animated, {
 import Svg, { Rect, Polygon } from 'react-native-svg';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system/legacy';
 import { captureRef } from 'react-native-view-shot';
 import {
   X,
@@ -46,6 +47,17 @@ import {
 } from '../utils/billing';
 import { Fonts } from '../constants/typography';
 import { GlassEmeraldButton, GlassGoldButton, GlassPillButton, GlassRoseButton } from '../constants/glass';
+
+const scheduleTempReceiptCleanup = (uri?: string | null) => {
+  if (!uri || Platform.OS === 'web') return;
+  const timer = setTimeout(() => {
+    FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+  }, 60_000);
+  const timerObj = timer as unknown as { unref?: () => void };
+  if (typeof timerObj?.unref === 'function') {
+    timerObj.unref();
+  }
+};
 
 interface ReceiptSlipModalProps {
   receipt: PaymentReceipt | null;
@@ -274,6 +286,8 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   const handleShareWhatsApp = async () => {
     playTaptic('success');
     setIsSharingWa(true);
+    let capturedPngUri: string | undefined;
+    let generatedPdfUri: string | undefined;
     try {
       if (Platform.OS !== 'web' && slipViewRef.current) {
         try {
@@ -282,6 +296,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
             quality: 1,
             result: 'tmpfile',
           });
+          capturedPngUri = pngUri;
           const canShare = await Sharing.isAvailableAsync();
           if (canShare && pngUri) {
             await Sharing.shareAsync(pngUri, {
@@ -303,6 +318,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
       );
       if (waResult === 'failed') {
         const pdfUri = await generateThermalReceiptPdfUri(effectiveReceipt);
+        generatedPdfUri = pdfUri;
         const canSharePdf = await Sharing.isAvailableAsync();
         if (canSharePdf) {
           await Sharing.shareAsync(pdfUri, {
@@ -318,6 +334,8 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         message: 'Could not share receipt slip. Please try again.',
       });
     } finally {
+      scheduleTempReceiptCleanup(capturedPngUri);
+      scheduleTempReceiptCleanup(generatedPdfUri);
       setIsSharingWa(false);
     }
   };
@@ -326,6 +344,8 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
   const handleDownloadOrPrint = async () => {
     playTaptic('medium');
     setIsDownloading(true);
+    let capturedPngUri: string | undefined;
+    let generatedPdfUri: string | undefined;
     try {
       if (Platform.OS !== 'web' && slipViewRef.current) {
         try {
@@ -334,6 +354,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
             quality: 1,
             result: 'tmpfile',
           });
+          capturedPngUri = pngUri;
           const canShare = await Sharing.isAvailableAsync();
           if (canShare && pngUri) {
             await Sharing.shareAsync(pngUri, {
@@ -349,6 +370,7 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
       }
 
       const pdfUri = await generateThermalReceiptPdfUri(effectiveReceipt);
+      generatedPdfUri = pdfUri;
       const canShare = await Sharing.isAvailableAsync();
       if (canShare && Platform.OS !== 'web') {
         await Sharing.shareAsync(pdfUri, {
@@ -366,6 +388,8 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
         message: 'Unable to save or print this receipt right now.',
       });
     } finally {
+      scheduleTempReceiptCleanup(capturedPngUri);
+      scheduleTempReceiptCleanup(generatedPdfUri);
       setIsDownloading(false);
     }
   };

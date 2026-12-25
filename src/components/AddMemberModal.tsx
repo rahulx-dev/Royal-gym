@@ -336,6 +336,32 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       }
     }
 
+    const trimmedDiscount = discountStr.trim();
+    if (trimmedDiscount && parseMoneyInput(trimmedDiscount, { allowZero: true }) === null) {
+      playTaptic('warning');
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Discount Amount',
+        message: 'Enter a valid discount amount between ₹0 and ₹1,00,00,000.',
+        icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+        iconBgColor: '#FF9500',
+      });
+      return;
+    }
+
+    const trimmedPartial = partialInitialPaidStr.trim();
+    if (!finalPayLater && trimmedPartial && parseMoneyInput(trimmedPartial, { allowZero: true }) === null) {
+      playTaptic('warning');
+      setAlertDialog({
+        visible: true,
+        title: 'Invalid Payment Amount',
+        message: 'Enter a valid amount collected between ₹0 and ₹1,00,00,000.',
+        icon: <AlertTriangle size={24} color="#FFFFFF" strokeWidth={2.2} />,
+        iconBgColor: '#FF9500',
+      });
+      return;
+    }
+
     isSubmittingRef.current = true;
     playTaptic('success');
     const initialPaid = finalPayLater
@@ -835,7 +861,11 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
             ======================================================== */}
         {isCustomRateOpen && (
           <Pressable style={[StyleSheet.absoluteFill, styles.modalBackdrop, { zIndex: 50 }]} onPress={() => setIsCustomRateOpen(false)}>
-            <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              style={{ width: '100%', alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
               <View style={styles.dialogHeaderRow}>
                 <View style={styles.dialogIconBadge}>
                   <Sparkles size={18} color="#007AFF" />
@@ -885,6 +915,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                 </TouchableOpacity>
               </View>
             </Pressable>
+            </KeyboardAvoidingView>
           </Pressable>
         )}
 

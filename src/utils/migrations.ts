@@ -248,7 +248,10 @@ export const migrateToV3 = (raw: {
     .filter((m): m is Member => Boolean(m && typeof m === 'object'))
     .map((m, index) => {
       const id = toCleanString(m.id, `MEM-${index + 1}`);
-      const fullName = toCleanString(m.fullName, 'Member');
+      const fullName = toCleanString(
+        m.fullName,
+        toCleanString((m as { name?: unknown }).name, 'Member')
+      );
       const phone = toCleanString(m.phone, '');
       const initials = toCleanString(m.initials, buildInitials(fullName)).slice(0, 3).toUpperCase();
       const plan = toCleanString(m.plan, '1 Month');
@@ -627,19 +630,28 @@ export const migrateToV3 = (raw: {
   )
     .filter((p): p is PaymentTransaction => Boolean(p && typeof p === 'object') && !removedZeroAdvanceTxnIds.has(p.id))
     .map((p, index) => {
-      const dateStr = toCleanString(p.dateStr, formatFullDate(new Date()));
+      const now = new Date();
+      let dateStr = toCleanString(p.dateStr, '');
+      let createdAt =
+        typeof p.createdAt === 'string' && p.createdAt && !isNaN(new Date(p.createdAt).getTime())
+          ? p.createdAt
+          : undefined;
       let confidence: 'exact' | 'legacy' | 'unknown' = 'unknown';
 
-      if (typeof p.createdAt === 'string' && p.createdAt && !isNaN(new Date(p.createdAt).getTime())) {
+      if (createdAt) {
         confidence = 'exact';
+      } else if (dateStr === 'Today' || dateStr === 'Yesterday') {
+        const anchor = new Date(now);
+        if (dateStr === 'Yesterday') {
+          anchor.setDate(anchor.getDate() - 1);
+        }
+        dateStr = formatFullDate(anchor);
+        createdAt = anchor.toISOString();
+        confidence = 'exact';
+        didHealLegacyData = true;
       } else if (
         dateStr &&
-        (dateStr === 'Today' ||
-          dateStr === 'Yesterday' ||
-          p.dateGroup === 'TODAY' ||
-          p.dateGroup === 'YESTERDAY' ||
-          VALID_MONTH_REGEX.test(dateStr) ||
-          ISO_DATE_REGEX.test(dateStr))
+        (VALID_MONTH_REGEX.test(dateStr) || ISO_DATE_REGEX.test(dateStr))
       ) {
         confidence = 'legacy';
       } else {
@@ -648,6 +660,8 @@ export const migrateToV3 = (raw: {
 
       const memberName = toCleanString(p.memberName, 'Member');
       const healedTotalFee = healedPaymentTotalFeeById.get(p.id);
+      const normalizedMode =
+        String(p.mode || '').trim().toUpperCase() === 'CASH' ? 'CASH' : 'UPI';
 
       return {
         ...p,
@@ -658,10 +672,11 @@ export const migrateToV3 = (raw: {
         memberPhone: toCleanString(p.memberPhone, ''),
         memberInitials: toCleanString(p.memberInitials, buildInitials(memberName)).slice(0, 3).toUpperCase(),
         dateStr,
+        ...(createdAt ? { createdAt } : {}),
         time: toCleanString(p.time, ''),
         dateGroup: VALID_DATE_GROUPS.has(p.dateGroup) ? p.dateGroup : 'EARLIER',
         status: VALID_PAYMENT_STATUSES.has(p.status) ? p.status : 'Completed',
-        mode: p.mode === 'CASH' ? 'CASH' : 'UPI',
+        mode: normalizedMode,
         amount: Math.max(0, toFiniteNumber(p.amount, 0)),
         ...(healedTotalFee !== undefined ? { totalFee: healedTotalFee } : {}),
         dateConfidence: confidence,

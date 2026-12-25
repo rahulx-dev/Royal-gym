@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
@@ -46,12 +46,32 @@ export const SwipeToWipeButton: React.FC<SwipeToWipeButtonProps> = ({
   const translateX = useSharedValue(0);
   const passedThreshold = useSharedValue(false);
   const isWiping = useSharedValue(false);
+  const currentKey = `${label}|${String(resetToken ?? '')}`;
+  const [pendingWipeKey, setPendingWipeKey] = useState<string | null>(null);
 
   useEffect(() => {
     isWiping.set(false);
     passedThreshold.set(false);
     translateX.set(0);
   }, [label, resetToken, isWiping, passedThreshold, translateX]);
+
+  useEffect(() => {
+    if (pendingWipeKey !== currentKey) return;
+    const timer = setTimeout(() => {
+      isWiping.set(false);
+      passedThreshold.set(false);
+      translateX.set(
+        withSpring(0, {
+          damping: 22,
+          stiffness: 300,
+          overshootClamping: true,
+          reduceMotion: ReduceMotion.System,
+        })
+      );
+      setPendingWipeKey(null);
+    }, 950);
+    return () => clearTimeout(timer);
+  }, [pendingWipeKey, currentKey, isWiping, passedThreshold, translateX]);
 
   const handleLayout = useCallback(
     (e: LayoutChangeEvent) => {
@@ -70,7 +90,8 @@ export const SwipeToWipeButton: React.FC<SwipeToWipeButtonProps> = ({
   const triggerWipe = useCallback(() => {
     playTaptic('warning');
     onSwipeWipe();
-  }, [onSwipeWipe]);
+    setPendingWipeKey(currentKey);
+  }, [onSwipeWipe, currentKey]);
 
   const panGesture = Gesture.Pan()
     .activeOffsetX([-16, 16])

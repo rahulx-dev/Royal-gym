@@ -97,9 +97,9 @@ export const FirstRunSetupModal: React.FC = () => {
     }
     const parsedFee = parsedMonthly;
     const parsedAdmissionFee = parsedAdm;
-    playTaptic('success');
     const trimmedName = gymName.trim();
     if (!trimmedName) {
+      playTaptic('warning');
       setAlertDialog({
         visible: true,
         title: 'Gym Name Required',
@@ -110,6 +110,7 @@ export const FirstRunSetupModal: React.FC = () => {
     const rawPhoneInput = phone.trim();
     const cleanedPhone = cleanPhoneNumber(rawPhoneInput);
     if (rawPhoneInput && !isValidIndianPhone(cleanedPhone)) {
+      playTaptic('warning');
       setAlertDialog({
         visible: true,
         title: 'Invalid Mobile Number',
@@ -117,6 +118,7 @@ export const FirstRunSetupModal: React.FC = () => {
       });
       return;
     }
+    playTaptic('success');
     const trimmedPhone = cleanedPhone ? getStandardIndian10Digit(cleanedPhone) : '';
     const trimmedAddress = address.trim();
 

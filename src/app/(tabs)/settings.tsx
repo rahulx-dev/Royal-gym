@@ -48,7 +48,7 @@ import { Fonts } from '../../constants/typography';
 import { APP_VERSION } from '../../constants/appInfo';
 import { playTaptic } from '../../utils/haptics';
 import { styles } from './settings.styles';
-import { requestNotificationPermission, cancelAllDueNotifications } from '../../services/notificationService';
+import { requestNotificationPermission, syncDueNotifications } from '../../services/notificationService';
 import { useRoyalAlert } from '../../context/AlertContext';
 import { RoyalActionSheet } from '../../components/RoyalActionSheet';
 import * as DocumentPicker from 'expo-document-picker';
@@ -66,6 +66,11 @@ import {
 
 const getErrorMessage = (err: unknown, fallback: string) =>
   err instanceof Error && err.message.trim() ? err.message : fallback;
+
+interface EditablePlanDraft extends GymPlanConfig {
+  durationDraft?: string;
+  feeDraft?: string;
+}
 
 const ModalCloseButton: React.FC<{ onPress: () => void }> = ({ onPress }) => (
   <TouchableOpacity
@@ -229,6 +234,9 @@ export default function SettingsScreen() {
   } | null>(null);
   const pickedBackupUriRef = useRef<string | null>(null);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isExportingReport, setIsExportingReport] = useState(false);
+  const exportReportInFlightRef = useRef(false);
+  const deferredCleanupTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
   const [backupProgressText, setBackupProgressText] = useState('');
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false);
@@ -236,20 +244,32 @@ export default function SettingsScreen() {
   const [backupExportSheetOpen, setBackupExportSheetOpen] = useState(false);
   const [ledgerExportSheetOpen, setLedgerExportSheetOpen] = useState(false);
 
+  const scheduleDeferredCacheDelete = (uri: string) => {
+    if (!uri || Platform.OS === 'web') return;
+    const timer = setTimeout(() => {
+      deferredCleanupTimersRef.current.delete(timer);
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }, 60_000);
+    deferredCleanupTimersRef.current.add(timer);
+  };
+
   useEffect(() => {
     pickedBackupUriRef.current = pickedBackupFile?.uri ?? null;
   }, [pickedBackupFile]);
 
   useEffect(() => {
+    const timers = deferredCleanupTimersRef.current;
     return () => {
       if (pickedBackupUriRef.current) {
         FileSystem.deleteAsync(pickedBackupUriRef.current, { idempotent: true }).catch(() => {});
       }
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
     };
   }, []);
 
   // Plans & Admission form state
-  const [editablePlans, setEditablePlans] = useState<GymPlanConfig[]>(settings.plans || []);
+  const [editablePlans, setEditablePlans] = useState<EditablePlanDraft[]>(settings.plans || []);
   const [admissionFeeInput, setAdmissionFeeInput] = useState(settings.admissionFee.toString());
 
   // WhatsApp template state
@@ -294,13 +314,18 @@ export default function SettingsScreen() {
   };
 
   const handleOpenPlansModal = () => {
-    setEditablePlans(JSON.parse(JSON.stringify(settings.plans || [])));
+    const cloned: EditablePlanDraft[] = (settings.plans || []).map((p) => ({
+      ...p,
+      durationDraft: String(p.durationMonths ?? 1),
+      feeDraft: String(p.fee ?? 0),
+    }));
+    setEditablePlans(cloned);
     setModalError('');
     setActiveModal('membership');
   };
 
-  const sanitizePlansList = (plansList: GymPlanConfig[]): GymPlanConfig[] =>
-    plansList.map((p) => {
+  const sanitizePlansList = (plansList: EditablePlanDraft[]): GymPlanConfig[] =>
+    plansList.map(({ durationDraft: _d, feeDraft: _f, ...p }) => {
       const duration = Math.max(1, p.durationMonths || 1);
       const nextSubtitle =
         !p.subtitle || /^(?:Valid for \d+ months?|Billed every)/i.test(p.subtitle.trim())
@@ -365,13 +390,17 @@ export default function SettingsScreen() {
     setModalError('');
     const nextIdx = editablePlans.length + 1;
     const baseMonthly = resolveEffectivePlanFee(settings.monthlyFee, 500);
-    const newPlan: GymPlanConfig = {
+    const fee = Math.min(MAX_MONEY_AMOUNT, nextIdx * baseMonthly);
+    const durationMonths = nextIdx * 2;
+    const newPlan: EditablePlanDraft = {
       id: `plan_custom_${Date.now()}`,
-      name: `${nextIdx * 2} Months Plan`,
-      durationMonths: nextIdx * 2,
-      fee: Math.min(MAX_MONEY_AMOUNT, nextIdx * baseMonthly),
+      name: `${durationMonths} Months Plan`,
+      durationMonths,
+      fee,
+      durationDraft: String(durationMonths),
+      feeDraft: String(fee),
       badge: 'Custom',
-      subtitle: `Valid for ${nextIdx * 2} months`,
+      subtitle: `Valid for ${durationMonths} months`,
     };
     setEditablePlans([...editablePlans, newPlan]);
   };
@@ -455,7 +484,7 @@ export default function SettingsScreen() {
       }
       updateSettings({ notificationReminders: true });
     } else {
-      await cancelAllDueNotifications();
+      await syncDueNotifications([], false);
       updateSettings({ notificationReminders: false });
     }
   };
@@ -559,6 +588,7 @@ export default function SettingsScreen() {
       } else {
         const fileName = `Royal_Gym_Backup_${toLocalISODate(new Date())}.json`;
         const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+        let sharedViaSheet = false;
         try {
           await exportBackupToFile(fileUri, (p) => {
             setBackupProgressText(formatProgressLabel('Preparing', p));
@@ -566,6 +596,7 @@ export default function SettingsScreen() {
 
           const canShare = await Sharing.isAvailableAsync().catch(() => false);
           if (canShare) {
+            sharedViaSheet = true;
             await Sharing.shareAsync(fileUri, {
               mimeType: 'application/json',
               dialogTitle: 'Save Royal Gym Full Backup File',
@@ -583,7 +614,11 @@ export default function SettingsScreen() {
             });
           }
         } finally {
-          await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+          if (sharedViaSheet) {
+            scheduleDeferredCacheDelete(fileUri);
+          } else {
+            await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+          }
         }
       }
     } catch (err: unknown) {
@@ -711,8 +746,9 @@ export default function SettingsScreen() {
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (result.canceled) return;
+      if (result.canceled || !result.assets || result.assets.length === 0) return;
       const file = result.assets[0];
+      if (!file || !file.uri) return;
 
       // Clean up any previously picked cached file before storing the new selection
       if (pickedBackupFile?.uri && pickedBackupFile.uri !== file.uri) {
@@ -753,6 +789,9 @@ export default function SettingsScreen() {
   const buildLedgerCsv = () => buildLedgerCsvContent(payments);
 
   const executeSaveReportToDevice = async () => {
+    if (exportReportInFlightRef.current) return;
+    exportReportInFlightRef.current = true;
+    setIsExportingReport(true);
     const baseFileName = `Royal_Gym_Ledger_${toLocalISODate(new Date())}`;
     const cacheCsvUri = `${FileSystem.cacheDirectory}${baseFileName}.csv`;
     try {
@@ -776,7 +815,14 @@ export default function SettingsScreen() {
         baseFileName,
         'text/csv'
       );
-      await streamCopyFileToSafUri(cacheCsvUri, destUri);
+      try {
+        await streamCopyFileToSafUri(cacheCsvUri, destUri);
+      } catch (copyErr) {
+        await FileSystem.StorageAccessFramework.deleteAsync(destUri, { idempotent: true }).catch(
+          () => {}
+        );
+        throw copyErr;
+      }
 
       playTaptic('success');
       showAlert({
@@ -792,10 +838,15 @@ export default function SettingsScreen() {
       });
     } finally {
       await FileSystem.deleteAsync(cacheCsvUri, { idempotent: true }).catch(() => {});
+      exportReportInFlightRef.current = false;
+      setIsExportingReport(false);
     }
   };
 
   const executeShareReport = async () => {
+    if (exportReportInFlightRef.current) return;
+    exportReportInFlightRef.current = true;
+    setIsExportingReport(true);
     const csvContent = buildLedgerCsv();
     try {
       if (Platform.OS === 'web') {
@@ -815,6 +866,7 @@ export default function SettingsScreen() {
       } else {
         const fileName = `Royal_Gym_Ledger_${toLocalISODate(new Date())}.csv`;
         const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+        let sharedViaSheet = false;
         try {
           await FileSystem.writeAsStringAsync(fileUri, csvContent, {
             encoding: FileSystem.EncodingType.UTF8,
@@ -822,6 +874,7 @@ export default function SettingsScreen() {
 
           const canShare = await Sharing.isAvailableAsync().catch(() => false);
           if (canShare) {
+            sharedViaSheet = true;
             await Sharing.shareAsync(fileUri, {
               mimeType: 'text/csv',
               dialogTitle: 'Share Royal Gym Ledger CSV',
@@ -834,7 +887,11 @@ export default function SettingsScreen() {
             });
           }
         } finally {
-          await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+          if (sharedViaSheet) {
+            scheduleDeferredCacheDelete(fileUri);
+          } else {
+            await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+          }
         }
       }
     } catch (err: unknown) {
@@ -843,10 +900,14 @@ export default function SettingsScreen() {
         message: getErrorMessage(err, 'Could not export ledger report.'),
         type: 'error',
       });
+    } finally {
+      exportReportInFlightRef.current = false;
+      setIsExportingReport(false);
     }
   };
 
   const handleExportReport = async () => {
+    if (exportReportInFlightRef.current) return;
     playTaptic('medium');
     if (Platform.OS === 'android') {
       setLedgerExportSheetOpen(true);
@@ -1101,8 +1162,9 @@ export default function SettingsScreen() {
 
             {/* Export Ledger Report (CSV / Excel) */}
             <ScalePressable
-              style={styles.cellRow}
+              style={[styles.cellRow, isExportingReport && { opacity: 0.6 }]}
               onPress={handleExportReport}
+              disabled={isExportingReport}
               haptic="light"
             >
               <GlassIconBadge tone="emerald" style={styles.iconBoxSlot}>
@@ -1369,13 +1431,15 @@ export default function SettingsScreen() {
                         <Text style={styles.inputLabel}>MONTHS</Text>
                         <TextInput
                           style={styles.textInput}
-                          value={plan.durationMonths === 0 ? '' : plan.durationMonths.toString()}
+                          value={plan.durationDraft ?? String(plan.durationMonths)}
                           onChangeText={(text) => {
-                            const cleaned = text.replace(/[^0-9]/g, '').slice(0, 2);
-                            const nextVal = cleaned === '' ? 0 : Math.min(60, parseInt(cleaned, 10));
+                            const cleaned = text.replace(/[^0-9]/g, '').slice(0, 3);
+                            const nextVal = cleaned === '' ? NaN : parseInt(cleaned, 10);
                             setEditablePlans((prev) =>
                               prev.map((item, idx) =>
-                                idx === index ? { ...item, durationMonths: nextVal } : item
+                                idx === index
+                                  ? { ...item, durationMonths: nextVal, durationDraft: cleaned }
+                                  : item
                               )
                             );
                           }}
@@ -1388,14 +1452,14 @@ export default function SettingsScreen() {
                         <Text style={styles.inputLabel}>FEE (₹)</Text>
                         <TextInput
                           style={styles.textInput}
-                          value={plan.fee === 0 ? '' : plan.fee.toString()}
+                          value={plan.feeDraft ?? String(plan.fee)}
                           onChangeText={(text) => {
                             const sanitized = sanitizeMoneyInputText(text);
-                            const parsed = sanitized ? parseMoneyInput(sanitized, { allowZero: true }) : 0;
-                            const nextVal = parsed === null ? MAX_MONEY_AMOUNT : parsed;
+                            const parsed = sanitized ? parseMoneyInput(sanitized, { allowZero: true }) : NaN;
+                            const nextVal = parsed === null ? Number.MAX_SAFE_INTEGER : parsed;
                             setEditablePlans((prev) =>
                               prev.map((item, idx) =>
-                                idx === index ? { ...item, fee: nextVal } : item
+                                idx === index ? { ...item, fee: nextVal, feeDraft: sanitized } : item
                               )
                             );
                           }}
@@ -1504,7 +1568,7 @@ export default function SettingsScreen() {
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalOverlay}>
             <Pressable style={StyleSheet.absoluteFill} onPress={() => setActiveModal(null)} />
-            <View style={styles.modalSheet}>
+            <View style={[styles.modalSheet, { maxHeight: '88%' }]}>
               <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderLeft}>
@@ -1516,35 +1580,37 @@ export default function SettingsScreen() {
                 <ModalCloseButton onPress={() => setActiveModal(null)} />
               </View>
 
-              <Text style={styles.inputLabel}>MESSAGE TEMPLATE</Text>
-              <TextInput
-                style={[styles.textInput, { height: 110, textAlignVertical: 'top' }]}
-                value={whatsAppTemplateInput}
-                onChangeText={setWhatsAppTemplateInput}
-                placeholder="Enter message template: Hello {name}, your fee of {amount} is due for {gym}"
-                placeholderTextColor="#94A3B8"
-                multiline
-              />
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <Text style={styles.inputLabel}>MESSAGE TEMPLATE</Text>
+                <TextInput
+                  style={[styles.textInput, { height: 110, textAlignVertical: 'top' }]}
+                  value={whatsAppTemplateInput}
+                  onChangeText={setWhatsAppTemplateInput}
+                  placeholder="Enter message template: Hello {name}, your fee of {amount} is due for {gym}"
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                />
 
-              <Text style={styles.templateHelpText}>
-                Tap a variable below to insert it into your reminder message:
-              </Text>
-              <View style={styles.tagChipRow}>
-                {['{name}', '{amount}', '{gym}'].map((tag) => (
-                  <TouchableOpacity
-                    key={tag}
-                    style={styles.tagChip}
-                    onPress={() => {
-                      playTaptic('selection');
-                      setWhatsAppTemplateInput((prev) =>
-                        prev.endsWith(' ') || prev.length === 0 ? `${prev}${tag}` : `${prev} ${tag}`
-                      );
-                    }}
-                  >
-                    <Text style={styles.tagChipText}>+ {tag}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+                <Text style={styles.templateHelpText}>
+                  Tap a variable below to insert it into your reminder message:
+                </Text>
+                <View style={styles.tagChipRow}>
+                  {['{name}', '{amount}', '{gym}'].map((tag) => (
+                    <TouchableOpacity
+                      key={tag}
+                      style={styles.tagChip}
+                      onPress={() => {
+                        playTaptic('selection');
+                        setWhatsAppTemplateInput((prev) =>
+                          prev.endsWith(' ') || prev.length === 0 ? `${prev}${tag}` : `${prev} ${tag}`
+                        );
+                      }}
+                    >
+                      <Text style={styles.tagChipText}>+ {tag}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
 
               {modalError ? (
                 <View style={localStyles.modalErrorBanner}>
@@ -1638,7 +1704,7 @@ export default function SettingsScreen() {
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalOverlay}>
             <Pressable style={StyleSheet.absoluteFill} onPress={closeRestoreModal} />
-            <View style={styles.modalSheet}>
+            <View style={[styles.modalSheet, { maxHeight: '88%' }]}>
               <View style={styles.sheetHandle} />
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderLeft}>
@@ -1650,6 +1716,7 @@ export default function SettingsScreen() {
                 <ModalCloseButton onPress={closeRestoreModal} />
               </View>
 
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.modalSubHeader}>
                 Pick any exported .json backup file (supports 100 MB+ files via streaming).
               </Text>
@@ -1714,6 +1781,7 @@ export default function SettingsScreen() {
                   />
                 </>
               )}
+              </ScrollView>
 
               {modalError ? (
                 <View style={localStyles.modalErrorBanner}>

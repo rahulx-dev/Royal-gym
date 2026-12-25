@@ -105,6 +105,8 @@ const SegmentedTabButton: React.FC<SegmentedTabButtonProps> = ({
             isActive ? styles.tabLabelActive : styles.tabLabelInactive,
           ]}
           numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.82}
           ellipsizeMode="tail"
           allowFontScaling={false}
         >
@@ -331,7 +333,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     ...Platform.select({
       web: {
         cursor: 'pointer',
@@ -344,22 +346,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minWidth: 0,
     maxWidth: '100%',
-    gap: 3,
+    gap: 2,
   },
   indicatorDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     opacity: 0.75,
     flexShrink: 0,
   },
   indicatorDotActive: {
     opacity: 1,
-    transform: [{ scale: 1.18 }],
+    transform: [{ scale: 1.15 }],
   },
   tabLabel: {
-    fontSize: 13,
-    letterSpacing: -0.2,
+    fontSize: 12,
+    letterSpacing: -0.25,
     flexShrink: 1,
   },
   tabLabelActive: {
@@ -371,10 +373,10 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   countBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
-    borderRadius: 10,
-    minWidth: 18,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 9,
+    minWidth: 16,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -386,7 +388,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.05)',
   },
   countText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontFamily: Fonts.bold,
     fontVariant: ['tabular-nums'],
   },

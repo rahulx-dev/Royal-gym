@@ -13,7 +13,14 @@ export { SAFE_RASTER_DATA_URI_REGEX, sanitizeAvatarUri };
 const AVATAR_DIR = `${FileSystem.documentDirectory || ''}avatars/`;
 
 function isSafeAppScopedUri(uri: string, includeAppCache = false): boolean {
-  if (!uri || uri.includes('..')) return false;
+  if (!uri) return false;
+  let decoded = uri;
+  try {
+    decoded = decodeURIComponent(uri);
+  } catch {
+    return false;
+  }
+  if (uri.includes('..') || decoded.includes('..')) return false;
   if (AVATAR_DIR && uri.startsWith(AVATAR_DIR)) return true;
   if (!includeAppCache) return false;
 
@@ -126,7 +133,7 @@ export async function readAvatarAsBase64DataUri(localUri?: string | null): Promi
 
   try {
     if (Platform.OS !== 'web' && FileSystem.documentDirectory) {
-      if (!isSafeAppScopedUri(localUri, false)) {
+      if (!isSafeAppScopedUri(localUri, true)) {
         return null;
       }
       const base64 = await FileSystem.readAsStringAsync(localUri, {
@@ -267,6 +274,13 @@ export async function pickAvatarFromGallery(): Promise<string | null> {
  */
 export async function deleteLocalAvatarFile(uri?: string | null): Promise<void> {
   if (!uri || Platform.OS === 'web' || !FileSystem.documentDirectory) return;
+  let decoded = uri;
+  try {
+    decoded = decodeURIComponent(uri);
+  } catch {
+    return;
+  }
+  if (uri.includes('..') || decoded.includes('..')) return;
   if (uri.startsWith(AVATAR_DIR)) {
     try {
       await FileSystem.deleteAsync(uri, { idempotent: true });

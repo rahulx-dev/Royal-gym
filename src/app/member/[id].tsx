@@ -134,11 +134,15 @@ export default function MemberDetailScreen() {
     key: number;
   } | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const modalQueueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (undoTimerRef.current) {
         clearTimeout(undoTimerRef.current);
+      }
+      if (modalQueueTimerRef.current) {
+        clearTimeout(modalQueueTimerRef.current);
       }
     };
   }, []);
@@ -346,8 +350,17 @@ export default function MemberDetailScreen() {
 
   const handleUnarchive = () => {
     if (!member) return;
+    const ok = unarchiveMember(member.id);
+    if (!ok) {
+      playTaptic('warning');
+      showAlert({
+        title: 'Duplicate Phone Number',
+        message: `Cannot restore ${member.fullName} because another active member already uses +91 ${member.phone}.`,
+        type: 'warning',
+      });
+      return;
+    }
     playTaptic('success');
-    unarchiveMember(member.id);
     showAlert({
       title: 'Member Restored',
       message: `${member.fullName} has been restored to active members list.`,
@@ -419,7 +432,7 @@ export default function MemberDetailScreen() {
       return;
     }
 
-    if (feeNum > 0 && discountNum >= feeNum) {
+    if ((feeNum === 0 && discountNum > 0) || (feeNum > 0 && discountNum >= feeNum)) {
       setEditDialog({
         visible: true,
         title: 'Invalid Discount',
@@ -1140,6 +1153,7 @@ export default function MemberDetailScreen() {
           {member.history && member.history.length > 0 ? (
             member.history.map((item, idx) => {
               const isCleared = item.status === 'Cleared';
+              const isRefunded = (item.details || '').toUpperCase().includes('(REFUNDED)');
               return (
                 <View key={item.id || idx}>
                   <ScalePressable
@@ -1148,10 +1162,10 @@ export default function MemberDetailScreen() {
                     scaleTo={0.98}
                     haptic="none"
                   >
-                    <GlassIconBadge tone={isCleared ? 'emerald' : 'crimson'} size={38}>
+                    <GlassIconBadge tone={isCleared && !isRefunded ? 'emerald' : 'crimson'} size={38}>
                       <Receipt
                         size={17}
-                        color={isCleared ? TONE_ICON_COLOR.emerald : TONE_ICON_COLOR.crimson}
+                        color={isCleared && !isRefunded ? TONE_ICON_COLOR.emerald : TONE_ICON_COLOR.crimson}
                         strokeWidth={1.9}
                       />
                     </GlassIconBadge>
@@ -1168,20 +1182,31 @@ export default function MemberDetailScreen() {
 
                     <View style={styles.historyRight}>
                       <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={styles.historyAmount}>
+                        <Text
+                          style={[
+                            styles.historyAmount,
+                            isRefunded && { color: '#94A3B8', textDecorationLine: 'line-through' },
+                          ]}
+                        >
                           {formatRupees(
                             item.status === 'Pending'
                               ? item.remainingBalance ?? item.totalFee ?? (item.amount || 0)
+                              : isRefunded
+                              ? item.amount && item.amount > 0
+                                ? item.amount
+                                : item.totalFee || 0
                               : item.amount || 0
                           )}
                         </Text>
                         <Text
                           style={[
                             styles.historyStatusText,
-                            isCleared ? styles.historyStatusCleared : styles.historyStatusPending,
+                            isCleared && !isRefunded
+                              ? styles.historyStatusCleared
+                              : styles.historyStatusPending,
                           ]}
                         >
-                          {item.status}
+                          {isRefunded ? 'Refunded' : item.status}
                         </Text>
                       </View>
                       <View style={styles.chevronGlassPill}>
@@ -1214,7 +1239,10 @@ export default function MemberDetailScreen() {
         onRecord={async (mId, amount, mode, note) => {
           const receipt = await recordCustomPayment(mId, amount, mode, note);
           if (!receipt) return false;
-          setActiveReceiptSlip(receipt);
+          if (modalQueueTimerRef.current) clearTimeout(modalQueueTimerRef.current);
+          modalQueueTimerRef.current = setTimeout(() => {
+            setActiveReceiptSlip(receipt);
+          }, 280);
           return true;
         }}
       />
@@ -1256,14 +1284,6 @@ export default function MemberDetailScreen() {
         cancelText="Cancel"
         onConfirm={confirmWaiveFee}
         onCancel={() => setIsWaiveAlertOpen(false)}
-      />
-
-      {/* Edit Validation Alert */}
-      <RoyalAlertDialog
-        visible={editDialog.visible}
-        title={editDialog.title}
-        message={editDialog.message}
-        onConfirm={() => setEditDialog((prev) => ({ ...prev, visible: false }))}
       />
 
       {/* Photo Picker Bottom Action Sheet */}
@@ -1319,7 +1339,7 @@ export default function MemberDetailScreen() {
       >
         <KeyboardAvoidingView
           style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={styles.editSheetOverlay}>
             <Pressable style={StyleSheet.absoluteFill} onPress={() => setIsEditModalOpen(false)} />
@@ -1439,6 +1459,13 @@ export default function MemberDetailScreen() {
             </View>
           </View>
         </KeyboardAvoidingView>
+        <RoyalAlertDialog
+          inline
+          visible={editDialog.visible}
+          title={editDialog.title}
+          message={editDialog.message}
+          onConfirm={() => setEditDialog((prev) => ({ ...prev, visible: false }))}
+        />
       </Modal>
 
       {/* Chrome-Style 3s Bottom Undo Snackbar after wiping a due or advance */}

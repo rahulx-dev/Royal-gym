@@ -104,6 +104,12 @@ export default function OverviewScreen() {
     visible: false,
     memberName: '',
   });
+  const celebrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current);
+    };
+  }, []);
 
   const { activeMembers, pendingMembers, displayedPendingMembers, dueSoonCount } = useMemo(() => {
     const active: Member[] = [];
@@ -141,12 +147,15 @@ export default function OverviewScreen() {
     setQuickPayMember(null);
     if (receipt) {
       if (receipt.amount > 0) {
-        setCelebration({
-          visible: true,
-          amount: receipt.amount,
-          memberName: receipt.memberName,
-          receiptNumber: receipt.receiptNumber,
-        });
+        if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current);
+        celebrationTimerRef.current = setTimeout(() => {
+          setCelebration({
+            visible: true,
+            amount: receipt.amount,
+            memberName: receipt.memberName,
+            receiptNumber: receipt.receiptNumber,
+          });
+        }, 260);
       } else {
         playTaptic('success');
       }
@@ -734,12 +743,15 @@ export default function OverviewScreen() {
             const receipt = await recordCustomPayment(id, amt, m, note);
             if (!receipt) return false;
             setRecordMemberId(undefined);
-            setCelebration({
-              visible: true,
-              amount: receipt.amount,
-              memberName: receipt.memberName,
-              receiptNumber: receipt.receiptNumber,
-            });
+            if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current);
+            celebrationTimerRef.current = setTimeout(() => {
+              setCelebration({
+                visible: true,
+                amount: receipt.amount,
+                memberName: receipt.memberName,
+                receiptNumber: receipt.receiptNumber,
+              });
+            }, 260);
             return true;
           }}
         />
@@ -753,14 +765,17 @@ export default function OverviewScreen() {
             const res = await addMember(name, phone, plan, planFee, admFee, initPaid, mode, joiningDate, photoUri, discount, 0, paidUpToToday);
             if (!res) return false;
             const { member, receipt } = res;
-            setCelebration({
-              visible: true,
-              amount: receipt?.amount,
-              memberName: member.fullName,
-              receiptNumber: receipt?.receiptNumber,
-              title: initPaid > 0 ? 'Member Enrolled & Paid' : 'Member Enrolled!',
-              subtitle: initPaid > 0 ? undefined : 'Welcome to the Royal Family 🎉',
-            });
+            if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current);
+            celebrationTimerRef.current = setTimeout(() => {
+              setCelebration({
+                visible: true,
+                amount: receipt?.amount,
+                memberName: member.fullName,
+                receiptNumber: receipt?.receiptNumber,
+                title: initPaid > 0 ? 'Member Enrolled & Paid' : 'Member Enrolled!',
+                subtitle: initPaid > 0 ? undefined : 'Welcome to the Royal Family 🎉',
+              });
+            }, 260);
             return true;
           }}
         />

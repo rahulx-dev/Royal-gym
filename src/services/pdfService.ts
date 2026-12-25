@@ -3,7 +3,26 @@ import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { Member, GymSettings, FinancialStats, PaymentReceipt, PaymentTransaction } from '../types';
-import { formatRupees, formatDate, formatTime, getGymInitials } from '../utils/format';
+import { formatRupees, formatDate, formatTime, getGymInitials, getStandardIndian10Digit } from '../utils/format';
+
+const scheduleTempFileCleanup = (uri?: string | null) => {
+  if (!uri || Platform.OS === 'web') return;
+  const timer = setTimeout(() => {
+    FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+  }, 60_000);
+  const timerObj = timer as unknown as { unref?: () => void };
+  if (typeof timerObj?.unref === 'function') {
+    timerObj.unref();
+  }
+};
+
+const formatDisplayPhone = (phone?: string): string => {
+  const trimmed = (phone || '').trim();
+  if (!trimmed) return '—';
+  const std = getStandardIndian10Digit(trimmed);
+  if (/^\d{10}$/.test(std)) return `+91 ${std}`;
+  return trimmed.startsWith('+') ? trimmed : `+91 ${trimmed}`;
+};
 
 const escapeHtml = (str: string | number | undefined): string => {
   return String(str ?? '')
@@ -58,9 +77,11 @@ async function deliverPdf(html: string, title: string): Promise<void> {
     base64: false,
   });
 
+  let sharedViaSheet = false;
   try {
     const canShare = await Sharing.isAvailableAsync();
     if (canShare) {
+      sharedViaSheet = true;
       await Sharing.shareAsync(uri, {
         mimeType: 'application/pdf',
         dialogTitle: title,
@@ -70,7 +91,11 @@ async function deliverPdf(html: string, title: string): Promise<void> {
       await Print.printAsync({ html });
     }
   } finally {
-    await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    if (sharedViaSheet) {
+      scheduleTempFileCleanup(uri);
+    } else {
+      await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
   }
 }
 
@@ -89,6 +114,7 @@ async function savePdfHtmlToDevice(
     base64: false,
   });
 
+  let sharedViaSheet = false;
   try {
     if (Platform.OS === 'android') {
       let initialDirUri: string | undefined;
@@ -111,14 +137,22 @@ async function savePdfHtmlToDevice(
         baseFileName,
         'application/pdf'
       );
-      await FileSystem.StorageAccessFramework.writeAsStringAsync(destUri, base64Pdf, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
+      try {
+        await FileSystem.StorageAccessFramework.writeAsStringAsync(destUri, base64Pdf, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+      } catch (writeErr) {
+        await FileSystem.StorageAccessFramework.deleteAsync(destUri, { idempotent: true }).catch(
+          () => {}
+        );
+        throw writeErr;
+      }
       return true;
     }
 
     const canShare = await Sharing.isAvailableAsync();
     if (canShare) {
+      sharedViaSheet = true;
       await Sharing.shareAsync(uri, {
         mimeType: 'application/pdf',
         dialogTitle: webTitle,
@@ -129,7 +163,11 @@ async function savePdfHtmlToDevice(
     await Print.printAsync({ html });
     return true;
   } finally {
-    await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    if (sharedViaSheet) {
+      scheduleTempFileCleanup(uri);
+    } else {
+      await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
   }
 }
 
@@ -210,7 +248,7 @@ function buildMonthlyStatementHtml(params: MonthlyStatementPdfParams): string {
           <td style="font-family: monospace; font-weight: 700; color: #111827;">${escapeHtml(t.receiptNumber || '—')}</td>
           <td style="color: #4B5563; font-size: 11px;">${escapeHtml(t.dateStr)}${t.time ? ` <span style="color: #9CA3AF;">•</span> ${escapeHtml(t.time)}` : ''}</td>
           <td style="font-weight: 700; color: #111827;">${escapeHtml(t.memberName)}</td>
-          <td style="color: #4B5563; font-family: monospace;">${escapeHtml(t.memberPhone ? `+91 ${t.memberPhone}` : '—')}</td>
+          <td style="color: #4B5563; font-family: monospace;">${escapeHtml(formatDisplayPhone(t.memberPhone))}</td>
           <td style="color: #374151;">${escapeHtml(t.planName || t.periodLabel || 'Plan Fee')}</td>
           <td style="text-align: center;">
             <span style="display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 800; background: ${modeBg}; color: ${modeColor}; border: 1px solid ${modeBorder};">
@@ -248,7 +286,7 @@ function buildMonthlyStatementHtml(params: MonthlyStatementPdfParams): string {
           <td style="text-align: center; color: #6B7280; font-weight: 600;">${idx + 1}</td>
           <td style="font-family: monospace; font-weight: 700; color: #111827;">${escapeHtml(m.id || '—')}</td>
           <td style="font-weight: 700; color: #111827;">${escapeHtml(m.name)}</td>
-          <td style="color: #4B5563; font-family: monospace;">${escapeHtml(m.phone ? `+91 ${m.phone}` : '—')}</td>
+          <td style="color: #4B5563; font-family: monospace;">${escapeHtml(formatDisplayPhone(m.phone))}</td>
           <td style="color: #374151;">${escapeHtml(m.planName || 'Standard Plan')}</td>
           <td style="color: #4B5563; font-size: 11px;">${escapeHtml(m.dueDateStr || '—')}</td>
           <td style="text-align: center;">${statusBadge}</td>
@@ -473,7 +511,7 @@ function buildMonthlyStatementHtml(params: MonthlyStatementPdfParams): string {
           <div class="logo-circle">${escapeHtml(getGymInitials(settings.gymName))}</div>
           <div>
             <div class="gym-title">${escapeHtml((settings.gymName || 'ROYAL GYM').toUpperCase())}</div>
-            <div class="gym-sub">${escapeHtml(gymAddress)}${settings.phone ? ` • Tel: +91 ${escapeHtml(settings.phone)}` : ''}</div>
+            <div class="gym-sub">${escapeHtml(gymAddress)}${settings.phone ? ` • Tel: ${escapeHtml(formatDisplayPhone(settings.phone))}` : ''}</div>
           </div>
         </div>
         <div class="meta-right">
@@ -702,7 +740,7 @@ export async function generateAndShareGymReportPdf(params: {
         <tr>
           <td style="text-align: center; color: #6B7280; font-weight: 600;">${idx + 1}</td>
           <td style="font-weight: 700; color: #111827;">${escapeHtml(m.fullName)}</td>
-          <td style="color: #4B5563;">${escapeHtml(m.phone ? `+91 ${m.phone}` : '—')}</td>
+          <td style="color: #4B5563;">${escapeHtml(formatDisplayPhone(m.phone))}</td>
           <td style="color: #374151; font-weight: 500;">${escapeHtml(m.plan)}</td>
           <td style="color: #4B5563; font-family: monospace;">${escapeHtml(m.nextDueDate || '—')}</td>
           <td style="text-align: center;">
@@ -871,7 +909,7 @@ export async function generateAndShareGymReportPdf(params: {
           <div class="logo-circle">${escapeHtml(getGymInitials(settings.gymName))}</div>
           <div>
             <div class="gym-title">${escapeHtml((settings.gymName || 'ROYAL GYM').toUpperCase())}</div>
-            <div class="gym-sub">${escapeHtml(gymAddress)}${settings.phone ? ` • Tel: +91 ${escapeHtml(settings.phone)}` : ''}</div>
+            <div class="gym-sub">${escapeHtml(gymAddress)}${settings.phone ? ` • Tel: ${escapeHtml(formatDisplayPhone(settings.phone))}` : ''}</div>
           </div>
         </div>
         <div class="meta-right">
@@ -1024,11 +1062,11 @@ export async function generateThermalReceiptPdfUri(receipt: PaymentReceipt): Pro
         </div>
         <div class="divider"></div>
         <div class="section-label">F E E &nbsp; R E C E I P T</div>
-        ${receipt.purposeLabel ? `<div class="center" style="font-size: 11px; font-weight: 700; color: #374151; margin: -6px 0 12px; background: #F3F4F6; display: inline-block; padding: 3px 10px; border-radius: 999px;">${escapeHtml(receipt.purposeLabel)}</div>` : ''}
+        ${receipt.purposeLabel ? `<div style="text-align: center; margin: -6px 0 12px;"><span style="font-size: 11px; font-weight: 700; color: #374151; background: #F3F4F6; display: inline-block; padding: 3px 10px; border-radius: 999px;">${escapeHtml(receipt.purposeLabel)}</span></div>` : ''}
         <div class="row"><span class="label">Receipt No:</span><span class="val">${escapeHtml(receipt.receiptNumber)}</span></div>
         <div class="row"><span class="label">Date:</span><span class="val">${escapeHtml(receipt.date)}${receipt.time ? ` • ${escapeHtml(receipt.time)}` : ''}</span></div>
         <div class="row"><span class="label">Member:</span><span class="val">${escapeHtml(receipt.memberName)} (${escapeHtml(receipt.memberId)})</span></div>
-        <div class="row"><span class="label">Phone:</span><span class="val">${escapeHtml(receipt.phone || '—')}</span></div>
+        <div class="row"><span class="label">Phone:</span><span class="val">${escapeHtml(formatDisplayPhone(receipt.phone))}</span></div>
         <div class="row"><span class="label">Plan:</span><span class="val">${escapeHtml(receipt.plan)}${receipt.periodLabel ? ` — ${escapeHtml(receipt.periodLabel)}` : ''}</span></div>
         ${receipt.validityPeriod ? `<div class="row"><span class="label">Validity:</span><span class="val" style="color: #0066FF;">${escapeHtml(receipt.validityPeriod)}</span></div>` : ''}
         <div class="dashed"></div>

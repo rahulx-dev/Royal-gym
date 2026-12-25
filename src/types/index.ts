@@ -41,6 +41,7 @@ export interface Member {
   photoUri?: string;
   discount?: number;
   discountExplicit?: boolean;
+  joiningDiscount?: number;
   advanceCredit?: number;
   isArchived?: boolean;
   isAbsent?: boolean;
@@ -78,6 +79,7 @@ export interface PaymentTransaction {
   dateConfidence?: 'exact' | 'legacy' | 'unknown';
   previousNextDueDate?: string;
   previousLastBilledPeriod?: string;
+  isAdvancePayment?: boolean;
   cycleUnitFee?: number;
   settledPriorDue?: number;
   refundedAt?: string;

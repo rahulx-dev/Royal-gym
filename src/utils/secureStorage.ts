@@ -13,12 +13,14 @@ let secureAvailableCache: boolean | null = null;
 
 const isSecureStoreAvailable = async (): Promise<boolean> => {
   if (Platform.OS === 'web') return false;
-  if (secureAvailableCache !== null) return secureAvailableCache;
+  if (secureAvailableCache === true) return true;
   try {
-    secureAvailableCache = await SecureStore.isAvailableAsync();
-    return secureAvailableCache;
+    const available = await SecureStore.isAvailableAsync();
+    if (available) {
+      secureAvailableCache = true;
+    }
+    return available;
   } catch {
-    secureAvailableCache = false;
     return false;
   }
 };
@@ -29,8 +31,13 @@ export const setSecureItem = async (key: string, value: string): Promise<void> =
     if (Platform.OS !== 'web') {
       const secureAvailable = await isSecureStoreAvailable();
       if (secureAvailable) {
-        await SecureStore.setItemAsync(fullKey, value);
-        return;
+        try {
+          await SecureStore.setItemAsync(fullKey, value);
+          await AsyncStorage.removeItem(fullKey).catch(() => {});
+          return;
+        } catch (secureErr) {
+          console.warn(`SecureStore write failed for "${key}", falling back:`, secureErr);
+        }
       }
     }
     await AsyncStorage.setItem(fullKey, value);

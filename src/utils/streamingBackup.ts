@@ -651,6 +651,9 @@ export async function streamParseBackupFileUri(
       while (true) {
         const chunk = await handle.readBytes(chunkSize);
         if (chunk.length === 0) break;
+        if (processedBytes + chunk.length > MAX_BACKUP_FILE_BYTES) {
+          throw new Error('Backup file exceeds maximum safe limit (150 MB).');
+        }
         await pushChunk(chunk, totalBytes);
       }
     } finally {

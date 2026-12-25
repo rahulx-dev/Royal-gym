@@ -91,6 +91,7 @@ export default function RootIndex() {
   };
 
   const handleActivate = async () => {
+    if (isActivating) return;
     const trimmed = keyInput.trim();
     if (!trimmed) {
       setErrorMessage('Please enter your license activation key.');
@@ -138,7 +139,7 @@ export default function RootIndex() {
       <GlassScreenBackdrop />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}

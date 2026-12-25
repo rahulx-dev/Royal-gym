@@ -263,6 +263,12 @@ export default function PaymentsScreen() {
   }, [navigation]);
 
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
+  const modalQueueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (modalQueueTimerRef.current) clearTimeout(modalQueueTimerRef.current);
+    };
+  }, []);
   const activeMembers = useMemo(() => members.filter((m) => !m.isArchived), [members]);
 
   // Calculate current month display with offset
@@ -435,7 +441,9 @@ export default function PaymentsScreen() {
     if (isCurrentMonth) {
       return stats.settlementRatio.toFixed(1);
     }
-    if (monthTotalCollected <= 0) return '0.0';
+    if (monthTotalCollected <= 0) {
+      return totalOutstandingDues <= 0 ? '100.0' : '0.0';
+    }
     const target = monthTotalCollected + totalOutstandingDues;
     if (target <= 0) return '100.0';
     const ratio = Math.min(100, Math.max(0, (monthTotalCollected / target) * 100));
@@ -663,14 +671,20 @@ export default function PaymentsScreen() {
           </View>
 
           <TouchableOpacity
-            style={styles.monthArrow}
+            style={[styles.monthArrow, selectedMonthOffset >= 0 && { opacity: 0.35 }]}
+            disabled={selectedMonthOffset >= 0}
             onPress={() => {
+              if (selectedMonthOffset >= 0) return;
               playTaptic('selection');
-              setSelectedMonthOffset((prev) => prev + 1);
+              setSelectedMonthOffset((prev) => Math.min(0, prev + 1));
             }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <ChevronRight size={16} color="#64748B" strokeWidth={2.4} />
+            <ChevronRight
+              size={16}
+              color={selectedMonthOffset >= 0 ? '#CBD5E1' : '#64748B'}
+              strokeWidth={2.4}
+            />
           </TouchableOpacity>
         </View>
 
@@ -998,7 +1012,10 @@ export default function PaymentsScreen() {
           onRecord={async (id, amt, m, note) => {
             const receipt = await recordCustomPayment(id, amt, m, note);
             if (!receipt) return false;
-            setActiveReceiptSlip(receipt);
+            if (modalQueueTimerRef.current) clearTimeout(modalQueueTimerRef.current);
+            modalQueueTimerRef.current = setTimeout(() => {
+              setActiveReceiptSlip(receipt);
+            }, 280);
             return true;
           }}
         />
@@ -1025,7 +1042,9 @@ export default function PaymentsScreen() {
                     matchedTxn: selectedTxn,
                     durationMonths,
                     settings,
-                    isAdvance: /advance payment/i.test(matchedHistory?.details || ''),
+                    isAdvance:
+                      Boolean(selectedTxn.isAdvancePayment) ||
+                      /advance payment/i.test(matchedHistory?.details || ''),
                     periodLabel: matchedHistory?.monthYear || selectedTxn.periodLabel,
                     isInitialJoining: /initial payment/i.test(matchedHistory?.details || ''),
                   });

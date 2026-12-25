@@ -42,7 +42,7 @@ import { GlassScreenBackdrop } from '../../components/GlassScreenBackdrop';
 import { RoyalCrestLogo } from '../../components/GlassIconBadge';
 import { GlassPrimaryButton, GlassPillButton } from '../../constants/glass';
 import { Fonts } from '../../constants/typography';
-import { formatRupees } from '../../utils/format';
+import { cleanPhoneNumber, formatRupees, getStandardIndian10Digit } from '../../utils/format';
 import { getDaysUntilNextDue, isMemberDueSoon } from '../../utils/billing';
 import { resolveEffectiveMemberFilter } from '../../utils/stats';
 import { parseFlexibleDate } from '../../utils/migrations';
@@ -312,6 +312,12 @@ export default function MembersScreen() {
 
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
   const [queuedReceiptSlip, setQueuedReceiptSlip] = useState<PaymentReceipt | null>(null);
+  const modalQueueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (modalQueueTimerRef.current) clearTimeout(modalQueueTimerRef.current);
+    };
+  }, []);
   const [celebration, setCelebration] = useState<CelebrationEventState>({
     visible: false,
     memberName: '',
@@ -398,9 +404,15 @@ export default function MembersScreen() {
         return false;
       }
       if (!q) return true;
+      const rawDigits = cleanPhoneNumber(q);
+      const stdQueryPhone = rawDigits.length >= 6 ? getStandardIndian10Digit(rawDigits) : '';
+      const memberStdPhone = m.phone ? getStandardIndian10Digit(m.phone) : '';
       return Boolean(
         (m.fullName && m.fullName.toLowerCase().includes(q)) ||
-          (m.phone && m.phone.includes(q)) ||
+          (m.phone &&
+            (m.phone.includes(q) ||
+              (rawDigits && cleanPhoneNumber(m.phone).includes(rawDigits)) ||
+              (stdQueryPhone && memberStdPhone.includes(stdQueryPhone)))) ||
           (m.id && m.id.toLowerCase().includes(q))
       );
     });
@@ -694,7 +706,10 @@ export default function MembersScreen() {
             const receipt = await recordCustomPayment(id, amt, m, note);
             if (!receipt) return false;
             setRecordMemberId(undefined);
-            setActiveReceiptSlip(receipt);
+            if (modalQueueTimerRef.current) clearTimeout(modalQueueTimerRef.current);
+            modalQueueTimerRef.current = setTimeout(() => {
+              setActiveReceiptSlip(receipt);
+            }, 280);
             return true;
           }}
         />
@@ -760,7 +775,10 @@ export default function MembersScreen() {
             if (queuedReceiptSlip) {
               const nextReceipt = queuedReceiptSlip;
               setQueuedReceiptSlip(null);
-              setActiveReceiptSlip(nextReceipt);
+              if (modalQueueTimerRef.current) clearTimeout(modalQueueTimerRef.current);
+              modalQueueTimerRef.current = setTimeout(() => {
+                setActiveReceiptSlip(nextReceipt);
+              }, 280);
             }
           }}
         />

@@ -18,7 +18,7 @@ export default function TabsLayout() {
     }
   }, [isHydrated, isSessionUnlocked, router]);
 
-  if (isHydrated && !isSessionUnlocked) {
+  if (!isHydrated || !isSessionUnlocked) {
     return null;
   }
 

@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   TextInput,
+  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import {
@@ -285,6 +286,12 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
   };
 
   const handleConfirm = () => {
+    const clean = manualInput.replace(/[^0-9]/g, '');
+    if (clean.length > 0 && clean.length < 8) {
+      setManualError('Enter complete date as DD/MM/YYYY.');
+      playTaptic('warning');
+      return;
+    }
     if (manualError) {
       playTaptic('warning');
       return;
@@ -295,7 +302,11 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
   };
 
   return (
-    <Pressable style={styles.backdrop} onPress={onClose}>
+    <KeyboardAvoidingView
+      style={styles.backdrop}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       <Pressable style={styles.sheetContainer} onPress={(e) => e.stopPropagation()}>
         {/* iOS Sheet Drag Handle */}
         <View style={styles.dragHandle} />
@@ -540,7 +551,7 @@ const DatePickerSheetContent: React.FC<DatePickerSheetProps> = ({
           </TouchableOpacity>
         </View>
       </Pressable>
-    </Pressable>
+    </KeyboardAvoidingView>
   );
 };
 

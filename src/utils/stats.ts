@@ -5,7 +5,7 @@ import {
   getStandardIndian10Digit,
   toLocalISODate,
 } from './format';
-import { parsePaymentDate, resolveEffectivePlanFee } from './billing';
+import { isMemberBillingPaused, parsePaymentDate, resolveEffectivePlanFee } from './billing';
 import { parseFlexibleDate } from './migrations';
 
 /**
@@ -219,7 +219,7 @@ export const computeDueMembersForStatementMonth = (params: {
   for (let i = 0; i < members.length; i++) {
     const m = members[i];
     if (m.isArchived) continue;
-    if (m.isAbsent && absentMonthPolicy) continue;
+    if (isMemberBillingPaused(m, absentMonthPolicy)) continue;
 
     if (isCurrentMonth) {
       if (m.dueAmount <= 0) continue;
@@ -243,17 +243,26 @@ export const computeDueMembersForStatementMonth = (params: {
     let dueAmount = 0;
 
     if (monthHistoryItems.length > 0) {
-      const latestItem = monthHistoryItems[0];
-      const hasSettledItem = monthHistoryItems.some(
-        (h) => h.status === 'Cleared' || h.status === 'Waived'
+      const nonRefundHistory = monthHistoryItems.filter(
+        (h) => !h.id?.startsWith('HIS-REF') && !/\((?:REFUNDED|CANCELLED)\)/i.test(h.details || '')
       );
-      if (hasSettledItem || (latestItem.remainingBalance ?? 0) <= 0) continue;
+      const latestItem = nonRefundHistory[0] || monthHistoryItems[0];
+      if (
+        !latestItem ||
+        latestItem.status === 'Cleared' ||
+        latestItem.status === 'Waived' ||
+        (latestItem.remainingBalance ?? 0) <= 0
+      ) {
+        continue;
+      }
       dueAmount = Math.max(0, latestItem.remainingBalance ?? 0);
     } else {
-      if (m.nextDueDate && m.nextDueDate.slice(0, 7) > targetMonthIso) continue;
+      if (m.nextDueDate && m.nextDueDate.slice(0, 7) > targetMonthIso && m.dueAmount <= 0) {
+        continue;
+      }
       const durationMonths = m.planDurationMonths || 1;
       const wasDueThisMonth = Boolean(m.nextDueDate && m.nextDueDate.slice(0, 7) <= targetMonthIso);
-      if (durationMonths > 1 && !wasDueThisMonth) continue;
+      if (durationMonths > 1 && m.dueAmount <= 0 && !wasDueThisMonth) continue;
 
       const expectedFee = Math.max(
         0,

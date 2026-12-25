@@ -77,11 +77,11 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
   };
 
   const trimmedPhone = (member.phone || '').trim();
+  const validWaPhone = getWhatsAppPhone(trimmedPhone);
 
   const handleSendWhatsApp = async () => {
-    playTaptic('success');
-    const phone = getWhatsAppPhone(trimmedPhone);
-    if (!phone) {
+    if (!validWaPhone) {
+      playTaptic('warning');
       setAlertDialog({
         visible: true,
         title: 'No Phone Number',
@@ -89,8 +89,9 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
       });
       return;
     }
+    playTaptic('success');
 
-    const result = await openWhatsAppChat(phone, message);
+    const result = await openWhatsAppChat(validWaPhone, message);
     if (result !== 'failed') {
       onClose();
       return;
@@ -161,8 +162,8 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
           {/* Action Button */}
           <TouchableOpacity
             onPress={handleSendWhatsApp}
-            disabled={!trimmedPhone}
-            style={[styles.sendButton, !trimmedPhone && { opacity: 0.45 }]}
+            disabled={!validWaPhone}
+            style={[styles.sendButton, !validWaPhone && { opacity: 0.45 }]}
             activeOpacity={0.85}
           >
             <LottieView

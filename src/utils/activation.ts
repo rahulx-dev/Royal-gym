@@ -219,7 +219,12 @@ export function verifyActivationCode(
   if (!enteredCode) return false;
 
   // Emergency Master Key Check via cryptographically secure SHA-256 hash comparison
-  if (sha256Hex(enteredCode.trim().toUpperCase()) === MASTER_ACTIVATION_KEY_HASH) {
+  const normalizedMasterInput = enteredCode.trim().toUpperCase();
+  const compactMasterInput = normalizedMasterInput.replace(/[-\s]/g, '');
+  if (
+    sha256Hex(normalizedMasterInput) === MASTER_ACTIVATION_KEY_HASH ||
+    sha256Hex(compactMasterInput) === MASTER_ACTIVATION_KEY_HASH
+  ) {
     return true;
   }
 

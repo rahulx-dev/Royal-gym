@@ -170,8 +170,10 @@ export function getStandardIndian10Digit(phone?: string | null): string {
  * - Core 10-digit number must start with 6, 7, 8, or 9
  */
 export function isValidIndianPhone(phone?: string | null): boolean {
-  const standard10 = getStandardIndian10Digit(phone);
-  if (!standard10) return true; // Optional
+  const trimmed = String(phone ?? '').trim();
+  if (!trimmed) return true; // Optional
+  const standard10 = getStandardIndian10Digit(trimmed);
+  if (!standard10) return false;
   return /^[6-9]\d{9}$/.test(standard10);
 }
 
@@ -290,7 +292,13 @@ export function sanitizeAvatarUri(uri?: string | null): string | undefined {
     return `${prefix}${cleanB64}`;
   }
   if (/^(?:file|content|ph|assets-library):\/\//i.test(trimmed)) {
-    if (trimmed.includes('..')) return undefined;
+    let decoded = trimmed;
+    try {
+      decoded = decodeURIComponent(trimmed);
+    } catch {
+      return undefined;
+    }
+    if (trimmed.includes('..') || decoded.includes('..')) return undefined;
     return trimmed;
   }
   return undefined;

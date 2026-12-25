@@ -25,8 +25,10 @@ import {
 } from 'lucide-react-native';
 import { Member, PaymentMode } from '../types';
 import {
+  cleanPhoneNumber,
   formatRupees,
   formatDate,
+  getStandardIndian10Digit,
   parseMoneyInput,
   sanitizeMoneyInputText,
 } from '../utils/format';
@@ -86,7 +88,7 @@ const PickerMemberRow = memo<PickerMemberRowProps>(({ member: m, isSelected, onS
           {m.fullName}
         </Text>
         <Text style={styles.rowMemberSub} numberOfLines={1}>
-          +91 {m.phone || 'No phone'} • {m.plan}
+          {m.phone ? `+91 ${m.phone}` : 'No phone'} • {m.plan}
         </Text>
       </View>
 
@@ -170,7 +172,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         0,
         resolveEffectivePlanFee(m.planFee, settings.monthlyFee) - (m.discount || 0)
       );
-      setAmountStr(String(netPlan));
+      setAmountStr(netPlan > 0 ? String(netPlan) : '');
     } else {
       setAmountStr('');
     }
@@ -217,12 +219,19 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     const baseList = pickerFilter === 'PENDING' ? pendingMembers : activeMembers;
     if (!deferredSearchQuery.trim()) return baseList;
     const q = deferredSearchQuery.toLowerCase().trim();
-    return baseList.filter(
-      (m) =>
+    const rawDigits = cleanPhoneNumber(q);
+    const stdQueryPhone = rawDigits.length >= 6 ? getStandardIndian10Digit(rawDigits) : '';
+    return baseList.filter((m) => {
+      const memberStdPhone = m.phone ? getStandardIndian10Digit(m.phone) : '';
+      return Boolean(
         (m.fullName && m.fullName.toLowerCase().includes(q)) ||
-        (m.phone && m.phone.toLowerCase().includes(q)) ||
-        (m.id && m.id.toLowerCase().includes(q))
-    );
+          (m.phone &&
+            (m.phone.toLowerCase().includes(q) ||
+              (rawDigits && cleanPhoneNumber(m.phone).includes(rawDigits)) ||
+              (stdQueryPhone && memberStdPhone.includes(stdQueryPhone)))) ||
+          (m.id && m.id.toLowerCase().includes(q))
+      );
+    });
   }, [activeMembers, pendingMembers, pickerFilter, deferredSearchQuery]);
 
   const handleSelectMember = useCallback((member: Member) => {
@@ -235,7 +244,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         0,
         resolveEffectivePlanFee(member.planFee, settings.monthlyFee) - (member.discount || 0)
       );
-      setAmountStr(String(netPlan));
+      setAmountStr(netPlan > 0 ? String(netPlan) : '');
     }
     setIsPickerOpen(false);
     setSearchQuery('');
@@ -543,7 +552,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                           {selectedMember.fullName}
                         </Text>
                         <Text style={styles.selectedMemberSub} numberOfLines={1}>
-                          +91 {selectedMember.phone || 'No phone'} • {selectedMember.plan || 'Standard'}
+                          {selectedMember.phone ? `+91 ${selectedMember.phone}` : 'No phone'} • {selectedMember.plan || 'Standard'}
                         </Text>
                         <View style={styles.dueBadgeRow}>
                           {selectedMember.dueAmount > 0 ? (
@@ -656,7 +665,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                             resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -
                               (selectedMember.discount || 0)
                           );
-                          setAmountStr(netFee.toString());
+                          setAmountStr(netFee > 0 ? netFee.toString() : '');
                         }}
                         haptic="light"
                       >
@@ -846,7 +855,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                             resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -
                               (selectedMember.discount || 0)
                           );
-                          setAmountStr(netFee.toString());
+                          setAmountStr(netFee > 0 ? netFee.toString() : '');
                         }}
                       >
                         <Text style={styles.amtChipAdvanceText}>

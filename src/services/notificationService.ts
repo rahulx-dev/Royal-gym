@@ -6,6 +6,7 @@ import {
 } from 'expo-notifications';
 import { Platform } from 'react-native';
 import { Member } from '../types';
+import { isMemberBillingPaused } from '../utils/billing';
 
 export const NOTIFICATION_CHANNEL_ID = 'royal-gym-dues';
 
@@ -106,15 +107,23 @@ const runSerializedNotificationSync = async (
     return false;
   }
 
-  const hasPermission = await requestNotificationPermission();
-  if (!hasPermission) return false;
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') {
+      await cancelAllDueNotifications();
+      return false;
+    }
+    await setupNotificationChannel();
+  } catch {
+    return false;
+  }
 
   await cancelAllDueNotifications();
 
   const dueOrOverdue = members.filter(
     (m) =>
       !m.isArchived &&
-      (!absentMonthPolicy || !m.isAbsent) &&
+      !isMemberBillingPaused(m, absentMonthPolicy) &&
       m.status !== 'PAID' &&
       m.dueAmount > 0
   );
@@ -203,7 +212,7 @@ export const sendImmediateDueNotification = async (
         priority: AndroidNotificationPriority.HIGH,
         data: { type: 'immediate_fee_due' },
       },
-      trigger: null,
+      trigger: Platform.OS === 'android' ? { channelId: NOTIFICATION_CHANNEL_ID } : null,
     });
   } catch (err) {
     console.warn('Failed to send immediate notification:', err);

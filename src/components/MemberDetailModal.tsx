@@ -183,7 +183,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   const handleCall = async () => {
-    if (!member.phone.trim()) {
+    const phoneTrimmed = (member.phone || '').trim();
+    if (!phoneTrimmed) {
       setAlertDialog({
         visible: true,
         title: 'No Phone',
@@ -193,7 +194,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
     playTaptic('light');
     try {
-      const cleanPhone = member.phone.replace(/[^0-9+]/g, '');
+      const cleanPhone = phoneTrimmed.replace(/[^0-9+]/g, '');
       const url = `tel:${cleanPhone}`;
       await Linking.openURL(url);
     } catch {
@@ -206,7 +207,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   };
 
   const handleSMS = async () => {
-    if (!member.phone.trim()) {
+    const phoneTrimmed = (member.phone || '').trim();
+    if (!phoneTrimmed) {
       setAlertDialog({
         visible: true,
         title: 'No Phone',
@@ -216,7 +218,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     }
     playTaptic('light');
     try {
-      const cleanPhone = member.phone.replace(/[^0-9+]/g, '');
+      const cleanPhone = phoneTrimmed.replace(/[^0-9+]/g, '');
       const url = `sms:${cleanPhone}`;
       await Linking.openURL(url);
     } catch {
@@ -415,7 +417,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
             {/* Quick Action Circle Buttons (Call, WhatsApp, SMS, Remove) */}
             <View style={styles.actionCirclesRow}>
-              <ScalePressable disabled={!member.phone.trim()} style={[styles.actionCircleItem, !member.phone.trim() && styles.disabledAction]} onPress={handleCall} haptic="light">
+              <ScalePressable disabled={!(member.phone || '').trim()} style={[styles.actionCircleItem, !(member.phone || '').trim() && styles.disabledAction]} onPress={handleCall} haptic="light">
                 <View style={styles.actionCircle}>
                   <Phone size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
@@ -423,8 +425,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               </ScalePressable>
 
               <ScalePressable
-                style={[styles.actionCircleItem, !member.phone.trim() && styles.disabledAction]}
-                disabled={!member.phone.trim()}
+                style={[styles.actionCircleItem, !(member.phone || '').trim() && styles.disabledAction]}
+                disabled={!(member.phone || '').trim()}
                 onPress={() => onOpenReminder(member)}
                 haptic="light"
               >
@@ -434,7 +436,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <Text style={styles.actionCircleLabel}>WhatsApp</Text>
               </ScalePressable>
 
-              <ScalePressable disabled={!member.phone.trim()} style={[styles.actionCircleItem, !member.phone.trim() && styles.disabledAction]} onPress={handleSMS} haptic="light">
+              <ScalePressable disabled={!(member.phone || '').trim()} style={[styles.actionCircleItem, !(member.phone || '').trim() && styles.disabledAction]} onPress={handleSMS} haptic="light">
                 <View style={styles.actionCircle}>
                   <MessageSquare size={20} color="#1D1D1F" strokeWidth={2.2} />
                 </View>
@@ -470,7 +472,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 </Text>
               </ScalePressable>
 
-              {member.phone.trim() && hasDue && (
+              {Boolean((member.phone || '').trim()) && hasDue && (
                 <ScalePressable
                   style={styles.secondaryWaBtn}
                   onPress={() => onOpenReminder(member)}
@@ -850,7 +852,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   <TextInput
                     style={styles.editTextInput}
                     value={editDiscount}
-                    onChangeText={setEditDiscount}
+                    onChangeText={(v) => setEditDiscount(sanitizeMoneyInputText(v))}
                     placeholder="Enter discount in ₹ (optional)"
                     placeholderTextColor="#94A3B8"
                     keyboardType="numeric"
