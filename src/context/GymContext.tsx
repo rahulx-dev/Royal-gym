@@ -123,6 +123,16 @@ const DB_PRE_RESTORE_FILE_URI = FileSystem.documentDirectory
   : '';
 const STORAGE_KEY_PRE_RESTORE = '@royal_gym_pre_restore_v3';
 
+function parseStoredLedger(raw: string): DatabaseEnvelope {
+  const value = JSON.parse(raw);
+  if (value?.version !== 3 || !Array.isArray(value.members) || !Array.isArray(value.payments) ||
+      (value.memberCount != null && value.memberCount !== value.members.length) ||
+      (value.paymentCount != null && value.paymentCount !== value.payments.length)) {
+    throw new Error('Incomplete stored ledger');
+  }
+  return value;
+}
+
 async function readDatabaseEnvelopeFromFileSafe(): Promise<DatabaseEnvelope | null> {
   if (Platform.OS === 'web' || !DB_FILE_URI) return null;
   const tryParsePath = async (uri: string): Promise<DatabaseEnvelope | null> => {
@@ -145,28 +155,18 @@ async function readDatabaseEnvelopeFromFileSafe(): Promise<DatabaseEnvelope | nu
     const raw = await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.UTF8,
     });
-    const parsed = JSON.parse(raw) as DatabaseEnvelope;
-    if (parsed && parsed.version === 3 && Array.isArray(parsed.members)) {
-      return parsed;
-    }
-    return null;
+    return parseStoredLedger(raw);
   };
 
   try {
     const primary = await tryParsePath(DB_FILE_URI);
     if (primary) return primary;
-  } catch (err) {
-    console.warn('FileSystem primary DB read failed, checking backup temp:', err);
+  } catch (error) {
+    const temp = DB_TMP_FILE_URI && await tryParsePath(DB_TMP_FILE_URI);
+    if (temp) return temp;
+    throw error;
   }
-
-  if (DB_TMP_FILE_URI) {
-    try {
-      return await tryParsePath(DB_TMP_FILE_URI);
-    } catch (err) {
-      console.warn('FileSystem temp DB read failed:', err);
-    }
-  }
-  return null;
+  return DB_TMP_FILE_URI ? tryParsePath(DB_TMP_FILE_URI) : null;
 }
 
 async function writeDatabaseEnvelopeAtomically(envelope: DatabaseEnvelope): Promise<boolean> {
@@ -342,6 +342,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const settingsRef = useRef<GymSettings>(INITIAL_SETTINGS);
   const skipNextAutoSyncRef = useRef(false);
   const paymentActionInFlightRef = useRef(false);
+  const lastWriteTime = useRef(0);
   const storageReadBlockedRef = useRef(false);
   const lastNotificationSigRef = useRef<string>('');
   const clearStorageWarning = useCallback(() => setStorageWarning(null), []);
@@ -413,7 +414,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ): Promise<boolean> => {
       const coordinator = getPersistenceCoordinator();
       coordinator.setReadBlocked(storageReadBlockedRef.current);
-      return coordinator.enqueueImmediate(envelope, {
+      lastWriteTime.current = Math.max(Date.now(), lastWriteTime.current + 1);
+      return coordinator.enqueueImmediate({ ...envelope, timestamp: new Date(lastWriteTime.current).toISOString() }, {
         forceReplace,
         allowWhenReadBlocked,
       });
@@ -566,27 +568,33 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         }
 
-        const [
-          fileEnv,
-          storedEnvelope,
-          storedMembers,
-          storedPayments,
-          storedSettings,
-          storedReceiptSeq,
-          storedMemberSeq,
-          storedOverflowMarker,
-        ] = sqliteEnv
-          ? [null, null, null, null, null, null, null, null]
-          : await Promise.all([
-              readDatabaseEnvelopeFromFileSafe().catch(() => null),
-              AsyncStorage.getItem(STORAGE_KEY_DATABASE_V3).catch(() => null),
-              AsyncStorage.getItem(STORAGE_KEY_MEMBERS).catch(() => null),
-              AsyncStorage.getItem(STORAGE_KEY_PAYMENTS).catch(() => null),
-              AsyncStorage.getItem(STORAGE_KEY_SETTINGS).catch(() => null),
-              AsyncStorage.getItem(STORAGE_KEY_RECEIPT_SEQ).catch(() => null),
-              AsyncStorage.getItem(STORAGE_KEY_MEMBER_SEQ).catch(() => null),
-              AsyncStorage.getItem(STORAGE_KEY_DATABASE_OVERFLOW).catch(() => null),
-            ]);
+        // SQLite can still open after a failed transaction was saved to a fallback.
+        // Compare durable snapshots before considering any older v2 keys.
+        const [fileEnv, storedEnvelope] = await Promise.all([
+          readDatabaseEnvelopeFromFileSafe(),
+          AsyncStorage.getItem(STORAGE_KEY_DATABASE_V3),
+        ]);
+        const asyncEnv = storedEnvelope === null ? null : parseStoredLedger(storedEnvelope);
+        let chosenEnvelope = sqliteEnv;
+        for (const candidate of [fileEnv, asyncEnv]) {
+          if (!candidate) continue;
+          const time = Date.parse(candidate.timestamp);
+          if (!chosenEnvelope || (Number.isFinite(time) &&
+              (!Number.isFinite(Date.parse(chosenEnvelope.timestamp)) || time > Date.parse(chosenEnvelope.timestamp)))) {
+            chosenEnvelope = candidate;
+          }
+        }
+        lastWriteTime.current = Date.parse(chosenEnvelope?.timestamp || '') || 0;
+        const loadedFromSqlite = Boolean(sqliteEnv && chosenEnvelope === sqliteEnv);
+        const [storedMembers, storedPayments, storedSettings, storedReceiptSeq, storedMemberSeq, storedOverflowMarker] =
+          chosenEnvelope ? [] : await Promise.all([
+            AsyncStorage.getItem(STORAGE_KEY_MEMBERS),
+            AsyncStorage.getItem(STORAGE_KEY_PAYMENTS),
+            AsyncStorage.getItem(STORAGE_KEY_SETTINGS),
+            AsyncStorage.getItem(STORAGE_KEY_RECEIPT_SEQ),
+            AsyncStorage.getItem(STORAGE_KEY_MEMBER_SEQ),
+            AsyncStorage.getItem(STORAGE_KEY_DATABASE_OVERFLOW),
+          ]);
 
         let rawMembers = INITIAL_MEMBERS;
         let rawPayments = INITIAL_PAYMENTS;
@@ -594,41 +602,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let rawReceiptSeq = 1001;
         let rawMemberSeq = 101;
         let loadedFromEnvelope = false;
-        let loadedFromSqlite = false;
-
-        const parseValidEnvelope = (rawStr: string | null): DatabaseEnvelope | null => {
-          if (!rawStr) return null;
-          try {
-            const parsed = JSON.parse(rawStr) as DatabaseEnvelope;
-            if (parsed && parsed.version === 3 && Array.isArray(parsed.members)) {
-              return parsed;
-            }
-          } catch (err) {
-            console.warn('Failed to parse database envelope:', err);
-          }
-          return null;
-        };
-
-        const asyncEnv = parseValidEnvelope(storedEnvelope);
-
-        let chosenEnvelope: DatabaseEnvelope | null = null;
-        if (sqliteEnv) {
-          chosenEnvelope = sqliteEnv;
-          loadedFromSqlite = true;
-        } else if (fileEnv && asyncEnv) {
-          const fileTs = Date.parse(fileEnv.timestamp || '');
-          const asyncTs = Date.parse(asyncEnv.timestamp || '');
-          if (!Number.isNaN(asyncTs) && (Number.isNaN(fileTs) || asyncTs > fileTs)) {
-            chosenEnvelope = asyncEnv;
-          } else {
-            chosenEnvelope = fileEnv;
-          }
-        } else if (fileEnv) {
-          chosenEnvelope = fileEnv;
-        } else if (asyncEnv) {
-          chosenEnvelope = asyncEnv;
-        }
-
         if (chosenEnvelope) {
           loadedFromEnvelope = true;
           rawMembers = chosenEnvelope.members;
@@ -665,39 +638,22 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (!loadedFromEnvelope) {
-          // Fallback legacy migration from v2 keys (isolated try/catch per key)
-          if (storedMembers) {
-            try {
-              const parsed = JSON.parse(storedMembers);
-              if (Array.isArray(parsed)) rawMembers = parsed;
-            } catch (err) {
-              console.warn('Failed to parse legacy storedMembers:', err);
-            }
+          if (storedMembers != null) {
+            rawMembers = JSON.parse(storedMembers);
+            if (!Array.isArray(rawMembers)) throw new Error('Invalid legacy member records');
           }
-          if (storedPayments) {
-            try {
-              const parsedP = JSON.parse(storedPayments);
-              if (Array.isArray(parsedP)) rawPayments = parsedP;
-            } catch (err) {
-              console.warn('Failed to parse legacy storedPayments:', err);
-            }
+          if (storedPayments != null) {
+            rawPayments = JSON.parse(storedPayments);
+            if (!Array.isArray(rawPayments)) throw new Error('Invalid legacy payment records');
           }
-          if (storedSettings) {
-            try {
-              const parsed = JSON.parse(storedSettings);
-              if (parsed && typeof parsed === 'object') {
-                rawSettings = {
-                  ...INITIAL_SETTINGS,
-                  ...parsed,
-                  plans:
-                    parsed.plans && Array.isArray(parsed.plans) && parsed.plans.length > 0
-                      ? parsed.plans
-                      : DEFAULT_PLANS,
-                };
-              }
-            } catch (err) {
-              console.warn('Failed to parse legacy storedSettings:', err);
-            }
+          if (storedSettings != null) {
+            const parsed = JSON.parse(storedSettings);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid legacy settings');
+            rawSettings = {
+              ...INITIAL_SETTINGS,
+              ...parsed,
+              plans: Array.isArray(parsed.plans) && parsed.plans.length ? parsed.plans : DEFAULT_PLANS,
+            };
           }
           if (storedReceiptSeq) {
             const num = parseInt(storedReceiptSeq, 10);
@@ -832,6 +788,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     const coordinator = getPersistenceCoordinator();
     coordinator.setReadBlocked(storageReadBlockedRef.current);
+    lastWriteTime.current = Math.max(Date.now(), lastWriteTime.current + 1);
+    envelope.timestamp = new Date(lastWriteTime.current).toISOString();
     coordinator.scheduleDebounced(envelope, 120);
   }, [members, payments, settings, receiptSeq, memberSeq, isHydrated, enqueueEnvelopeWrite, getPersistenceCoordinator]);
 
