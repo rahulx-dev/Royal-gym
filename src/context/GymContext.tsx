@@ -650,6 +650,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
+        if (rawSettings.plans.some(p => !p || typeof p.name !== 'string')) {
+          const plans = sanitizeImportedSettings(rawSettings).plans;
+          rawSettings = { ...rawSettings, plans: plans?.length ? plans : DEFAULT_PLANS };
+        }
         const migrated = migrateToV3({
           members: rawMembers,
           payments: rawPayments,

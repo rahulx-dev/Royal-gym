@@ -115,7 +115,9 @@ export const resolvePlanDurationMonths = (
     return existingDuration;
   }
   const cleanName = (planName || '').trim().toLowerCase();
-  const matchedPlan = settings?.plans?.find((p) => p.name.trim().toLowerCase() === cleanName);
+  const matchedPlan = Array.isArray(settings?.plans)
+    ? settings.plans.find(p => typeof p?.name === 'string' && p.name.trim().toLowerCase() === cleanName)
+    : undefined;
   if (matchedPlan && matchedPlan.durationMonths > 0) {
     return matchedPlan.durationMonths;
   }
@@ -243,11 +245,28 @@ export const migrateToV3 = (raw: {
   const healedPaymentTotalFeeById = new Map<string, number>();
   let didHealLegacyData = false;
 
+  // Reserve existing keys before generating any, including keys in later rows.
+  function legacyKey(prefix: string, keys: unknown[]) {
+    const reserved = new Set(keys.map(key => toCleanString(key)));
+    let cursor = 1;
+    return (value: unknown, index: number) => {
+      const key = toCleanString(value);
+      if (key) return key;
+      cursor = Math.max(cursor, index + 1);
+      while (reserved.has(prefix + cursor)) cursor++;
+      didHealLegacyData = true;
+      return prefix + cursor++;
+    };
+  }
+  const memberId = legacyKey('MEM-', Array.isArray(raw.members) ? raw.members.map(m => m?.id) : []);
+  const paymentId = legacyKey('PAY-', rawPaymentsList.map(p => p?.id));
+  const receipt = legacyKey('RG-', rawPaymentsList.map(p => p?.receiptNumber));
+
   // 1. Migrate Members
   const migratedMembers: Member[] = (Array.isArray(raw.members) ? raw.members : [])
     .filter((m): m is Member => Boolean(m && typeof m === 'object'))
     .map((m, index) => {
-      const id = toCleanString(m.id, `MEM-${index + 1}`);
+      const id = memberId(m.id, index);
       const fullName = toCleanString(
         m.fullName,
         toCleanString((m as { name?: unknown }).name, 'Member')
@@ -288,7 +307,17 @@ export const migrateToV3 = (raw: {
       }
 
       const rawHistory = Array.isArray(m.history)
-        ? m.history.filter((h): h is MemberHistoryItem => Boolean(h && typeof h === 'object'))
+        ? m.history.filter((h): h is MemberHistoryItem => Boolean(h && typeof h === 'object' && !Array.isArray(h)))
+            .map((h, i) => ({
+              ...h,
+              id: toCleanString(h.id, id + '-history-' + i),
+              details: typeof h.details === 'string' ? h.details : '',
+              date: toCleanString(h.date),
+              monthYear: toCleanString(h.monthYear),
+              amount: toFiniteNumber(h.amount),
+              receiptNumber: toCleanString(h.receiptNumber) || undefined,
+              planName: toCleanString(h.planName) || undefined,
+            }))
         : [];
       let normalizedDue = Math.max(0, toFiniteNumber(m.dueAmount, 0));
       let normalizedStatus: PaymentStatus =
@@ -665,10 +694,13 @@ export const migrateToV3 = (raw: {
 
       return {
         ...p,
-        id: toCleanString(p.id, `PAY-${index + 1}`),
-        receiptNumber: toCleanString(p.receiptNumber, `RG-${index + 1}`),
+        id: paymentId(p.id, index),
+        receiptNumber: receipt(p.receiptNumber, index),
         memberId: toCleanString(p.memberId, ''),
         memberName,
+        periodLabel: toCleanString(p.periodLabel) || undefined,
+        planName: toCleanString(p.planName) || undefined,
+        subMode: toCleanString(p.subMode) || undefined,
         memberPhone: toCleanString(p.memberPhone, ''),
         memberInitials: toCleanString(p.memberInitials, buildInitials(memberName)).slice(0, 3).toUpperCase(),
         dateStr,
