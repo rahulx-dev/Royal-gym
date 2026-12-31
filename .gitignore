@@ -35,6 +35,10 @@ yarn-error.*
 # local env files
 .env
 .env*.local
+.env.*
+!.env.example
+credentials.json
+*.pfx
 
 # typescript
 *.tsbuildinfo
@@ -60,6 +64,10 @@ new/
 logo/
 dist-review/
 *.apk
+*.aab
+*.ipa
+*.apks
+*.xcarchive/
 
 # local-only secrets and keys
 *.local.*
