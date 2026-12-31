@@ -1128,11 +1128,7 @@ export const resolveSyncedAnchorForStoredDue = (options: {
 
   if (cyclesAlreadyInDue <= 1) return baseAnchor;
 
-  let synced = baseAnchor;
-  for (let i = 0; i < cyclesAlreadyInDue - 1; i++) {
-    synced = calculateNextDueDate(synced, durationMonths, dueDatePolicy, preferredDay);
-  }
-  return synced;
+  return calculateNextDueDate(baseAnchor, durationMonths * (cyclesAlreadyInDue - 1), dueDatePolicy, preferredDay);
 };
 
 export interface CustomPaymentDuesResult {

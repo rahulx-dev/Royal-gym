@@ -199,3 +199,15 @@ it('applies a partial payment to admission first, even with several months outst
   expect((await gym.recordCustomPayment(member.id, 300, 'UPI'))?.remainingDue).toBe(2000);
   expect(render().members[0].admissionStatus).toBe('Paid');
 });
+
+it('handles multi-cycle advances without losing the preferred day or writing unrepresentable dates', async () => {
+  const gym = await start();
+  const { member } = (await gym.addMember('Test', '', '1 Month Plan', 1, 0, 1, 'CASH'))!;
+  const before = render();
+  const result = await gym.recordCustomPayment(member.id, 100000, 'UPI');
+  expect(result).toBeNull();
+  expect(render().payments).toEqual(before.payments);
+  expect(render().members[0].nextDueDate).toBe(member.nextDueDate);
+  expect((await gym.recordCustomPayment(member.id, 120, 'CASH'))?.receiptNumber).toMatch(/1002$/);
+  expect(Number(render().members[0].nextDueDate?.slice(0,4))).toBe(Number(member.nextDueDate?.slice(0,4)) + 10);
+});

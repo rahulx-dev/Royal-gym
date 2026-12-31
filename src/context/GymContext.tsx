@@ -1206,8 +1206,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const todayIso = toLocalISODate(now);
     const fullDateStr = `${formatDate(now)} ${now.getFullYear()}`;
     const timeStr = formatTime(now);
-    const prevReceiptSeq = receiptSeqRef.current;
-    const receiptNum = reserveReceiptNumber();
     const currentPeriod = formatMonthYearPeriod(now);
     const currentPeriodLabel = formatShortMonthYear(now);
 
@@ -1298,7 +1296,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           cursor = advancedCycle.nextDueDate;
           finalBilledPeriod = advancedCycle.billedPeriod;
         } else if (targetMember.nextDueDate) {
-          const settledCycleStartIso = rewindDueDate(targetMember.nextDueDate, durationMonths);
+          const settledCycleStartIso = rewindDueDate(targetMember.nextDueDate, durationMonths, preferredDay);
           if (settledCycleStartIso) {
             const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
             if (!isNaN(parsedCycleStart.getTime())) {
@@ -1310,15 +1308,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const excess = amount - computed.dueAmount;
         if (netPlanCharge > 0 && excess >= netPlanCharge) {
           const extraCycles = Math.floor(excess / netPlanCharge);
-          for (let i = 0; i < extraCycles; i++) {
-            cursor = calculateNextDueDate(
-              cursor,
-              durationMonths,
-              settings.dueDatePolicy,
-              preferredDay
-            );
-          }
-          const lastCoveredStartIso = rewindDueDate(cursor, durationMonths);
+          cursor = calculateNextDueDate(cursor, durationMonths * extraCycles, currentSettings.dueDatePolicy, preferredDay);
+          const lastCoveredStartIso = rewindDueDate(cursor, durationMonths, preferredDay);
           if (lastCoveredStartIso) {
             const parsedCovered = parseFlexibleDate(lastCoveredStartIso);
             if (!isNaN(parsedCovered.getTime())) {
@@ -1370,7 +1361,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else {
           nextDueStr = targetMember.nextDueDate;
           if (targetMember.nextDueDate) {
-            const settledCycleStartIso = rewindDueDate(targetMember.nextDueDate, durationMonths);
+            const settledCycleStartIso = rewindDueDate(targetMember.nextDueDate, durationMonths, preferredDay);
             if (settledCycleStartIso) {
               const parsedCycleStart = parseFlexibleDate(settledCycleStartIso);
               if (!isNaN(parsedCycleStart.getTime())) {
@@ -1392,14 +1383,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const cyclesCovered = Math.floor(totalAvailable / netPlanCharge);
         totalCyclesAdvanced = cyclesCovered;
         firstCoveredStartIso = cursor;
-        for (let i = 0; i < cyclesCovered; i++) {
-          cursor = calculateNextDueDate(
-            cursor,
-            durationMonths,
-            currentSettings.dueDatePolicy,
-            preferredDay
-          );
-        }
+        cursor = calculateNextDueDate(cursor, durationMonths * cyclesCovered, currentSettings.dueDatePolicy, preferredDay);
         const lastCoveredStartIso = rewindDueDate(cursor, durationMonths, preferredDay);
         if (lastCoveredStartIso) {
           const parsedCovered = parseFlexibleDate(lastCoveredStartIso);
@@ -1416,6 +1400,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       finalDueStatusText = finalAdvance > 0 ? `Advance: ₹${finalAdvance}` : 'Fees Cleared';
     }
 
+    // The persisted calendar format and billing comparisons require a four-digit year.
+    if (nextDueStr !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(nextDueStr)) {
+      setStorageWarning({ title: 'Invalid Amount', message: 'This amount extends the plan beyond the supported date range. Enter a smaller amount.', type: 'warning' });
+      return null;
+    }
+    const prevReceiptSeq = receiptSeqRef.current;
+    const receiptNum = reserveReceiptNumber();
     const status: 'Cleared' | 'Partial' = finalRemainingDue === 0 ? 'Cleared' : 'Partial';
     const effectiveTotalFee = computeEffectiveReceiptTotalFee(
       storedDue,
