@@ -303,6 +303,17 @@ export default function MemberDetailScreen() {
   }
 
   const hasDue = member.dueAmount > 0;
+  const openMemberPayment = () => {
+    if (member.isArchived && !hasDue) {
+      showAlert({
+        title: 'Restore Member First',
+        message: 'Restore this member before collecting an advance or renewing their plan.',
+        type: 'warning',
+      });
+      return;
+    }
+    setIsRecordOpen(true);
+  };
   const isAbsentPaused = Boolean(member.isAbsent && settings.absentMonthPolicy);
   const netPlanFee = Math.max(
     0,
@@ -405,6 +416,11 @@ export default function MemberDetailScreen() {
     }
 
     const selectedPlan = editPlanOptions.find((p) => p.id === editPlanId) || editPlanOptions[0];
+    if (member.isArchived && (selectedPlan.name !== member.plan ||
+        (member.planDurationMonths && selectedPlan.durationMonths !== member.planDurationMonths))) {
+      setEditDialog({ visible: true, title: 'Restore Member First', message: 'Restore this member before changing plans.' });
+      return;
+    }
     const parsedPlanFee = editPlanFee.trim()
       ? parseMoneyInput(editPlanFee, { allowZero: true })
       : resolveEffectivePlanFee(selectedPlan?.fee, settings.monthlyFee);
@@ -626,7 +642,7 @@ export default function MemberDetailScreen() {
             onPress={() => {
               if (!canRunTap()) return;
               playTaptic('light');
-              setIsRecordOpen(true);
+              openMemberPayment();
             }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
@@ -731,7 +747,7 @@ export default function MemberDetailScreen() {
               style={styles.actionCircleBtn}
               onPress={() => {
                 playTaptic('light');
-                setIsRecordOpen(true);
+                openMemberPayment();
               }}
               haptic="light"
             >
@@ -770,7 +786,7 @@ export default function MemberDetailScreen() {
               label={`Clear Due (${formatRupees(member.dueAmount)})`}
               onPress={() => {
                 playTaptic('light');
-                setIsRecordOpen(true);
+                openMemberPayment();
               }}
               onSwipeWipe={async () => {
                 const prevDue = member.dueAmount;
@@ -819,7 +835,7 @@ export default function MemberDetailScreen() {
                   label={`Pay Advance (₹${netPlanFee})`}
                   onPress={() => {
                     playTaptic('light');
-                    setIsRecordOpen(true);
+                    openMemberPayment();
                   }}
                   onSwipeWipe={async () => {
                     const result = await wipeMemberAdvance(member.id);
@@ -851,7 +867,7 @@ export default function MemberDetailScreen() {
                 ]}
                 onPress={() => {
                   playTaptic('light');
-                  setIsRecordOpen(true);
+                  openMemberPayment();
                 }}
                 haptic="light"
               >

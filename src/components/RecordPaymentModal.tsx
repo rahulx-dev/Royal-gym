@@ -368,6 +368,15 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     }
 
     const memberDue = selectedMember.dueAmount ?? 0;
+    if (selectedMember.isArchived && amount > memberDue) {
+      setAlertDialog({
+        visible: true,
+        title: 'Restore Member First',
+        message: 'Only outstanding dues can be collected for an archived member. Restore the member before taking an advance.',
+        onConfirm: () => setAlertDialog(prev => ({ ...prev, visible: false })),
+      });
+      return;
+    }
     const netPlanFee = Math.max(
       0,
       resolveEffectivePlanFee(selectedMember.planFee, settings.monthlyFee) -

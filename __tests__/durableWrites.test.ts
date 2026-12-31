@@ -165,3 +165,25 @@ it('serializes restores against other ledger writes and preserves a complete exp
   expect(after.receiptSeq).toBe(copy.receiptSeq);
   expect(after.memberSeq).toBe(copy.memberSeq);
 });
+
+it('limits collections on archived members to stored dues without extending the plan', async () => {
+  const gym = await start();
+  const { member } = (await enroll(gym, 0))!;
+  expect(await gym.deleteMember(member.id)).toBe(true);
+  expect(render().members[0].dueAmount).toBe(500);
+  expect(render().stats.totalPending).toBe(0);
+  expect(await gym.updateMember(member.id, { ...member, plan: '12 Months Plan', planDurationMonths: 12 })).toBe(false);
+  expect(await gym.recordCustomPayment(member.id, 501, 'UPI')).toBeNull();
+  const partial = await gym.recordCustomPayment(member.id, 200, 'CASH');
+  expect(partial?.remainingDue).toBe(300);
+  expect(render().payments[0].isAdvancePayment).toBe(false);
+  expect(await gym.recordCustomPayment(member.id, 301, 'CASH')).toBeNull();
+  expect((await gym.recordCustomPayment(member.id, 300, 'UPI'))?.remainingDue).toBe(0);
+  expect(await gym.recordCustomPayment(member.id, 1, 'CASH')).toBeNull();
+  expect(await gym.markMemberPaid(member.id)).toBeNull();
+  expect(render().members[0].nextDueDate).toBe(member.nextDueDate);
+  expect(render().members[0].totalPaid).toBe(500);
+  expect(render().payments).toHaveLength(2);
+  expect(await gym.unarchiveMember(member.id)).toBe(true);
+  expect(await gym.recordCustomPayment(member.id, 500, 'UPI')).toBeTruthy();
+});

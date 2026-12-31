@@ -795,6 +795,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let changed = false;
     const next = members.map((m) => {
       const computed = computeMemberDueStatus(m, settings, referenceDate);
+      // Archived balances remain collectible, but never accrue or enter active totals.
+      if (m.isArchived) {
+        const dueAmount = Math.max(0, m.dueAmount - (m.advanceCredit || 0));
+        if (dueAmount === m.dueAmount) return m;
+        changed = true;
+        return { ...m, dueAmount };
+      }
       if (
         m.status === computed.status &&
         m.dueAmount === computed.dueAmount &&
@@ -946,6 +953,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (paymentActionInFlightRef.current) return null;
     const targetMember = membersRef.current.find((m) => m.id === memberId);
     if (!targetMember) return null;
+    if (targetMember.isArchived) {
+      return recordCustomPayment(memberId, Math.max(0, targetMember.dueAmount - (targetMember.advanceCredit || 0)), mode);
+    }
     paymentActionInFlightRef.current = true;
     try {
       const currentSettings = settingsRef.current;
@@ -1173,9 +1183,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     paymentActionInFlightRef.current = true;
     try {
       const currentSettings = settingsRef.current;
-      const computed = computeMemberDueStatus(targetMember, currentSettings);
-    const existingAdvance = Math.max(0, Number(targetMember.advanceCredit || 0));
+      const existingAdvance = Math.max(0, Number(targetMember.advanceCredit || 0));
     const storedDue = Math.max(0, Number(targetMember.dueAmount || 0));
+    const computed = targetMember.isArchived
+      ? { dueAmount: Math.max(0, storedDue - existingAdvance) }
+      : computeMemberDueStatus(targetMember, currentSettings);
+    if (targetMember.isArchived && amount > computed.dueAmount) return null;
     const planFee = resolveEffectivePlanFee(targetMember.planFee, currentSettings.monthlyFee);
     const discount =
       typeof targetMember.discount === 'number' && targetMember.discount > 0
@@ -1227,7 +1240,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let totalCyclesAdvanced = 1;
     let firstCoveredStartIso: string | undefined;
-    if (isFrozen) {
+    if (targetMember.isArchived) {
+      finalRemainingDue = computed.dueAmount - amount;
+      finalStatus = finalRemainingDue > 0 ? 'PARTIAL' : 'PAID';
+      finalDueStatusText = 'Archived Member';
+      finalBilledPeriod = targetMember.lastBilledPeriod ?? currentPeriod;
+    } else if (isFrozen) {
       if (preFreezeDue > 0) {
         if (amount >= preFreezeDue) {
           finalRemainingDue = 0;
@@ -1854,6 +1872,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const target = membersRef.current.find((m) => m.id === memberId);
     if (!target) return false;
 
+    if (target.isArchived && (updates.plan !== target.plan ||
+        (updates.planDurationMonths && updates.planDurationMonths !== resolvePlanDurationMonths(
+          target.plan, settingsRef.current, target.planDurationMonths)))) return false;
     const trimmedName = updates.fullName.trim();
     if (!trimmedName) return false;
 
