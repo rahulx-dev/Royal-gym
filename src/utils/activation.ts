@@ -124,16 +124,19 @@ async function setActivationStorage(key: string, value: string): Promise<void> {
 async function getActivationStorage(key: string): Promise<string | null> {
   try {
     if (Platform.OS !== 'web') {
-      const isAvailable = await SecureStore.isAvailableAsync().catch(() => false);
+      const isAvailable = await SecureStore.isAvailableAsync();
       if (isAvailable) {
         const val = await SecureStore.getItemAsync(key);
         if (val) return val;
       }
     }
-  } catch {
-    // Fall back to AsyncStorage
+  } catch (error) {
+    // An interrupted read is not proof that this is a new installation.
+    const fallback = await AsyncStorage.getItem(key);
+    if (fallback?.trim()) return fallback;
+    throw error;
   }
-  return await AsyncStorage.getItem(key).catch(() => null);
+  return AsyncStorage.getItem(key);
 }
 
 let cachedDeviceRawId: string | null = null;

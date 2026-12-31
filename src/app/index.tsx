@@ -34,6 +34,7 @@ export default function RootIndex() {
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [checkingStatus, setCheckingStatus] = useState(true);
+  const [retryCount, setRetryCount] = useState(0);
   const [deviceCode, setDeviceCode] = useState('');
   const [keyInput, setKeyInput] = useState('');
   const [isActivating, setIsActivating] = useState(false);
@@ -70,7 +71,7 @@ export default function RootIndex() {
     return () => {
       isMounted = false;
     };
-  }, [isHydrated, setSessionUnlocked]);
+  }, [isHydrated, setSessionUnlocked, retryCount]);
 
   useEffect(() => {
     return () => {
@@ -89,7 +90,7 @@ export default function RootIndex() {
   };
 
   const handleActivate = async () => {
-    if (isActivating) return;
+    if (isActivating || !deviceCode) return;
     const trimmed = keyInput.trim();
     if (!trimmed) {
       setErrorMessage('Please enter your license activation key.');
@@ -128,6 +129,29 @@ export default function RootIndex() {
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#0066FF" />
       </View>
+    );
+  }
+
+  if (!deviceCode) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <GlassScreenBackdrop />
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <Text style={styles.description} accessibilityRole="alert">
+            Could not load your device code. Check device storage and try again.
+          </Text>
+          <ScalePressable
+            style={[styles.activateBtn, { marginTop: 18 }]}
+            accessibilityRole="button"
+            onPress={() => {
+              setCheckingStatus(true);
+              setRetryCount(count => count + 1);
+            }}
+          >
+            <Text style={styles.activateBtnText}>Try again</Text>
+          </ScalePressable>
+        </ScrollView>
+      </SafeAreaView>
     );
   }
 
@@ -190,7 +214,7 @@ export default function RootIndex() {
               </View>
 
               <Text style={styles.codeText} selectable>
-                {deviceCode || '••••-••••'}
+                {deviceCode}
               </Text>
               <Text style={styles.codeHelpText} accessibilityLiveRegion="polite">
                 {copyStatus === 'failed'
