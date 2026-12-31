@@ -211,3 +211,44 @@ it('handles multi-cycle advances without losing the preferred day or writing unr
   expect((await gym.recordCustomPayment(member.id, 120, 'CASH'))?.receiptNumber).toMatch(/1002$/);
   expect(Number(render().members[0].nextDueDate?.slice(0,4))).toBe(Number(member.nextDueDate?.slice(0,4)) + 10);
 });
+
+it('accepts a single enrollment, partial payment and quick payment on concurrent submissions', async () => {
+  const gym = await start();
+  const [first, repeated] = await Promise.all([enroll(gym, 0), enroll(gym, 0)]);
+  expect(first).toBeTruthy();
+  expect(repeated).toBeNull();
+  const id = first!.member.id;
+  const partial = () => gym.recordCustomPayment(id, 100, 'UPI');
+  const quick = () => gym.markMemberPaid(id, 'CASH');
+  expect((await Promise.all([partial(), partial()])).filter(Boolean)).toHaveLength(1);
+  expect((await Promise.all([quick(), quick()])).filter(Boolean)).toHaveLength(1);
+  const after = render();
+  expect(after.members).toHaveLength(1);
+  expect(after.payments.map(p => p.amount)).toEqual([400, 100]);
+  expect(after.members[0].totalPaid).toBe(500);
+  expect(after.stats.totalCollected).toBe(500);
+  expect(after.stats.totalPending).toBe(0);
+});
+it('does not issue a receipt or consume a number if all writes fail', async () => {
+  const gym = await start();
+  const member = (await enroll(gym, 0))!.member;
+  failWrites();
+  expect(await gym.markMemberPaid(member.id)).toBeNull();
+  expect(await gym.recordCustomPayment(member.id, 10, 'CASH')).toBeNull();
+  expect(await enroll(gym)).toBeNull();
+  expect(render().payments).toHaveLength(0);
+  expect(render().members).toHaveLength(1);
+  io.write.mockResolvedValue(true);
+  const added = await enroll(gym);
+  expect(added?.member.id).toBe('M-102');
+  expect(added?.receipt?.receiptNumber).toMatch(/1001$/);
+});
+it('keeps unpaid admission through wipe and returns the prior dues on undo', async () => {
+  const gym = await start();
+  const member = (await gym.addMember('Test', '', '1 Month Plan', 500, 300, 0))!.member;
+  const snapshot = (await gym.wipeMemberDue(member.id))!;
+  expect(render().members[0].dueAmount).toBe(300);
+  expect(await gym.restoreMemberSnapshot(snapshot)).toBe(true);
+  expect(render().members[0].dueAmount).toBe(800);
+  expect(render().payments).toHaveLength(0);
+});
