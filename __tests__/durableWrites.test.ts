@@ -187,3 +187,15 @@ it('limits collections on archived members to stored dues without extending the 
   expect(await gym.unarchiveMember(member.id)).toBe(true);
   expect(await gym.recordCustomPayment(member.id, 500, 'UPI')).toBeTruthy();
 });
+
+it('applies a partial payment to admission first, even with several months outstanding', async () => {
+  const gym = await start();
+  const startDate = new Date();
+  startDate.setDate(1);
+  startDate.setMonth(startDate.getMonth() - 3);
+  const { member } = (await gym.addMember('Test', '', '1 Month Plan', 500, 300, 0, 'CASH',
+    startDate.getFullYear() + '-' + String(startDate.getMonth() + 1).padStart(2,'0') + '-01'))!;
+  expect(member.dueAmount).toBe(2300);
+  expect((await gym.recordCustomPayment(member.id, 300, 'UPI'))?.remainingDue).toBe(2000);
+  expect(render().members[0].admissionStatus).toBe('Paid');
+});

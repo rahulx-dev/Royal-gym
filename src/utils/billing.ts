@@ -1210,9 +1210,8 @@ export const resolveAdmissionStatus = (params: {
     return 'Pending';
   }
 
-  const safeDue = Math.max(0, Number(params.remainingDue || 0));
-  const safeNetPlan = Math.max(0, Number(params.netPlanFee || 0));
-  return safeDue === 0 || safeDue <= safeNetPlan ? 'Paid' : 'Pending';
+  // Admission is settled first, regardless of how many plan cycles remain unpaid.
+  return 'Paid';
 };
 
 export interface AdmissionDisplayInfo {
