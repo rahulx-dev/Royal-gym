@@ -2214,6 +2214,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     });
 
+    if (safeInputMembers.length !== backup.members.length || safeInputPayments.length !== backup.payments.length) {
+      throw new Error('Invalid or duplicate member or payment records. Restore cancelled.');
+    }
+
     // Save a safety copy of existing data before overwriting it with a restored backup
     if (membersRef.current.length > 0 || paymentsRef.current.length > 0) {
       const preRestoreEnvelope: DatabaseEnvelope = {
@@ -2230,11 +2234,9 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           await streamExportBackupToLocalFile(DB_PRE_RESTORE_FILE_URI, preRestoreEnvelope);
         });
       } else {
-        await AsyncStorage.removeItem(STORAGE_KEY_PRE_RESTORE).catch(() => {});
-        const compact = JSON.stringify(preRestoreEnvelope);
-        if (compact.length <= 500_000) {
-          await AsyncStorage.setItem(STORAGE_KEY_PRE_RESTORE, compact).catch(() => {});
-        }
+        await persistPreRestoreSafetySnapshot(() =>
+          AsyncStorage.setItem(STORAGE_KEY_PRE_RESTORE, JSON.stringify(preRestoreEnvelope))
+        );
       }
     }
 
@@ -2250,6 +2252,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return { ...m, photoUri: safeLocalUri };
           }
           const fileUri = await persistBase64AvatarToFile(safePhoto);
+          if (!fileUri) throw new Error('Could not save a member photo. Restore cancelled.');
           return {
             ...m,
             photoUri: fileUri,
@@ -2333,11 +2336,23 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
+  const runRestore = async <T,>(operation: () => Promise<T>): Promise<T> => {
+    if (paymentActionInFlightRef.current) throw new Error('A save is in progress. Please retry.');
+    paymentActionInFlightRef.current = true;
+    try {
+      return await operation();
+    } finally {
+      paymentActionInFlightRef.current = false;
+    }
+  };
+
   // Safe Database Restore (Normalizes v1/v2/v3 schemas, batches avatar writes, yields UI, writes atomically)
   const restoreBackup = async (rawBackup: GymBackupData): Promise<boolean> => {
-    const backup = normalizeBackupPayload(rawBackup);
-    await applyRestoredBackup(backup, false);
-    return true;
+    return runRestore(async () => {
+      const backup = normalizeBackupPayload(rawBackup, true);
+      await applyRestoredBackup(backup, false);
+      return true;
+    });
   };
 
   // Streaming Database Restore directly from picked .json URI (handles 100 MB+ files cleanly)
@@ -2354,17 +2369,20 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ...m, photoUri: safePhoto };
       }
       const persistedUri = await persistBase64AvatarToFile(safePhoto);
+      if (!persistedUri) throw new Error('Could not save a member photo. Restore cancelled.');
       return {
         ...m,
         photoUri: persistedUri,
       };
     };
 
-    const parsedBackup = await streamParseBackupFileUri(fileUri, {
-      transformMember: persistAvatar,
-      onProgress,
+    return runRestore(async () => {
+      const parsedBackup = await streamParseBackupFileUri(fileUri, {
+        transformMember: persistAvatar,
+        onProgress,
+      });
+      return applyRestoredBackup(parsedBackup, true);
     });
-    return applyRestoredBackup(parsedBackup, true);
   };
 
   const updateSettings = useCallback(async (newSettings: Partial<GymSettings>) => {

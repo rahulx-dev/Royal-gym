@@ -164,3 +164,9 @@ describe('Streaming & Large Backup JSON Restore Compatibility', () => {
     expect(sanitizeAvatarUri('javascript:alert(1)')).toBeUndefined();
   });
 });
+
+it.each(['[]', '{"members":[],"payments":[]}', '{"app":"RoyalGym","members":[null]}', '{"app":"RoyalGym","members":[],"payments":{}}'])('blocks a destructive malformed restore %s', raw => {
+  expect(() => parseBackupJsonSafely(raw)).toThrow();
+  const scanner = new StreamingBackupScanner();
+  expect(() => { scanner.feed(raw); scanner.finalize([], []); }).toThrow();
+});

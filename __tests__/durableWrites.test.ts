@@ -134,3 +134,34 @@ it('rejects an old wipe undo after a new payment on the same member', async () =
   expect(await gym.restoreMemberSnapshot(snapshot!)).toBe(false);
   expect(render().members[0].totalPaid).toBe(100);
 });
+
+const replacement = { ...original, app: 'RoyalGym', version: '3.0', exportedAt: original.timestamp } as any;
+it('keeps the working dataset if the web safety snapshot cannot be written', async () => {
+  io.platform.OS = 'web';
+  const gym = await start();
+  await enroll(gym);
+  io.put.mockImplementation(async key => { if (key.includes('pre_restore')) throw Error('quota'); });
+  await expect(gym.restoreBackup(replacement)).rejects.toThrow(/safety backup/i);
+  expect(render().members).toHaveLength(1);
+});
+it('rejects restores that would silently discard records', async () => {
+  const gym = await start();
+  const duplicate = { id: 'X', fullName: 'Test' };
+  for (const bad of [{ members: [duplicate, duplicate] }, { payments: [{ amount: -5 }] }, { paymentCount: 1, payments: undefined }]) {
+    await expect(gym.restoreBackup({ ...replacement, ...bad })).rejects.toThrow();
+  }
+  expect(io.write).not.toHaveBeenCalled();
+});
+it('serializes restores against other ledger writes and preserves a complete exported payment', async () => {
+  const gym = await start();
+  await enroll(gym);
+  const copy = await render().exportBackup();
+  const restore = render().restoreBackup(copy);
+  expect(await enroll(gym)).toBeNull();
+  expect(await restore).toBe(true);
+  const after = await render().exportBackup();
+  expect(after.payments).toEqual(copy.payments);
+  expect(after.members.map(m => m.id)).toEqual(copy.members.map(m => m.id));
+  expect(after.receiptSeq).toBe(copy.receiptSeq);
+  expect(after.memberSeq).toBe(copy.memberSeq);
+});

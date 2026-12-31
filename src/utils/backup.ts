@@ -195,7 +195,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * Normalizes Royal Gym v1/v2/v3 backup payloads, raw DatabaseEnvelopes,
  * `{ data }` wrappers, and raw member arrays into a canonical `GymBackupData`.
  */
-export function normalizeBackupPayload(raw: unknown): GymBackupData {
+export function normalizeBackupPayload(raw: unknown, strict = false): GymBackupData {
   let candidate: unknown = raw;
 
   // Handle accidental double-encoded JSON strings
@@ -219,7 +219,7 @@ export function normalizeBackupPayload(raw: unknown): GymBackupData {
   // Allow direct array of member objects (e.g. external JSON export)
   if (Array.isArray(candidate)) {
     const validRows = candidate.filter(isRecord);
-    if (validRows.length === 0 && candidate.length > 0) {
+    if ((strict && (!validRows.length || validRows.length !== candidate.length)) || (validRows.length === 0 && candidate.length > 0)) {
       throw new Error('Backup array does not contain valid member records.');
     }
     return {
@@ -255,6 +255,9 @@ export function normalizeBackupPayload(raw: unknown): GymBackupData {
   }
 
   const version = validateBackupVersionTag(candidate.version);
+  if (strict && !Array.isArray(candidate.payments) && (candidate.payments !== undefined || candidate.paymentCount)) {
+    throw new Error('Missing or invalid payment records. Restore cancelled.');
+  }
 
   const seenMemberIds = new Set<string>();
   const safeMembers: Member[] = [];
@@ -314,6 +317,11 @@ export function normalizeBackupPayload(raw: unknown): GymBackupData {
     );
   }
 
+  if (strict && (safeMembers.length !== candidate.members.length ||
+      (Array.isArray(candidate.payments) && safePayments.length !== candidate.payments.length))) {
+    throw new Error('Invalid or duplicate member or payment records. Restore cancelled.');
+  }
+
   return {
     app: 'RoyalGym',
     version,
@@ -346,5 +354,5 @@ export function parseBackupJsonSafely(jsonText: string): GymBackupData {
     throw new Error('Selected backup file is empty.');
   }
   const parsed = JSON.parse(cleaned);
-  return normalizeBackupPayload(parsed);
+  return normalizeBackupPayload(parsed, true);
 }

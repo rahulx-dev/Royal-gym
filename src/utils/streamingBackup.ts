@@ -182,7 +182,7 @@ export class StreamingBackupScanner {
   private wrapperUnwrapped = false;
 
   private appTag?: string;
-  private versionTag = '3.0';
+  private versionTag?: string;
   private exportedAt?: string;
   private settings: Record<string, unknown> = {};
   private receiptSeq = 1001;
@@ -285,6 +285,9 @@ export class StreamingBackupScanner {
       if (this.state === 'root_value_scalar') {
         if (this.tokenBuf.length === 0) {
           if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') continue;
+          if ((this.activeKey === 'members' || this.activeKey === 'payments') && ch !== '[') {
+            throw new Error('Invalid member or payment list. Restore cancelled.');
+          }
           if (ch === '[') {
             if (this.activeKey === 'members') {
               this.sawMembersSection = true;
@@ -445,8 +448,7 @@ export class StreamingBackupScanner {
           this.state = this.state === 'members_array' ? 'members_item' : 'payments_item';
           continue;
         }
-        // Skip unexpected primitive inside array gracefully
-        continue;
+        throw new Error('Invalid member or payment record. Restore cancelled.');
       }
 
       if (this.state === 'members_item' || this.state === 'payments_item') {
@@ -542,6 +544,9 @@ export class StreamingBackupScanner {
       if (normalized !== 'royalgym') {
         throw new Error(`Unsupported backup source: ${this.appTag}`);
       }
+    }
+    if (!members.length && (this.rootKind === 'array' || (!this.appTag && !this.versionTag))) {
+      throw new Error('Unrecognized empty backup. Restore cancelled.');
     }
     const validatedVersion = validateBackupVersionTag(this.versionTag);
     if (
