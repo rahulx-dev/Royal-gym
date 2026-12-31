@@ -51,6 +51,7 @@ import {
   resolveReceiptValidityPeriod,
 } from '../../utils/billing';
 import {
+  isCollection,
   filterMonthTransactionsForTab,
   computeDueMembersForStatementMonth,
   computeSelectedMonthBadges,
@@ -348,7 +349,7 @@ export default function PaymentsScreen() {
 
     for (let i = 0; i < filteredPayments.length; i++) {
       const p = filteredPayments[i];
-      const isCounted = p.status !== 'Refunded' && p.subMode !== 'Advance Credit';
+      const isCounted = isCollection(p);
       if (!isCurrentMonth) {
         earlierList.push(p);
         if (isCounted) eSum += p.amount;

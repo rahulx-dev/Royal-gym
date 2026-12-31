@@ -8,6 +8,9 @@ import {
 import { isMemberBillingPaused, parsePaymentDate, resolveEffectivePlanFee } from './billing';
 import { parseFlexibleDate } from './migrations';
 
+export const isCollection = (p: PaymentTransaction): boolean =>
+  (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit';
+
 /**
  * Calculates derived dynamic financial and membership statistics.
  * Keeps target bounded to the current month to avoid lifetime debt skew.
@@ -78,7 +81,7 @@ export const calculateFinancialStats = (
 
   for (let i = 0; i < payments.length; i++) {
     const p = payments[i];
-    if ((p.status && p.status !== 'Completed') || p.subMode === 'Advance Credit') {
+    if (!isCollection(p)) {
       continue;
     }
     totalCollected += p.amount;
@@ -147,7 +150,7 @@ export const filterMonthTransactionsForTab = (
 ): PaymentTransaction[] => {
   const q = searchQuery.toLowerCase().trim();
   return monthTxns.filter((p) => {
-    const isCompletedRealTxn = (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit';
+    const isCompletedRealTxn = isCollection(p);
     if (activeFilter === 'UPI' && !(isCompletedRealTxn && p.mode === 'UPI')) {
       return false;
     }
@@ -307,7 +310,7 @@ export const computeSelectedMonthBadges = (params: {
   let prevMonthTotal = 0;
   for (let i = 0; i < payments.length; i++) {
     const p = payments[i];
-    if ((p.status && p.status !== 'Completed') || p.subMode === 'Advance Credit') continue;
+    if (!isCollection(p)) continue;
     const parsed = parsePaymentDate(p);
     if (parsed.confidence === 'unknown') continue;
     if (parsed.date.getMonth() === prevMonth && parsed.date.getFullYear() === prevYear) {
@@ -341,13 +344,13 @@ export const buildLedgerCsvContent = (payments: PaymentTransaction[]): string =>
   const rows = payments.map((p) => {
     const isRefunded = p.status === 'Refunded';
     const isAdvanceCredit = p.subMode === 'Advance Credit';
-    const isCollected = (!p.status || p.status === 'Completed') && !isAdvanceCredit;
+    const isCollected = isCollection(p);
     const collectedAmount = isCollected ? p.amount : 0;
     const entryType = isRefunded
       ? 'Refunded'
       : isAdvanceCredit
       ? 'Advance Credit'
-      : 'Collection';
+      : isCollected ? 'Collection' : 'Pending';
     return `${escapeCsvCell(p.receiptNumber)},${escapeCsvCell(p.memberName)},${escapeCsvCell(
       p.memberPhone
     )},${collectedAmount},${p.amount},${escapeCsvCell(p.mode)},${escapeCsvCell(
@@ -390,7 +393,7 @@ export const buildPaymentTabSummary = (
     if (p.status !== 'Refunded' && (p.remainingBalance ?? 0) > 0) {
       partialCount++;
     }
-    const isCompletedReal = (!p.status || p.status === 'Completed') && p.subMode !== 'Advance Credit';
+    const isCompletedReal = isCollection(p);
     if (isCompletedReal) {
       completedList.push(p);
       if (p.mode === 'UPI') {
