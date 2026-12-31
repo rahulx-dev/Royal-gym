@@ -165,22 +165,26 @@ export default function RootIndex() {
                   <Text style={styles.codeLabel}>YOUR DEVICE CODE</Text>
                 </View>
                 <ScalePressable
-                  style={[styles.copyBtn, isCopied && styles.copyBtnSuccess]}
+                  style={styles.copyTarget}
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy device code"
                   onPress={handleCopyDeviceCode}
                   scaleTo={0.95}
                   haptic="none"
                 >
-                  {isCopied ? (
-                    <>
-                      <Check size={13} color="#15803D" strokeWidth={2.5} />
-                      <Text style={styles.copyBtnTextSuccess}>Copied</Text>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={13} color="#1E293B" strokeWidth={2.2} />
-                      <Text style={styles.copyBtnText}>Copy</Text>
-                    </>
-                  )}
+                  <View style={[styles.copyBtn, isCopied && styles.copyBtnSuccess]}>
+                    {isCopied ? (
+                      <>
+                        <Check size={13} color="#15803D" strokeWidth={2.5} />
+                        <Text style={styles.copyBtnTextSuccess}>Copied</Text>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} color="#1E293B" strokeWidth={2.2} />
+                        <Text style={styles.copyBtnText}>Copy</Text>
+                      </>
+                    )}
+                  </View>
                 </ScalePressable>
               </View>
 
@@ -197,6 +201,7 @@ export default function RootIndex() {
               <Text style={styles.inputLabel}>ENTER ACTIVATION KEY</Text>
               <TextInput
                 style={[styles.textInput, Boolean(errorMessage) && styles.inputError]}
+                accessibilityLabel="Enter activation key"
                 placeholder="XXXXX-XXXXX"
                 placeholderTextColor="#94A3B8"
                 value={keyInput}
@@ -218,6 +223,7 @@ export default function RootIndex() {
             {/* Activate Button */}
             <ScalePressable
               style={[styles.activateBtn, isActivating && styles.btnDisabled]}
+              accessibilityRole="button"
               onPress={handleActivate}
               disabled={isActivating}
               scaleTo={0.97}
@@ -321,6 +327,11 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bold,
     color: '#64748B',
     letterSpacing: 1,
+  },
+  copyTarget: {
+    minHeight: 44,
+    marginVertical: -8,
+    justifyContent: 'center',
   },
   copyBtn: {
     flexDirection: 'row',

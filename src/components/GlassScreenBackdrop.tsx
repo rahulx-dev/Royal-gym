@@ -8,7 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
  */
 export const GlassScreenBackdrop: React.FC = () => {
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <View style={styles.container} pointerEvents="none">
       <LinearGradient
         colors={['#EEF3FB', '#F7F9FD', '#EFF3F9']}
         locations={[0, 0.5, 1]}
@@ -29,6 +29,10 @@ export const GlassScreenBackdrop: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  container: {
+    ...StyleSheet.absoluteFill,
+    overflow: 'hidden',
+  },
   topGlow: {
     position: 'absolute',
     top: -40,
