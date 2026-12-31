@@ -114,7 +114,7 @@ describe('Security & Mobile Responsive Layout Regression Guards', () => {
     const indexSrc = readSrc('app/(tabs)/index.tsx');
     const membersSrc = readSrc('app/(tabs)/members.tsx');
     const paymentsSrc = readSrc('app/(tabs)/payments.tsx');
-    const paymentsStylesSrc = readSrc('app/(tabs)/payments.styles.ts');
+    const paymentsStylesSrc = readSrc('styles/tabs/payments.styles.ts');
     const settingsSrc = readSrc('app/(tabs)/settings.tsx');
     const memberDetailSrc = readSrc('app/member/[id].tsx');
     const segmentedSrc = readSrc('components/animated/SlidingSegmentedControl.tsx');
@@ -162,8 +162,8 @@ describe('Security & Mobile Responsive Layout Regression Guards', () => {
     const segmentedSrc = readSrc('components/animated/SlidingSegmentedControl.tsx');
     const membersSrc = readSrc('app/(tabs)/members.tsx');
     const indexSrc = readSrc('app/(tabs)/index.tsx');
-    const paymentsStylesSrc = readSrc('app/(tabs)/payments.styles.ts');
-    const settingsStylesSrc = readSrc('app/(tabs)/settings.styles.ts');
+    const paymentsStylesSrc = readSrc('styles/tabs/payments.styles.ts');
+    const settingsStylesSrc = readSrc('styles/tabs/settings.styles.ts');
     const memberDetailSrc = readSrc('app/member/[id].tsx');
 
     expect(glassSrc).toContain('GlassSurface');

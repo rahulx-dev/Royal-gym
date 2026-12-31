@@ -47,7 +47,7 @@ import {
 import { Fonts } from '../../constants/typography';
 import { APP_VERSION } from '../../constants/appInfo';
 import { playTaptic } from '../../utils/haptics';
-import { styles } from './settings.styles';
+import { styles } from '../../styles/tabs/settings.styles';
 import { requestNotificationPermission, syncDueNotifications } from '../../services/notificationService';
 import { useRoyalAlert } from '../../context/AlertContext';
 import { RoyalActionSheet } from '../../components/RoyalActionSheet';

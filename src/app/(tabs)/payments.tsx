@@ -60,7 +60,7 @@ import {
 import { useLedgerRefresh } from '../../hooks/useLedgerRefresh';
 import { playTaptic } from '../../utils/haptics';
 import { PaymentTransaction, PaymentReceipt } from '../../types';
-import { styles } from './payments.styles';
+import { styles } from '../../styles/tabs/payments.styles';
 
 type FilterTab = 'ALL' | 'UPI' | 'CASH' | 'PARTIAL';
 
