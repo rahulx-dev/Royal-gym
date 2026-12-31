@@ -577,7 +577,9 @@ export const styles = StyleSheet.create({
 
   /* Searchable Member Picker */
   pickerInlineContainer: {
-    maxHeight: 540,
+    // FlashList needs a measured viewport before it can render the first row.
+    height: 540,
+    flexShrink: 1,
   },
   pickerHeader: {
     flexDirection: 'row',

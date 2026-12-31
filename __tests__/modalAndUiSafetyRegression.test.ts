@@ -4,12 +4,20 @@ import path from 'path';
 import { clampDateSelectionToMax } from '../src/utils/migrations';
 import { formatCycleValidityPeriod, computeEffectiveReceiptTotalFee } from '../src/utils/billing';
 import { escapeCsvCell, sanitizeAvatarUri } from '../src/utils/format';
+import { styles as paymentStyles } from '../src/components/RecordPaymentModal.styles';
 
 function readSrc(relPath: string): string {
   return fs.readFileSync(path.resolve(__dirname, '../src', relPath), 'utf-8');
 }
 
 describe('Modal & Date Clamping Regression Guards', () => {
+  it('reserves height for the payment member list and lets the picker shrink above the keyboard', () => {
+    // FlashList fills remaining height. A maxHeight alone leaves no room for rows.
+    const picker = paymentStyles.pickerInlineContainer;
+    expect(picker.height).toBeGreaterThan(0);
+    expect(picker.flexShrink).toBe(1);
+  });
+
   it('FirstRunSetupModal passes inline prop to RoyalAlertDialog inside its Modal to prevent iOS nested-modal freeze', () => {
     const src = readSrc('components/FirstRunSetupModal.tsx');
     const dialogMatch = src.match(/<RoyalAlertDialog[\s\S]*?\/>/);
