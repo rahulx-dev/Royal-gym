@@ -9,7 +9,6 @@ import {
   Platform,
   ScrollView,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
@@ -29,7 +28,6 @@ import {
 } from '../utils/activation';
 
 export default function RootIndex() {
-  const router = useRouter();
   const reducedMotion = useReducedMotion();
   const { isHydrated, setSessionUnlocked } = useGym();
   const activateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,7 +50,6 @@ export default function RootIndex() {
         if (activated) {
           if (isMounted) {
             setSessionUnlocked(true);
-            router.replace('/(tabs)');
           }
           return;
         }
@@ -72,7 +69,7 @@ export default function RootIndex() {
     return () => {
       isMounted = false;
     };
-  }, [isHydrated, router, setSessionUnlocked]);
+  }, [isHydrated, setSessionUnlocked]);
 
   useEffect(() => {
     return () => {
@@ -112,7 +109,6 @@ export default function RootIndex() {
           await markDeviceActivated(trimmed);
           playTaptic('success');
           setSessionUnlocked(true);
-          router.replace('/(tabs)');
         } catch {
           setIsActivating(false);
           setErrorMessage('Storage error: Could not persist activation key. Please check storage permissions.');

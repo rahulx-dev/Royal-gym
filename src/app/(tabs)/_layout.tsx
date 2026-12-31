@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { Tabs, useRouter } from 'expo-router';
+import React from 'react';
+import { Tabs } from 'expo-router';
 import { Home, Users, CreditCard, Settings } from 'lucide-react-native';
 import { playTaptic } from '../../utils/haptics';
 import { useGym } from '../../context/GymContext';
@@ -9,14 +9,6 @@ const renderGlassTabBar = (props: GlassTabBarProps) => <GlassFloatingTabBar {...
 
 export default function TabsLayout() {
   const { settings, stats, isSessionUnlocked, isHydrated } = useGym();
-  const router = useRouter();
-
-  // Route security guard: prevent direct deep link access without verified device activation
-  useEffect(() => {
-    if (isHydrated && !isSessionUnlocked) {
-      router.replace('/');
-    }
-  }, [isHydrated, isSessionUnlocked, router]);
 
   if (!isHydrated || !isSessionUnlocked) {
     return null;

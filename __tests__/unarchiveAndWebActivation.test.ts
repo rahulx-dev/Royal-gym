@@ -172,6 +172,22 @@ describe('H2 — Web build requires license activation', () => {
     expect(await isDeviceActivated()).toBe(true);
   });
 
+  it('registers only one root index for locked deep links and guards all private routes', () => {
+    const read = (screen: string) =>
+      fs.readFileSync(path.resolve(__dirname, '../src/app', screen), 'utf8');
+    const layout = read('_layout.tsx');
+    expect(layout).toContain('const unlocked = isHydrated && isSessionUnlocked');
+    expect(layout).toMatch(/<Stack\.Protected guard=\{!unlocked\}>\s*<Stack.Screen name="index"/);
+    const privateGroup = layout.split('<Stack.Protected guard={unlocked}>')[1].split('</Stack.Protected>')[0];
+    for (const route of ['(tabs)', 'member/[id]', 'add-member']) {
+      expect(privateGroup).toContain('name="' + route + '"');
+    }
+    for (const path of ['(tabs)/_layout.tsx', 'member/[id].tsx', 'add-member.tsx']) {
+      expect(read(path)).not.toContain("router.replace('/')");
+    }
+    expect(read('index.tsx')).not.toContain("router.replace('/(tabs)')");
+  });
+
   it('root index, tab layout, add-member and member screens have no web bypass', () => {
     const read = (rel: string) =>
       fs.readFileSync(path.resolve(__dirname, '../src', rel), 'utf8');

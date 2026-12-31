@@ -100,6 +100,40 @@ function StorageWarningListener() {
   return null;
 }
 
+function AppRoutes() {
+  const { isHydrated, isSessionUnlocked } = useGym();
+  const unlocked = isHydrated && isSessionUnlocked;
+
+  // Both index screens resolve to "/". Only register the one allowed for this session.
+  return (
+    <Stack screenOptions={{ headerShown: false, animation: 'fade', animationDuration: 180 }}>
+      <Stack.Protected guard={!unlocked}>
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={unlocked}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="add-member"
+          options={{
+            headerShown: false,
+            presentation: 'modal',
+            animation: 'slide_from_bottom',
+          }}
+        />
+        <Stack.Screen
+          name="member/[id]"
+          options={{
+            headerShown: false,
+            presentation: 'card',
+            animation: 'slide_from_right',
+            gestureEnabled: true,
+          }}
+        />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
 function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     PlusJakartaSans_400Regular,
@@ -118,27 +152,7 @@ function RootLayout() {
             <AlertProvider>
               <StorageWarningListener />
               <StatusBar style="dark" />
-              <Stack screenOptions={{ headerShown: false, animation: 'fade', animationDuration: 180 }}>
-                <Stack.Screen name="index" options={{ headerShown: false }} />
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen
-                  name="add-member"
-                  options={{
-                    headerShown: false,
-                    presentation: 'modal',
-                    animation: 'slide_from_bottom',
-                  }}
-                />
-                <Stack.Screen
-                  name="member/[id]"
-                  options={{
-                    headerShown: false,
-                    presentation: 'card',
-                    animation: 'slide_from_right',
-                    gestureEnabled: true,
-                  }}
-                />
-              </Stack>
+              <AppRoutes />
             </AlertProvider>
           </SplashHydrationGate>
         </GymProvider>

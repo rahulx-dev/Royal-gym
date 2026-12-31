@@ -113,13 +113,6 @@ export default function MemberDetailScreen() {
   } = useGym();
   const { showAlert } = useRoyalAlert();
 
-  // Route security guard: prevent direct deep link access without verified device activation
-  useEffect(() => {
-    if (isHydrated && !isSessionUnlocked) {
-      router.replace('/');
-    }
-  }, [isHydrated, isSessionUnlocked]);
-
   const [isRecordOpen, setIsRecordOpen] = useState(false);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
   const [activeReceiptSlip, setActiveReceiptSlip] = useState<PaymentReceipt | null>(null);
