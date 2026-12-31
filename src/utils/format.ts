@@ -18,6 +18,8 @@ export const MAX_MONEY_AMOUNT = 10_000_000; // ₹1 Crore safety ceiling against
  */
 export function sanitizeMoneyInputText(raw: string): string {
   if (!raw || typeof raw !== 'string') return '';
+  // Keep malformed pasted amounts visible so validation cannot charge a different sum.
+  if (/[-−–—()＋+]|\d\s*[eE]\s*\d|\..*\./.test(raw)) return raw;
   let out = '';
   let hasDot = false;
   let decimalCount = 0;
@@ -69,6 +71,11 @@ export function parseMoneyInput(
   if (rounded > maxAmount) return null;
   if (!allowZero && rounded <= 0) return null;
   return rounded;
+}
+
+export function parseSetupFee(raw: string, kind: 'monthly' | 'admission'): number | null {
+  if (!raw.trim()) return kind === 'monthly' ? 500 : 300;
+  return parseMoneyInput(raw, { allowZero: true });
 }
 
 export function formatRupees(amount: number): string {

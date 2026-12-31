@@ -18,7 +18,7 @@ import {
   cleanPhoneNumber,
   getStandardIndian10Digit,
   isValidIndianPhone,
-  parseMoneyInput,
+  parseSetupFee,
   sanitizeMoneyInputText,
 } from '../utils/format';
 import { playTaptic } from '../utils/haptics';
@@ -67,11 +67,7 @@ export const FirstRunSetupModal: React.FC = () => {
   }, [isHydrated, members.length, settings.gymName]);
 
   const handleSave = async () => {
-    const trimmedMonthly = monthlyFee.trim();
-    const parsedMonthly =
-      trimmedMonthly === ''
-        ? 500
-        : parseMoneyInput(trimmedMonthly, { allowZero: true });
+    const parsedMonthly = parseSetupFee(monthlyFee, 'monthly');
     if (parsedMonthly === null) {
       playTaptic('warning');
       setAlertDialog({
@@ -81,11 +77,7 @@ export const FirstRunSetupModal: React.FC = () => {
       });
       return;
     }
-    const trimmedAdm = admissionFee.trim();
-    const parsedAdm =
-      trimmedAdm === ''
-        ? 0
-        : parseMoneyInput(trimmedAdm, { allowZero: true });
+    const parsedAdm = parseSetupFee(admissionFee, 'admission');
     if (parsedAdm === null) {
       playTaptic('warning');
       setAlertDialog({
