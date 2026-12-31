@@ -84,3 +84,53 @@ it('never treats a failed read as empty storage', async () => {
   expect((await start()).storageWarning?.type).toBe('error');
   expect(io.write).not.toHaveBeenCalled();
 });
+
+function enroll(gym: ReturnType<typeof useGym>, paid = 500) {
+  return gym.addMember('Test', '', '1 Month Plan', 500, 0, paid, 'CASH');
+}
+function failWrites() {
+  io.write.mockResolvedValue(false);
+  io.put.mockRejectedValue(new Error('quota full'));
+}
+it('does not publish failed refunds, edits, archives, photos or settings', async () => {
+  const gym = await start();
+  const added = await enroll(gym);
+  const before = render();
+  const id = added!.member.id;
+  failWrites();
+  expect(await before.refundPayment(added!.receipt!.receiptNumber)).toBe(false);
+  expect(await before.updateMemberPhoto(id, 'file:///test/new.jpg')).toBe(false);
+  expect(await before.updateMember(id, { ...added!.member, fullName: 'Other' })).toBe(false);
+  expect(await before.deleteMember(id)).toBe(false);
+  expect(await before.updateSettings({ gymName: 'New' })).toBe(false);
+  const after = render();
+  expect(after.members).toEqual(before.members);
+  expect(after.payments).toEqual(before.payments);
+  expect(after.settings).toEqual(before.settings);
+  expect(after.hasDeletedMemberToUndo).toBe(false);
+  expect(after.storageWarning?.type).toBe('error');
+});
+it('holds state until storage confirms and refuses concurrent actions', async () => {
+  const gym = await start();
+  const added = await enroll(gym);
+  let finish!: (ok: boolean) => void;
+  io.write.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const pending = gym.refundPayment(added!.receipt!.receiptNumber);
+  await vi.waitFor(() => expect(finish).toBeDefined(), { interval: 5 });
+  expect(render().payments[0].status).toBe('Completed');
+  expect(await gym.deleteMember(added!.member.id)).toBe(false);
+  expect(await gym.refundPayment(added!.receipt!.receiptNumber)).toBe(false);
+  finish(true);
+  expect(await pending).toBe(true);
+  expect(render().payments[0].status).toBe('Refunded');
+  expect(await gym.refundPayment(added!.receipt!.receiptNumber)).toBe(false);
+});
+it('rejects an old wipe undo after a new payment on the same member', async () => {
+  const gym = await start();
+  const { member } = (await enroll(gym, 0))!;
+  const snapshot = await gym.wipeMemberDue(member.id);
+  expect(snapshot).toBeTruthy();
+  expect(await gym.recordCustomPayment(member.id, 100, 'CASH')).toBeTruthy();
+  expect(await gym.restoreMemberSnapshot(snapshot!)).toBe(false);
+  expect(render().members[0].totalPaid).toBe(100);
+});

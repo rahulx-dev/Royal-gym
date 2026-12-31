@@ -296,9 +296,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       )}.`,
       confirmText: 'Mark Absent (₹0)',
       cancelText: 'Cancel',
-      onConfirm: () => {
+      onConfirm: async () => {
         setAlertDialog((prev) => ({ ...prev, visible: false }));
-        const ok = markPastCycleAbsent(selectedMember.id, cycle.periodLabel, cycle.amount);
+        const ok = await markPastCycleAbsent(selectedMember.id, cycle.periodLabel, cycle.amount);
         if (ok) {
           playTaptic('success');
           setExcludedCycleIds([]);
@@ -323,13 +323,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (!selectedMember || isSubmitting || isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setIsSubmitting(true);
-    playTaptic('success');
     let didSucceed = false;
     try {
       const result = await onRecord(selectedMember.id, amount, mode, note.trim() || undefined);
       didSucceed = result !== false;
     } finally {
       if (didSucceed) {
+        playTaptic('success');
         onClose();
         setAmountStr('');
         setNote('');

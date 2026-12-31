@@ -46,7 +46,7 @@ import { useGym, DEFAULT_PLANS } from '../context/GymContext';
 import {
   pickAvatarFromCamera,
   pickAvatarFromGallery,
-  deleteLocalAvatarFile,
+
 } from '../utils/avatarStorage';
 import { Fonts } from '../constants/typography';
 import {
@@ -128,8 +128,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     try {
       const newUri = await pickAvatarFromCamera();
       if (newUri) {
-        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
-        updateMemberPhoto(member.id, newUri);
+        if (!await updateMemberPhoto(member.id, newUri)) return;
         playTaptic('success');
       }
     } catch {
@@ -147,8 +146,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     try {
       const newUri = await pickAvatarFromGallery();
       if (newUri) {
-        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
-        updateMemberPhoto(member.id, newUri);
+        if (!await updateMemberPhoto(member.id, newUri)) return;
         playTaptic('success');
       }
     } catch {
@@ -163,10 +161,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   const handleRemoveAvatarPhoto = async () => {
     setIsPhotoSheetOpen(false);
     playTaptic('warning');
-    if (member.photoUri) {
-      await deleteLocalAvatarFile(member.photoUri);
-    }
-    updateMemberPhoto(member.id, undefined);
+    if (!await updateMemberPhoto(member.id, undefined)) return;
   };
 
   // Convert any Payment History item into a PaymentReceipt and open ReceiptSlipModal
@@ -250,7 +245,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     setIsEditModalOpen(true);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!member) return;
     const trimmed = editName.trim();
     if (!trimmed) {
@@ -315,7 +310,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       }
     }
 
-    const success = updateMember(member.id, {
+    const success = await updateMember(member.id, {
       fullName: trimmed,
       phone: normalizedPhone,
       plan: selectedPlan.name,

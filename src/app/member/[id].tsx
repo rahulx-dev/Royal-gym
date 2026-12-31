@@ -60,7 +60,7 @@ import {
 import {
   pickAvatarFromCamera,
   pickAvatarFromGallery,
-  deleteLocalAvatarFile,
+
 } from '../../utils/avatarStorage';
 import {
   formatRupees,
@@ -348,10 +348,9 @@ export default function MemberDetailScreen() {
     setIsDeleteAlertOpen(true);
   };
 
-  const handleUnarchive = () => {
+  const handleUnarchive = async () => {
     if (!member) return;
-    const ok = unarchiveMember(member.id);
-    if (!ok) {
+    if (findDuplicatePhoneMember(members, member.phone, member.id)) {
       playTaptic('warning');
       showAlert({
         title: 'Duplicate Phone Number',
@@ -360,6 +359,7 @@ export default function MemberDetailScreen() {
       });
       return;
     }
+    if (!await unarchiveMember(member.id)) return;
     playTaptic('success');
     showAlert({
       title: 'Member Restored',
@@ -383,7 +383,7 @@ export default function MemberDetailScreen() {
     setIsEditModalOpen(true);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!member) return;
     const trimmed = editName.trim();
     if (!trimmed) {
@@ -454,7 +454,7 @@ export default function MemberDetailScreen() {
       }
     }
 
-    const success = updateMember(member.id, {
+    const success = await updateMember(member.id, {
       fullName: trimmed,
       phone: normalizedPhone,
       plan: selectedPlan.name,
@@ -482,8 +482,7 @@ export default function MemberDetailScreen() {
     try {
       const localUri = await pickAvatarFromGallery();
       if (localUri) {
-        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
-        updateMemberPhoto(member.id, localUri);
+        if (!await updateMemberPhoto(member.id, localUri)) return;
         playTaptic('success');
         showAlert({
           title: 'Photo Updated',
@@ -507,8 +506,7 @@ export default function MemberDetailScreen() {
     try {
       const localUri = await pickAvatarFromCamera();
       if (localUri) {
-        if (member.photoUri) await deleteLocalAvatarFile(member.photoUri);
-        updateMemberPhoto(member.id, localUri);
+        if (!await updateMemberPhoto(member.id, localUri)) return;
         playTaptic('success');
         showAlert({
           title: 'Photo Updated',
@@ -529,10 +527,7 @@ export default function MemberDetailScreen() {
     if (!member) return;
     setIsPhotoSheetOpen(false);
     playTaptic('light');
-    if (member.photoUri) {
-      await deleteLocalAvatarFile(member.photoUri);
-    }
-    updateMemberPhoto(member.id, undefined);
+    if (!await updateMemberPhoto(member.id, undefined)) return;
     showAlert({
       title: 'Photo Removed',
       message: 'Member photo has been removed.',
@@ -540,12 +535,11 @@ export default function MemberDetailScreen() {
     });
   };
 
-  const handleToggleAbsent = () => {
+  const handleToggleAbsent = async () => {
     if (!member) return;
-    playTaptic('success');
     const wasAbsent = Boolean(member.isAbsent);
-    const success = toggleMemberAbsent(member.id);
-    if (success) {
+    if (await toggleMemberAbsent(member.id)) {
+      playTaptic('success');
       showAlert({
         title: wasAbsent ? 'Member Resumed' : 'Marked Absent',
         message: wasAbsent
@@ -556,10 +550,10 @@ export default function MemberDetailScreen() {
     }
   };
 
-  const confirmWaiveFee = () => {
+  const confirmWaiveFee = async () => {
     if (!member) return;
     setIsWaiveAlertOpen(false);
-    const success = waiveMemberFee(member.id);
+    const success = await waiveMemberFee(member.id);
     if (success) {
       playTaptic('success');
       showAlert({
@@ -570,10 +564,10 @@ export default function MemberDetailScreen() {
     }
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     setIsDeleteAlertOpen(false);
+    if (!await deleteMember(member.id)) return;
     playTaptic('success');
-    deleteMember(member.id);
     showAlert({
       title: 'Member Removed',
       message: `${member.fullName} has been removed from active members.`,
@@ -778,9 +772,9 @@ export default function MemberDetailScreen() {
                 playTaptic('light');
                 setIsRecordOpen(true);
               }}
-              onSwipeWipe={() => {
+              onSwipeWipe={async () => {
                 const prevDue = member.dueAmount;
-                const snapshot = wipeMemberDue(member.id);
+                const snapshot = await wipeMemberDue(member.id);
                 if (!snapshot) return;
                 if (undoTimerRef.current) {
                   clearTimeout(undoTimerRef.current);
@@ -827,8 +821,8 @@ export default function MemberDetailScreen() {
                     playTaptic('light');
                     setIsRecordOpen(true);
                   }}
-                  onSwipeWipe={() => {
-                    const result = wipeMemberAdvance(member.id);
+                  onSwipeWipe={async () => {
+                    const result = await wipeMemberAdvance(member.id);
                     if (!result) return;
                     if (undoTimerRef.current) {
                       clearTimeout(undoTimerRef.current);
@@ -1474,13 +1468,13 @@ export default function MemberDetailScreen() {
         title={wipedUndoState ? wipedUndoState.title : ''}
         subtitle={wipedUndoState ? wipedUndoState.subtitle : undefined}
         durationMs={3000}
-        onUndo={() => {
+        onUndo={async () => {
           if (undoTimerRef.current) {
             clearTimeout(undoTimerRef.current);
             undoTimerRef.current = null;
           }
           if (wipedUndoState) {
-            restoreMemberSnapshot(wipedUndoState.snapshot);
+            await restoreMemberSnapshot(wipedUndoState.snapshot);
             playTaptic('selection');
           }
           setWipedUndoState(null);

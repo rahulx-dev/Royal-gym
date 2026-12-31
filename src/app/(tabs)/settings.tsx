@@ -292,18 +292,18 @@ export default function SettingsScreen() {
     setActiveModal('profile');
   };
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     if (!gymNameInput.trim()) {
       setModalError('Please provide a valid gym name.');
       playTaptic('warning');
       return;
     }
     setModalError('');
-    updateSettings({
+    if (!await updateSettings({
       gymName: gymNameInput.trim(),
       location: locationInput.trim(),
       gymAddress: locationInput.trim(),
-    });
+    })) return;
     playTaptic('success');
     setActiveModal(null);
     showAlert({
@@ -342,7 +342,7 @@ export default function SettingsScreen() {
       };
     });
 
-  const handleSavePlans = () => {
+  const handleSavePlans = async () => {
     if (editablePlans.length === 0) {
       setModalError('You must have at least one membership plan.');
       playTaptic('warning');
@@ -376,7 +376,7 @@ export default function SettingsScreen() {
     }
     setModalError('');
     const sanitizedPlans = sanitizePlansList(editablePlans);
-    updateSettings({ plans: sanitizedPlans });
+    if (!await updateSettings({ plans: sanitizedPlans })) return;
     playTaptic('success');
     setActiveModal(null);
     showAlert({
@@ -422,7 +422,7 @@ export default function SettingsScreen() {
     setActiveModal('admission');
   };
 
-  const handleSaveAdmission = () => {
+  const handleSaveAdmission = async () => {
     const feeNum = parseMoneyInput(admissionFeeInput, { allowZero: true });
     if (feeNum === null) {
       setModalError('Please enter a valid admission fee between ₹0 and ₹1,00,00,000.');
@@ -430,7 +430,7 @@ export default function SettingsScreen() {
       return;
     }
     setModalError('');
-    updateSettings({ admissionFee: feeNum });
+    if (!await updateSettings({ admissionFee: feeNum })) return;
     playTaptic('success');
     setActiveModal(null);
     showAlert({
@@ -446,7 +446,7 @@ export default function SettingsScreen() {
     setActiveModal('whatsApp');
   };
 
-  const handleSaveWhatsApp = () => {
+  const handleSaveWhatsApp = async () => {
     if (!whatsAppTemplateInput.trim()) {
       setModalError('Please provide a reminder message template.');
       playTaptic('warning');
@@ -460,7 +460,7 @@ export default function SettingsScreen() {
       return;
     }
     setModalError('');
-    updateSettings({ whatsAppTemplate: whatsAppTemplateInput.trim() });
+    if (!await updateSettings({ whatsAppTemplate: whatsAppTemplateInput.trim() })) return;
     playTaptic('success');
     setActiveModal(null);
     showAlert({
@@ -482,16 +482,16 @@ export default function SettingsScreen() {
         });
         return;
       }
-      updateSettings({ notificationReminders: true });
+      if (!await updateSettings({ notificationReminders: true })) return;
     } else {
       await syncDueNotifications([], false);
-      updateSettings({ notificationReminders: false });
+      if (!await updateSettings({ notificationReminders: false })) return;
     }
   };
 
-  const handleToggleAbsentPolicy = (val: boolean) => {
+  const handleToggleAbsentPolicy = async (val: boolean) => {
     playTaptic('light');
-    updateSettings({ absentMonthPolicy: val });
+    if (!await updateSettings({ absentMonthPolicy: val })) return;
   };
 
   const formatProgressLabel = (prefix: string, p: StreamingBackupProgress) => {
@@ -1668,9 +1668,9 @@ export default function SettingsScreen() {
                         borderBottomColor: 'rgba(0,0,0,0.06)',
                       },
                     ]}
-                    onPress={() => {
+                    onPress={async () => {
                       playTaptic('selection');
-                      updateSettings({ dailySummaryTime: t });
+                      if (!await updateSettings({ dailySummaryTime: t })) return;
                       setActiveModal(null);
                     }}
                   >

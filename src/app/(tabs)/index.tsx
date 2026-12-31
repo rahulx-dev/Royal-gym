@@ -562,9 +562,9 @@ export default function OverviewScreen() {
               <Text style={styles.undoText}>Member removed</Text>
               <TouchableOpacity
                 style={styles.undoBtn}
-                onPress={() => {
+                onPress={async () => {
                   playTaptic('medium');
-                  undoDeleteMember();
+                  await undoDeleteMember();
                 }}
               >
                 <RotateCcw size={13} color="#007AFF" />

@@ -709,9 +709,9 @@ export const ReceiptSlipModal: React.FC<ReceiptSlipModalProps> = ({
           message={refundCopy.confirmMessage}
           confirmText={refundCopy.confirmText}
           cancelText="No, Keep"
-          onConfirm={() => {
+          onConfirm={async () => {
             setConfirmRefundOpen(false);
-            const success = refundPayment(receipt.receiptNumber);
+            const success = await refundPayment(receipt.receiptNumber);
             if (success) {
               playTaptic('warning');
               setAlertDialog({

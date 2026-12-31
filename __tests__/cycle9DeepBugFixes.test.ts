@@ -448,7 +448,7 @@ describe('Cycle 9 — Deep bug fixes across billing, migrations, storage & UI', 
     // DatePicker rejects incomplete manual entry instead of silently using stale date
     expect(datePickerSrc).toContain("setManualError('Enter complete date as DD/MM/YYYY.')");
     // Member detail handles duplicate phone on unarchive and queues receipt modal after closing
-    expect(detailSrc).toContain('const ok = unarchiveMember(member.id);');
+    expect(detailSrc).toContain('if (!await unarchiveMember(member.id)) return;');
     expect(detailSrc).toContain('modalQueueTimerRef.current');
     // Payments screen caps forward month arrow & fixes 100.0% settled ratio
     expect(paymentsSrc).toContain('disabled={selectedMonthOffset >= 0}');

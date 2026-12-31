@@ -71,7 +71,6 @@ import {
 } from '../utils/stats';
 import {
   readAvatarAsBase64DataUri,
-  deleteLocalAvatarFile,
   persistBase64AvatarToFile,
   migrateLegacyAvatarToPersistentFile,
   sanitizeAvatarUri,
@@ -259,7 +258,7 @@ interface GymContextType {
     mode: PaymentMode,
     note?: string
   ) => Promise<PaymentReceipt | null>;
-  refundPayment: (paymentIdOrReceiptNumber: string, reason?: string) => boolean;
+  refundPayment: (paymentIdOrReceiptNumber: string, reason?: string) => Promise<boolean>;
   addMember: (
     name: string,
     phone: string,
@@ -274,7 +273,7 @@ interface GymContextType {
     recurringDiscount?: number,
     paidUpToToday?: boolean
   ) => Promise<{ member: Member; receipt: PaymentReceipt | null } | null>;
-  updateMemberPhoto: (memberId: string, photoUri?: string) => void;
+  updateMemberPhoto: (memberId: string, photoUri?: string) => Promise<boolean>;
   updateMember: (
     memberId: string,
     updates: {
@@ -286,17 +285,17 @@ interface GymContextType {
       admissionFee?: number;
       discount?: number;
     }
-  ) => boolean;
-  deleteMember: (memberId: string, purgePayments?: boolean) => boolean;
-  unarchiveMember: (memberId: string) => boolean;
-  undoDeleteMember: () => boolean;
+  ) => Promise<boolean>;
+  deleteMember: (memberId: string, purgePayments?: boolean) => Promise<boolean>;
+  unarchiveMember: (memberId: string) => Promise<boolean>;
+  undoDeleteMember: () => Promise<boolean>;
   hasDeletedMemberToUndo: boolean;
-  waiveMemberFee: (memberId: string, reason?: string) => boolean;
-  markPastCycleAbsent: (memberId: string, periodLabel: string, cycleAmount: number) => boolean;
-  wipeMemberDue: (memberId: string) => Member | null;
-  wipeMemberAdvance: (memberId: string) => { snapshot: Member; wipedLabel: string } | null;
-  restoreMemberSnapshot: (snapshot: Member) => boolean;
-  toggleMemberAbsent: (memberId: string) => boolean;
+  waiveMemberFee: (memberId: string, reason?: string) => Promise<boolean>;
+  markPastCycleAbsent: (memberId: string, periodLabel: string, cycleAmount: number) => Promise<boolean>;
+  wipeMemberDue: (memberId: string) => Promise<Member | null>;
+  wipeMemberAdvance: (memberId: string) => Promise<{ snapshot: Member; wipedLabel: string } | null>;
+  restoreMemberSnapshot: (snapshot: Member) => Promise<boolean>;
+  toggleMemberAbsent: (memberId: string) => Promise<boolean>;
   exportBackup: () => Promise<GymBackupData>;
   exportBackupToFile: (
     destFileUri: string,
@@ -307,7 +306,7 @@ interface GymContextType {
     fileUri: string,
     onProgress?: (progress: StreamingBackupProgress) => void
   ) => Promise<{ membersCount: number; paymentsCount: number }>;
-  updateSettings: (newSettings: Partial<GymSettings>) => void;
+  updateSettings: (newSettings: Partial<GymSettings>) => Promise<boolean>;
   refreshLedger: () => void;
   storageWarning: { title: string; message: string; type: 'warning' | 'error' } | null;
   clearStorageWarning: () => void;
@@ -423,39 +422,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [getPersistenceCoordinator]
   );
 
-  const commitImmediateStateAndPersist = useCallback(
-    (
-      nextMembers: Member[],
-      nextPayments: PaymentTransaction[] = paymentsRef.current,
-      nextSettings: GymSettings = settingsRef.current
-    ) => {
-      membersRef.current = nextMembers;
-      paymentsRef.current = nextPayments;
-      settingsRef.current = nextSettings;
-      skipNextAutoSyncRef.current = true;
-      setMembers(nextMembers);
-      setPayments(nextPayments);
-
-      const envelope: DatabaseEnvelope = {
-        version: 3,
-        timestamp: new Date().toISOString(),
-        settings: nextSettings,
-        members: nextMembers,
-        payments: nextPayments,
-        receiptSeq: Math.max(receiptSeqRef.current, 1001),
-        memberSeq: Math.max(memberSeqRef.current, 101),
-      };
-      enqueueEnvelopeWrite(envelope).catch((err) => {
-        console.warn('Immediate envelope write failed:', err);
-      });
-    },
-    [enqueueEnvelopeWrite]
-  );
-
-  // Durable-first commit used by payment receipts: state changes only AFTER the
-  // envelope is saved to device storage. Returns false (and leaves state intact)
-  // when no storage target could save, so no receipt is issued and a retry
-  // cannot duplicate a payment.
   const persistAndCommitState = useCallback(
     async (
       nextMembers: Member[],
@@ -481,10 +447,31 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       skipNextAutoSyncRef.current = true;
       setMembers(nextMembers);
       setPayments(nextPayments);
+      setSettings(nextSettings);
+      setReceiptSeq(receiptSeqRef.current);
+      setMemberSeq(memberSeqRef.current);
       return true;
     },
     [enqueueEnvelopeWrite]
   );
+
+  // A mutation owns the current snapshot until its durable write completes.
+  const saveChange = useCallback(async (
+    nextMembers: Member[],
+    nextPayments = paymentsRef.current,
+    nextSettings = settingsRef.current
+  ) => {
+    if (paymentActionInFlightRef.current || storageReadBlockedRef.current) return false;
+    paymentActionInFlightRef.current = true;
+    try {
+      return await persistAndCommitState(nextMembers, nextPayments, nextSettings);
+    } finally {
+      paymentActionInFlightRef.current = false;
+    }
+  }, [persistAndCommitState]);
+
+  // An Undo belongs only to the exact member version produced by its wipe.
+  const undoVersions = useRef(new WeakMap<Member, Member>());
 
   const getGymPrefix = (name?: string): string => {
     if (!name || !name.trim()) return 'RG';
@@ -498,14 +485,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const reserveReceiptNumber = (): string => {
     const current = receiptSeqRef.current;
     receiptSeqRef.current = current + 1;
-    setReceiptSeq(current + 1);
     return generateReceiptNumber(current, getGymPrefix(settings.gymName));
   };
 
   const reserveMemberId = (): string => {
     const current = memberSeqRef.current;
     memberSeqRef.current = current + 1;
-    setMemberSeq(current + 1);
     return `M-${current}`;
   };
 
@@ -1555,7 +1540,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Refund / Cancel a Payment Transaction
-  const refundPayment = (paymentIdOrReceiptNumber: string, reason = 'Payment refunded by admin'): boolean => {
+  const refundPayment = async (paymentIdOrReceiptNumber: string, reason = 'Payment refunded by admin'): Promise<boolean> => {
     if (storageReadBlockedRef.current || paymentActionInFlightRef.current) {
       return false;
     }
@@ -1591,8 +1576,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
 
-    commitImmediateStateAndPersist(updatedMembers, updatedPayments, currentSettings);
-    return true;
+    return saveChange(updatedMembers, updatedPayments, currentSettings);
   };
 
   // Add Member (Fixes human-readable joiningDate slicing & canonical ISO billingStartDate)
@@ -1842,15 +1826,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateMemberPhoto = (memberId: string, photoUri?: string) => {
+  const updateMemberPhoto = async (memberId: string, photoUri?: string) => {
+    if (!membersRef.current.some(m => m.id === memberId)) return false;
     const updatedAt = new Date().toISOString();
     const nextMembers = membersRef.current.map((m) =>
       m.id === memberId ? { ...m, photoUri, updatedAt } : m
     );
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
+    return saveChange(nextMembers);
   };
 
-  const updateMember = (
+  const updateMember = async (
     memberId: string,
     updates: {
       fullName: string;
@@ -1861,7 +1846,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       admissionFee?: number;
       discount?: number;
     }
-  ): boolean => {
+  ): Promise<boolean> => {
     const target = membersRef.current.find((m) => m.id === memberId);
     if (!target) return false;
 
@@ -1888,12 +1873,10 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
 
-    commitImmediateStateAndPersist(updatedMembers, updatedPayments, settingsRef.current);
-
-    return true;
+    return saveChange(updatedMembers, updatedPayments, settingsRef.current);
   };
 
-  const deleteMember = (memberId: string, purgePayments = false): boolean => {
+  const deleteMember = async (memberId: string, purgePayments = false): Promise<boolean> => {
     const currentMembers = membersRef.current;
     const currentPayments = paymentsRef.current;
     const idx = currentMembers.findIndex((m) => m.id === memberId);
@@ -1903,42 +1886,25 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (!purgePayments) {
       // Archive member instead of permanent deletion so payment history stays linked
-      setDeletedBackup({
-        member: toDelete,
-        index: idx,
-        purgedPayments: [],
-      });
       const nextMembers = currentMembers.map((m) =>
         m.id === memberId
           ? { ...m, isArchived: true, updatedAt: new Date().toISOString() }
           : m
       );
-      commitImmediateStateAndPersist(nextMembers, currentPayments, settingsRef.current);
+      if (!await saveChange(nextMembers, currentPayments)) return false;
+      setDeletedBackup({ member: toDelete, index: idx, purgedPayments: [] });
       return true;
     }
 
-    // Defer deleting toDelete's avatar until evicted from deletedBackup so Undo remains intact (M27)
-    if (deletedBackup?.member?.photoUri && deletedBackup.member.id !== toDelete.id) {
-      const stillInList = currentMembers.some((m) => m.id === deletedBackup.member.id);
-      if (!stillInList) {
-        deleteLocalAvatarFile(deletedBackup.member.photoUri).catch(() => {});
-      }
-    }
-
     const purged = currentPayments.filter((p) => p.memberId === memberId);
-    setDeletedBackup({
-      member: toDelete,
-      index: idx,
-      purgedPayments: purged,
-    });
-
     const nextMembers = currentMembers.filter((m) => m.id !== memberId);
     const nextPayments = currentPayments.filter((p) => p.memberId !== memberId);
-    commitImmediateStateAndPersist(nextMembers, nextPayments, settingsRef.current);
+    if (!await saveChange(nextMembers, nextPayments)) return false;
+    setDeletedBackup({ member: toDelete, index: idx, purgedPayments: purged });
     return true;
   };
 
-  const undoDeleteMember = (): boolean => {
+  const undoDeleteMember = async (): Promise<boolean> => {
     if (!deletedBackup) return false;
     const { member, index, purgedPayments } = deletedBackup;
 
@@ -1960,13 +1926,13 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const nextPayments =
       purgedPayments.length > 0 ? [...purgedPayments, ...paymentsRef.current] : paymentsRef.current;
-    commitImmediateStateAndPersist(nextMembers, nextPayments, settingsRef.current);
+    if (!await saveChange(nextMembers, nextPayments)) return false;
 
     setDeletedBackup(null);
     return true;
   };
 
-  const unarchiveMember = (memberId: string): boolean => {
+  const unarchiveMember = async (memberId: string): Promise<boolean> => {
     const target = membersRef.current.find((m) => m.id === memberId);
     if (!target) return false;
 
@@ -1979,13 +1945,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextMembers = membersRef.current.map((m) =>
       m.id === memberId ? restoreArchivedMember(m, settingsRef.current, now) : m
     );
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
-    return true;
+    return saveChange(nextMembers, paymentsRef.current, settingsRef.current);
   };
 
   // Waive Member Fee (Preserves Pending admissionStatus while advancing cycle cleanly)
-  const waiveMemberFee = (memberId: string, reason = 'Fee waived by admin'): boolean => {
-    const target = members.find((m) => m.id === memberId);
+  const waiveMemberFee = async (memberId: string, reason = 'Fee waived by admin'): Promise<boolean> => {
+    const target = membersRef.current.find((m) => m.id === memberId);
     if (!target) return false;
 
     const now = new Date();
@@ -2001,16 +1966,15 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextMembers = membersRef.current.map((m) =>
       m.id === memberId ? applyWaiveToMember(m, reason, settings, now) : m
     );
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
-    return true;
+    return saveChange(nextMembers, paymentsRef.current, settingsRef.current);
   };
 
   // Mark a single missed/past pending billing cycle as Absent (₹0 charged, preserves other months & admission)
-  const markPastCycleAbsent = (
+  const markPastCycleAbsent = async (
     memberId: string,
     periodLabel: string,
     cycleAmount: number
-  ): boolean => {
+  ): Promise<boolean> => {
     const target = membersRef.current.find((m) => m.id === memberId);
     if (!target) return false;
 
@@ -2025,12 +1989,11 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           )
         : m
     );
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
-    return true;
+    return saveChange(nextMembers, paymentsRef.current, settingsRef.current);
   };
 
   // Silently wipes accidental due with ZERO payment/waiver record and returns pre-wipe snapshot for Undo
-  const wipeMemberDue = (memberId: string): Member | null => {
+  const wipeMemberDue = async (memberId: string): Promise<Member | null> => {
     const target = membersRef.current.find((m) => m.id === memberId);
     if (!target) return null;
 
@@ -2048,15 +2011,16 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextMembers = membersRef.current.map((m) =>
       m.id === memberId ? applyWipeDueToMember(m, settings, now) : m
     );
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
+    if (!await saveChange(nextMembers)) return null;
+    undoVersions.current.set(snapshot, nextMembers.find(m => m.id === memberId)!);
 
     return snapshot;
   };
 
   // Silently wipes accidental advance credit or extra advance cycle with ZERO record and returns snapshot for Undo
-  const wipeMemberAdvance = (
+  const wipeMemberAdvance = async (
     memberId: string
-  ): { snapshot: Member; wipedLabel: string } | null => {
+  ): Promise<{ snapshot: Member; wipedLabel: string } | null> => {
     const currentMembers = membersRef.current;
     const currentSettings = settingsRef.current;
     const target = currentMembers.find((m) => m.id === memberId);
@@ -2124,20 +2088,22 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAt: now.toISOString(),
       };
     });
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, currentSettings);
+    if (!await saveChange(nextMembers)) return null;
+    undoVersions.current.set(snapshot, nextMembers.find(m => m.id === memberId)!);
 
     return { snapshot, wipedLabel };
   };
 
-  const restoreMemberSnapshot = (snapshot: Member): boolean => {
+  const restoreMemberSnapshot = async (snapshot: Member): Promise<boolean> => {
     if (!snapshot || !snapshot.id) return false;
+    const expected = undoVersions.current.get(snapshot);
+    if (!expected || !membersRef.current.includes(expected)) return false;
     const nextMembers = membersRef.current.map((m) => (m.id === snapshot.id ? snapshot : m));
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
-    return true;
+    return saveChange(nextMembers, paymentsRef.current, settingsRef.current);
   };
 
   // Toggle Member Absent (Preserves pausedDueAmount and handles short vs full pauses fairly)
-  const toggleMemberAbsent = (memberId: string): boolean => {
+  const toggleMemberAbsent = async (memberId: string): Promise<boolean> => {
     const target = membersRef.current.find((m) => m.id === memberId);
     if (!target) return false;
 
@@ -2145,8 +2111,7 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextMembers = membersRef.current.map((m) =>
       m.id === memberId ? applyToggleMemberAbsent(m, settingsRef.current, now) : m
     );
-    commitImmediateStateAndPersist(nextMembers, paymentsRef.current, settingsRef.current);
-    return true;
+    return saveChange(nextMembers, paymentsRef.current, settingsRef.current);
   };
 
   // Full Database Backup Export (Batched avatar Base64 encoding to stay smooth on large rosters)
@@ -2402,8 +2367,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return applyRestoredBackup(parsedBackup, true);
   };
 
-  const updateSettings = useCallback((newSettings: Partial<GymSettings>) => {
-    setSettings((prev) => {
+  const updateSettings = useCallback(async (newSettings: Partial<GymSettings>) => {
+      const prev = settingsRef.current;
       const updated = { ...prev, ...newSettings };
       if (newSettings.location && !newSettings.gymAddress) {
         updated.gymAddress = newSettings.location;
@@ -2435,9 +2400,8 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const p2 = newSettings.plans.find((p) => p.durationMonths === 3) || newSettings.plans[1];
         if (p2) updated.quarterlyFee = p2.fee;
       }
-      return updated;
-    });
-  }, []);
+      return saveChange(membersRef.current, paymentsRef.current, updated);
+  }, [saveChange]);
 
   return (
     <GymContext.Provider
@@ -2504,25 +2468,25 @@ const FALLBACK_GYM_CONTEXT: GymContextType = {
   setSessionUnlocked: () => {},
   markMemberPaid: async () => null,
   recordCustomPayment: async () => null,
-  refundPayment: () => false,
+  refundPayment: async () => false,
   addMember: async () => null,
-  updateMemberPhoto: () => {},
-  updateMember: () => false,
-  deleteMember: () => false,
-  unarchiveMember: () => false,
-  undoDeleteMember: () => false,
+  updateMemberPhoto: async () => false,
+  updateMember: async () => false,
+  deleteMember: async () => false,
+  unarchiveMember: async () => false,
+  undoDeleteMember: async () => false,
   hasDeletedMemberToUndo: false,
-  waiveMemberFee: () => false,
-  markPastCycleAbsent: () => false,
-  wipeMemberDue: () => null,
-  wipeMemberAdvance: () => null,
-  restoreMemberSnapshot: () => false,
-  toggleMemberAbsent: () => false,
+  waiveMemberFee: async () => false,
+  markPastCycleAbsent: async () => false,
+  wipeMemberDue: async () => null,
+  wipeMemberAdvance: async () => null,
+  restoreMemberSnapshot: async () => false,
+  toggleMemberAbsent: async () => false,
   exportBackup: async () => ({} as GymBackupData),
   exportBackupToFile: async () => {},
   restoreBackup: async () => false,
   restoreBackupFromFile: async () => ({ membersCount: 0, paymentsCount: 0 }),
-  updateSettings: () => {},
+  updateSettings: async () => false,
   refreshLedger: () => {},
   storageWarning: null,
   clearStorageWarning: () => {},

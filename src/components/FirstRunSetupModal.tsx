@@ -118,7 +118,6 @@ export const FirstRunSetupModal: React.FC = () => {
       });
       return;
     }
-    playTaptic('success');
     const trimmedPhone = cleanedPhone ? getStandardIndian10Digit(cleanedPhone) : '';
     const trimmedAddress = address.trim();
 
@@ -130,7 +129,7 @@ export const FirstRunSetupModal: React.FC = () => {
       return p;
     });
 
-    updateSettings({
+    if (!await updateSettings({
       gymName: trimmedName,
       phone: trimmedPhone,
       gymAddress: trimmedAddress,
@@ -138,7 +137,8 @@ export const FirstRunSetupModal: React.FC = () => {
       monthlyFee: parsedFee,
       admissionFee: parsedAdmissionFee,
       plans: updatedPlans.length > 0 ? updatedPlans : settings.plans,
-    });
+    })) return;
+    playTaptic('success');
 
     try {
       await AsyncStorage.setItem(STORAGE_KEY_SETUP_ONBOARDING_DONE, 'true');
