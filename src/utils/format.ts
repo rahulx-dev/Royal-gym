@@ -12,6 +12,15 @@ const LONG_MONTHS = [
 
 export const MAX_MONEY_AMOUNT = 10_000_000; // ₹1 Crore safety ceiling against NaN / Infinity / freeze
 
+// Strip separators only after matching a single amount in Indian or western grouping.
+function normalizeAmountText(raw: string): string | null {
+  const value = raw.trim().replace(/^₹\s*/, '');
+  if (!/^(?:\d*|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d*)?$/.test(value)) {
+    return null;
+  }
+  return value.replace(/,/g, '');
+}
+
 /**
  * Sanitizes live text input for rupee amounts: keeps digits, at most one decimal dot,
  * and up to 2 decimal digits so pasted decimals like "500.50" never inflate to 50050.
@@ -20,26 +29,11 @@ export function sanitizeMoneyInputText(raw: string): string {
   if (!raw || typeof raw !== 'string') return '';
   // Keep malformed pasted amounts visible so validation cannot charge a different sum.
   if (/[-−–—()＋+]|\d\s*[eE]\s*\d|\..*\./.test(raw)) return raw;
-  let out = '';
-  let hasDot = false;
-  let decimalCount = 0;
-
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (ch >= '0' && ch <= '9') {
-      if (hasDot) {
-        if (decimalCount >= 2) continue;
-        decimalCount++;
-      }
-      if (out.length < 12) {
-        out += ch;
-      }
-    } else if (ch === '.' && !hasDot) {
-      hasDot = true;
-      out = out === '' ? '0.' : `${out}.`;
-    }
-  }
-  return out;
+  const value = normalizeAmountText(raw.replace(/^[a-zA-Z\s]+/, ''));
+  if (value === null) return raw;
+  const [whole, fraction] = value.split('.');
+  if (fraction === undefined) return whole;
+  return (whole || '0') + '.' + fraction.slice(0, 2);
 }
 
 /**
@@ -59,7 +53,7 @@ export function parseMoneyInput(
   if (typeof raw === 'number') {
     num = raw;
   } else if (typeof raw === 'string') {
-    const trimmed = raw.trim().replace(/[₹,\s]/g, '');
+    const trimmed = normalizeAmountText(raw);
     if (!trimmed || !/^\d+(?:\.\d*)?$/.test(trimmed)) return null;
     num = Number(trimmed);
   } else {

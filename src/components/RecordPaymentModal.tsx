@@ -125,6 +125,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [excludedCycleIds, setExcludedCycleIds] = useState<string[]>([]);
   const [excludeAdmissionDue, setExcludeAdmissionDue] = useState<boolean>(false);
   const [amountStr, setAmountStr] = useState<string>('');
+  const amount = parseMoneyInput(amountStr, { allowZero: false });
   const [mode, setMode] = useState<PaymentMode>('UPI');
   const [note, setNote] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -356,7 +357,6 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       });
       return;
     }
-    const amount = parseMoneyInput(amountStr, { allowZero: false });
     if (amount === null) {
       setAlertDialog({
         visible: true,
@@ -929,7 +929,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   >
                     <Check size={20} color="#FFFFFF" strokeWidth={3} />
                     <Text style={styles.submitBtnText}>
-                      Confirm &amp; Issue Receipt {amountStr ? `(${formatRupees(Number(amountStr) || 0)})` : ''}
+                      Confirm &amp; Issue Receipt {amount !== null ? `(${formatRupees(amount)})` : ''}
                     </Text>
                   </ScalePressable>
                 </ScrollView>

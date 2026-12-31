@@ -14,3 +14,13 @@ it('keeps the en-IN number format, trailing decimal and whole-rupee rounding', (
   expect(parseMoneyInput(sanitizeMoneyInputText('₹1,00,000.50'))).toBe(100001);
   expect(parseMoneyInput(sanitizeMoneyInputText('500.'))).toBe(500);
 });
+it.each(['500 200', '500/200', '500₹200', '500 and 200', '500,20', '50,00,00', '500\n200'])(
+  'rejects ambiguous amounts instead of merging digits in %s', raw => {
+    expect(parseMoneyInput(sanitizeMoneyInputText(raw))).toBeNull();
+    expect(parseMoneyInput(raw)).toBeNull();
+  }
+);
+it.each(['₹ 1,23,456.50', '123,456.50', ' 123456.50 '])('keeps valid grouped amounts %s', raw => {
+  expect(parseMoneyInput(raw)).toBe(123457);
+  expect(parseMoneyInput(sanitizeMoneyInputText(raw))).toBe(123457);
+});
