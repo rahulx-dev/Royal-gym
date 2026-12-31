@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   Pressable,
 } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
+import { copyText } from '../utils/clipboard';
 import { MessageSquare, X, Copy, Check } from 'lucide-react-native';
 import LottieView from 'lottie-react-native';
 import { ANIMATION_ASSETS } from '../constants/animations';
@@ -37,7 +37,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
   template,
   monthlyFee,
 }) => {
-  const [copiedMsg, setCopiedMsg] = useState(false);
+  const [copiedMessage, setCopiedMessage] = useState<string | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -70,10 +70,18 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
 
   const handleCopyMessage = async () => {
     playTaptic('selection');
-    await Clipboard.setStringAsync(message);
-    setCopiedMsg(true);
+    const copied = await copyText(message);
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = setTimeout(() => setCopiedMsg(false), 2000);
+    setCopiedMessage(copied ? message : null);
+    if (!copied) {
+      setAlertDialog({
+        visible: true,
+        title: 'Copy failed',
+        message: 'Select the reminder text to copy it manually.',
+      });
+      return;
+    }
+    copiedTimerRef.current = setTimeout(() => setCopiedMessage(null), 2000);
   };
 
   const trimmedPhone = (member.phone || '').trim();
@@ -140,10 +148,12 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
               <Text style={[styles.previewLabel, { marginBottom: 0 }]}>MESSAGE PREVIEW</Text>
               <TouchableOpacity
                 onPress={handleCopyMessage}
+                accessibilityRole="button"
+                accessibilityLabel="Copy reminder"
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2, paddingHorizontal: 6 }}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                {copiedMsg ? (
+                {copiedMessage === message ? (
                   <>
                     <Check size={13} color="#15803D" strokeWidth={2.5} />
                     <Text style={{ fontSize: 11.5, fontFamily: Fonts.semiBold, color: '#15803D' }}>Copied</Text>
@@ -156,7 +166,7 @@ export const WhatsAppReminderModal: React.FC<WhatsAppReminderModalProps> = ({
                 )}
               </TouchableOpacity>
             </View>
-            <Text style={styles.previewText}>{message}</Text>
+            <Text selectable style={styles.previewText}>{message}</Text>
           </View>
 
           {/* Action Button */}

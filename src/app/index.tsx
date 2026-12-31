@@ -10,7 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Clipboard from 'expo-clipboard';
+import { copyText } from '../utils/clipboard';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { ShieldCheck, Copy, Check, Lock } from 'lucide-react-native';
 import { playTaptic } from '../utils/haptics';
@@ -38,7 +38,8 @@ export default function RootIndex() {
   const [keyInput, setKeyInput] = useState('');
   const [isActivating, setIsActivating] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [isCopied, setIsCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const isCopied = copyStatus === 'copied';
 
   useEffect(() => {
     let isMounted = true;
@@ -81,10 +82,10 @@ export default function RootIndex() {
   const handleCopyDeviceCode = async () => {
     if (!deviceCode) return;
     playTaptic('selection');
-    await Clipboard.setStringAsync(deviceCode);
-    setIsCopied(true);
+    const copied = await copyText(deviceCode);
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setIsCopied(false), 2500);
+    setCopyStatus(copied ? 'copied' : 'failed');
+    if (copied) copyTimerRef.current = setTimeout(() => setCopyStatus('idle'), 2500);
   };
 
   const handleActivate = async () => {
@@ -191,8 +192,10 @@ export default function RootIndex() {
               <Text style={styles.codeText} selectable>
                 {deviceCode || '••••-••••'}
               </Text>
-              <Text style={styles.codeHelpText}>
-                Share this 8-character code with your administrator to receive your key.
+              <Text style={styles.codeHelpText} accessibilityLiveRegion="polite">
+                {copyStatus === 'failed'
+                  ? 'Copy failed. Select the device code above to copy it manually.'
+                  : 'Share this 8-character code with your administrator to receive your key.'}
               </Text>
             </View>
 
@@ -318,11 +321,13 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   codeLabelGroup: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   codeLabel: {
+    flexShrink: 1,
     fontSize: 11,
     fontFamily: Fonts.bold,
     color: '#64748B',
